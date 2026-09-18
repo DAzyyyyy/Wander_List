@@ -77,10 +77,21 @@ def poi_provider_for(country: str) -> POIProvider:
 - 需要绑信用卡拿免费额度；**一个人先申请，key 放 Secret Manager 全组共用**，别四个人各申请
 - `regularOpeningHours.periods` 转成我们的统一格式
 
-### Amadeus Self-Service（海外机票/酒店）
-- Test 环境免费，数据是模拟的但结构真实，**比赛演示用 Test 环境完全够**
-- OAuth2 client_credentials，token 30 分钟，要做自动刷新
-- 机场三字码需要城市→IATA 的映射表，自己维护一份常用 50 城的 JSON
+### ~~Amadeus Self-Service~~（海外机票/酒店）—— 2026-09 起已停用，见下方降级方案
+- ⚠️ **Amadeus for Developers 自助开发者门户已于 2026-07-17 关停**，developers.amadeus.com
+  现在只剩 "Enterprise API Portal"，注册/登录都会导向企业销售申请流程，个人开发者/比赛
+  团队拿不到免费 Test key 了。这条是文档写完之后外部环境变化，**不是配置错了**。
+- 原计划的 OAuth2 client_credentials 接入方式作废，`FlightProvider` / `HotelProvider`
+  对海外市场暂时没有可用的真实数据源。
+- **降级方案：跟携程/去哪儿一样处理**——`AmadeusFlightProvider` / `AmadeusHotelProvider`
+  换成手写的固定假数据集（东京、巴黎等常见目的地各准备几条 `FlightQuote`/`HotelQuote`，
+  结构对齐 `openapi.yaml` 的 schema），`deep_link` 指向 Google Flights/Booking.com 的
+  搜索页 scheme，不接真实报价 API。跟下面"携程/去哪儿"的降级思路完全一致，可以合并成
+  同一套"海外比价查不到真实价格时的兜底"逻辑。
+- 如果后面找到其他免费海外机票/酒店测试数据源（比如 Skyscanner、Kiwi.com 的开发者
+  计划），随时可以换回真实 Provider，Provider Adapter 这层的设计就是为了这个。
+
+### 携程 / 去哪儿联盟
 
 ### 携程 / 去哪儿联盟
 - 联盟 API 需要审核，**假设拿不到**。降级方案（默认实现就按这个写）：
