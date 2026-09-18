@@ -13,15 +13,28 @@ login() {
     -d "{\"email\":\"$1\",\"password\":\"$PASSWORD\"}"
 }
 
+jwt_sub() {
+  # 从 JWT 的 payload 段解出 sub claim，用来跟 UID 变量做交叉验证
+  python3 -c "
+import base64, json, sys
+token = sys.stdin.read().strip()
+payload = token.split('.')[1]
+payload += '=' * (-len(payload) % 4)
+print(json.loads(base64.urlsafe_b64decode(payload))['sub'])
+"
+}
+
 echo "== 登录 A =="
 RESP_A=$(login "usera@test.com")
 TOKEN_A=$(echo "$RESP_A" | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
 UID_A=$(echo "$RESP_A" | python3 -c "import sys,json;print(json.load(sys.stdin)['user']['id'])")
+echo "调试：UID_A=$UID_A  JWT_A的sub=$(echo "$TOKEN_A" | jwt_sub)"
 
 echo "== 登录 B =="
 RESP_B=$(login "userb@test.com")
 TOKEN_B=$(echo "$RESP_B" | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
 UID_B=$(echo "$RESP_B" | python3 -c "import sys,json;print(json.load(sys.stdin)['user']['id'])")
+echo "调试：UID_B=$UID_B  JWT_B的sub=$(echo "$TOKEN_B" | jwt_sub)"
 
 create_trip() {
   local token=$1 uid=$2 code=$3
