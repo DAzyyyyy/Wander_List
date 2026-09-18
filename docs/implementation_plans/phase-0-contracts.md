@@ -130,7 +130,7 @@ supabase db push
 |---|---|---|---|
 | 高德 Web 服务 | lbs.amap.com | C | 个人开发者即可，当天下号 |
 | Google Places (New) | GCP Console | C | 要绑卡；一个人申请全组共用 |
-| Amadeus Self-Service | developers.amadeus.com | B | Test 环境免费 |
+| ~~Amadeus Self-Service~~ | ~~developers.amadeus.com~~ | B | ⚠️ 2026-07-17 起自助门户已关停，改企业申请流程，个人/比赛团队申请不到，见 `docs/design/backend/providers.md` 的降级方案（海外机票酒店改用手写假数据 + deep link，不接真实 API） |
 | 腾讯混元 | 腾讯云控制台 | C | 比赛可能有额度赠送，去问主办方 |
 | 通义千问 DashScope | 阿里云 | C | 免费额度 |
 | DeepSeek | platform.deepseek.com | C | 备用 |
@@ -139,7 +139,7 @@ supabase db push
 
 > **分账线不需要申请任何 key。** 转账走 `alipays://` URL scheme，是系统能力，不涉及开发者账号、密钥或审核（见 `docs/design/README.md` 的 D3）。D 这一周不用等任何外部审批。
 
-**验收：** 每个 key 都能用 curl 打通一次，截图发群里。
+**验收：** 每个 key 都能用 curl 打通一次，截图发群里。Amadeus 除外，改成在群里同步"改用假数据降级"这个决定即可。
 
 ---
 
