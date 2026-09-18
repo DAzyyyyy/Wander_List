@@ -39,13 +39,34 @@ join_as_owner() {
     -d "{\"trip_id\":\"$trip_id\",\"user_id\":\"$uid\",\"role\":\"owner\"}"
 }
 
+extract_id() {
+  # 插入成功时 PostgREST 返回 [{...}]；失败时返回 {"code":...,"message":...}。
+  # 两种情况都打印原始响应方便排错，失败时非零退出。
+  python3 -c "
+import sys, json
+raw = sys.stdin.read()
+try:
+    data = json.loads(raw)
+except json.JSONDecodeError:
+    print('响应不是合法 JSON:', raw, file=sys.stderr)
+    sys.exit(1)
+if isinstance(data, list) and data:
+    print(data[0]['id'])
+else:
+    print('插入失败，原始响应:', json.dumps(data, ensure_ascii=False), file=sys.stderr)
+    sys.exit(1)
+"
+}
+
 echo "== A 建 trip =="
-TRIP_A=$(create_trip "$TOKEN_A" "$UID_A" "AAAA01" | python3 -c "import sys,json;print(json.load(sys.stdin)[0]['id'])")
+RESP_TRIP_A=$(create_trip "$TOKEN_A" "$UID_A" "AAAA01")
+TRIP_A=$(echo "$RESP_TRIP_A" | extract_id)
 join_as_owner "$TOKEN_A" "$UID_A" "$TRIP_A" > /dev/null
 echo "A 的 trip id: $TRIP_A"
 
 echo "== B 建 trip =="
-TRIP_B=$(create_trip "$TOKEN_B" "$UID_B" "BBBB01" | python3 -c "import sys,json;print(json.load(sys.stdin)[0]['id'])")
+RESP_TRIP_B=$(create_trip "$TOKEN_B" "$UID_B" "BBBB01")
+TRIP_B=$(echo "$RESP_TRIP_B" | extract_id)
 join_as_owner "$TOKEN_B" "$UID_B" "$TRIP_B" > /dev/null
 echo "B 的 trip id: $TRIP_B"
 
