@@ -1,0 +1,845 @@
+openapi: 3.0.3
+info:
+  title: Wander List API
+  version: "0.1.0"
+  description: |
+    契约单一来源。读操作（列 trip、读行程、读账单）iOS 端直接走 Supabase SDK，不走这里。
+    这里只列写操作和需要外部数据的接口。
+servers:
+  - url: https://api.wanderlist.app
+    description: production (Cloud Run 自定义域)
+  - url: http://localhost:4010
+    description: local mock (Prism)
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Profile
+  - name: Trips
+  - name: Itinerary
+    description: C 负责
+  - name: Search
+    description: B 负责（比价）
+  - name: Expenses
+    description: D 负责（分账）
+  - name: System
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: 健康检查
+      operationId: getHealth
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, version]
+                properties:
+                  status: { type: string, example: ok }
+                  version: { type: string, example: "0.1.0" }
+
+  /api/profile:
+    patch:
+      tags: [Profile]
+      summary: 更新当前用户的 profile（pre-onboarding / 设置页）
+      operationId: updateProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfilePatch"
+            examples:
+              default:
+                value:
+                  pace: balanced
+                  daily_start: "09:00"
+                  daily_end: "21:00"
+                  interests: [food, history]
+                  diet: []
+                  lodging_pref: hotel
+                  daily_reminder_time: "21:00"
+                  payment_note: "支付宝：13800001234"
+      responses:
+        "200":
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  profile:
+                    $ref: "#/components/schemas/Profile"
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /api/trips:
+    post:
+      tags: [Trips]
+      summary: 创建 trip（含邀请码生成）
+      operationId: createTrip
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TripCreate"
+            examples:
+              chengdu:
+                summary: 成都 4 天
+                value:
+                  title: "成都 4 天"
+                  market: domestic
+                  destination_city: "成都"
+                  destination_country: "CN"
+                  start_date: "2026-10-01"
+                  end_date: "2026-10-04"
+                  party_size: 3
+                  budget_cents: 600000
+                  currency: CNY
+                  lodging_pref: hotel
+              tokyo:
+                summary: 东京 4 天
+                value:
+                  title: "东京 4 天"
+                  market: overseas
+                  destination_city: "东京"
+                  destination_country: "JP"
+                  start_date: "2026-11-10"
+                  end_date: "2026-11-13"
+                  party_size: 2
+                  budget_cents: 1200000
+                  currency: CNY
+                  lodging_pref: hotel
+      responses:
+        "201":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trip:
+                    type: object
+                    required: [id, invite_code, status]
+                    properties:
+                      id: { type: string, format: uuid }
+                      invite_code: { type: string, example: K7QX2M }
+                      status: { type: string, example: draft }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /api/trips/{tripId}/members/join:
+    post:
+      tags: [Trips]
+      summary: 用邀请码加入 trip
+      operationId: joinTripByCode
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invite_code]
+              properties:
+                invite_code: { type: string, example: K7QX2M }
+      responses:
+        "200":
+          description: 加入成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trip_id: { type: string, format: uuid }
+        "404":
+          description: 邀请码不存在 / 已满
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                invalid_code:
+                  value: { error: { code: INVALID_CODE, message: "邀请码不存在", retriable: false } }
+
+  /api/trips/{tripId}/base:
+    patch:
+      tags: [Trips]
+      summary: 回写选定住宿，route 起点会变
+      operationId: updateTripBase
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                base_hotel_name: { type: string, example: "成都太古里亚朵" }
+                base_lat: { type: number, format: double, example: 30.65 }
+                base_lng: { type: number, format: double, example: 104.08 }
+      responses:
+        "200":
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trip: { $ref: "#/components/schemas/Trip" }
+
+  /api/itinerary/generate:
+    post:
+      tags: [Itinerary]
+      summary: 生成行程（异步，iOS 轮询或订阅 Realtime）
+      operationId: generateItinerary
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [trip_id]
+              properties:
+                trip_id: { type: string, format: uuid }
+                regenerate: { type: boolean, default: false }
+      responses:
+        "202":
+          description: 生成任务已受理
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  run_id: { type: string, format: uuid }
+                  status: { type: string, example: running }
+
+  /api/itinerary/replan:
+    post:
+      tags: [Itinerary]
+      summary: "一键修改单个景点：只改一个 item，其余不动"
+      operationId: replanItineraryItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itinerary_id, item_id, action]
+              properties:
+                itinerary_id: { type: string, format: uuid }
+                item_id: { type: string, format: uuid }
+                action: { type: string, enum: [replace, remove, shift_time] }
+                reason: { type: string, example: "太远了 / 不想去 / 换个类型" }
+                constraints:
+                  type: object
+                  properties:
+                    keep_day: { type: boolean }
+                    category: { type: string, example: attraction }
+      responses:
+        "200":
+          description: |
+            契约保证：affected_item_ids 里不含 locked=true 的 item；
+            同日其他 item 的 start_time 可能被顺延，前端按返回值局部刷新，不要整页重拉。
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item: { $ref: "#/components/schemas/ItineraryItem" }
+                  affected_item_ids:
+                    type: array
+                    items: { type: string, format: uuid }
+
+  /api/itinerary/{itineraryId}/estimate:
+    get:
+      tags: [Itinerary]
+      summary: 预算估算
+      operationId: getItineraryEstimate
+      parameters:
+        - name: itineraryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total_cents: { type: integer, example: 542000 }
+                  currency: { type: string, example: CNY }
+                  breakdown:
+                    type: object
+                    properties:
+                      transport: { type: integer, example: 180000 }
+                      lodging: { type: integer, example: 220000 }
+                      tickets: { type: integer, example: 52000 }
+                      food: { type: integer, example: 90000 }
+                  per_person_cents: { type: integer, example: 180666 }
+
+  /api/search/flights:
+    get:
+      tags: [Search]
+      summary: 机票比价
+      operationId: searchFlights
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, example: PVG }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, example: CTU }
+        - name: date
+          in: query
+          required: true
+          schema: { type: string, format: date, example: "2026-10-01" }
+        - name: pax
+          in: query
+          required: true
+          schema: { type: integer, example: 3 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  options:
+                    type: array
+                    items: { $ref: "#/components/schemas/FlightQuote" }
+              examples:
+                default:
+                  value:
+                    options:
+                      - provider: amadeus
+                        carrier: CA
+                        depart: "08:20"
+                        arrive: "11:05"
+                        stops: 0
+                        price_cents: 89000
+                        currency: CNY
+                        deep_link: "ctrip://flight/detail?..."
+                        web_fallback: "https://flights.ctrip.com/..."
+                      - provider: amadeus
+                        carrier: MU
+                        depart: "14:10"
+                        arrive: "16:55"
+                        stops: 0
+                        price_cents: 76000
+                        currency: CNY
+                        deep_link: "ctrip://flight/detail?..."
+                        web_fallback: "https://flights.ctrip.com/..."
+        "504": { $ref: "#/components/responses/ProviderTimeout" }
+
+  /api/search/hotels:
+    get:
+      tags: [Search]
+      summary: 酒店比价
+      operationId: searchHotels
+      parameters:
+        - name: city
+          in: query
+          required: true
+          schema: { type: string, example: "成都" }
+        - name: checkin
+          in: query
+          required: true
+          schema: { type: string, format: date, example: "2026-10-01" }
+        - name: checkout
+          in: query
+          required: true
+          schema: { type: string, format: date, example: "2026-10-04" }
+        - name: pax
+          in: query
+          required: true
+          schema: { type: integer, example: 3 }
+        - name: pref
+          in: query
+          required: false
+          schema: { type: string, example: hotel }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  options:
+                    type: array
+                    items: { $ref: "#/components/schemas/HotelQuote" }
+              examples:
+                default:
+                  value:
+                    options:
+                      - provider: amadeus
+                        title: "成都太古里亚朵酒店"
+                        price_cents: 68000
+                        currency: CNY
+                        lat: 30.6539
+                        lng: 104.0808
+                        rating: 4.6
+                        distance_to_center_m: 350
+                        deep_link: "ctrip://hotel/detail?..."
+                        web_fallback: "https://hotels.ctrip.com/..."
+        "504": { $ref: "#/components/responses/ProviderTimeout" }
+
+  /api/rankings:
+    get:
+      tags: [Search]
+      summary: 景点/餐厅榜单
+      operationId: getRankings
+      parameters:
+        - name: city
+          in: query
+          required: true
+          schema: { type: string, example: "成都" }
+        - name: type
+          in: query
+          required: true
+          schema: { type: string, enum: [attraction, restaurant] }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, default: 20, example: 20 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/POI" }
+
+  /api/expenses:
+    post:
+      tags: [Expenses]
+      summary: 录入单笔支出
+      operationId: createExpense
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExpenseCreate"
+            examples:
+              default:
+                value:
+                  trip_id: "b6a1a1a0-0000-4000-8000-000000000001"
+                  expense_date: "2026-10-02"
+                  category: food
+                  title: "火锅"
+                  amount_cents: 36000
+                  currency: CNY
+                  payer_id: "u1"
+                  shares: [{ user_id: u1 }, { user_id: u2 }, { user_id: u3 }]
+      responses:
+        "201":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  expense: { $ref: "#/components/schemas/Expense" }
+
+  /api/expenses/batch:
+    post:
+      tags: [Expenses]
+      summary: "今日快速记账页批量提交，整批一个事务"
+      operationId: createExpensesBatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [trip_id, expense_date, expenses]
+              properties:
+                trip_id: { type: string, format: uuid }
+                expense_date: { type: string, format: date }
+                expenses:
+                  type: array
+                  items: { $ref: "#/components/schemas/ExpenseCreate" }
+      responses:
+        "201":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  expenses:
+                    type: array
+                    items: { $ref: "#/components/schemas/Expense" }
+        "422":
+          description: 有一笔不合法，整批回滚
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                invalid_expense:
+                  value:
+                    error:
+                      code: INVALID_EXPENSE
+                      message: "第 2 笔金额非法"
+                      retriable: false
+                      failed_index: 1
+
+  /api/expenses/daily-confirm:
+    post:
+      tags: [Expenses]
+      summary: 当日账单确认，最后一人确认后触发结算
+      operationId: confirmDailyBill
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [trip_id, bill_date]
+              properties:
+                trip_id: { type: string, format: uuid }
+                bill_date: { type: string, format: date }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  confirmed: { type: integer, example: 2 }
+                  total_members: { type: integer, example: 3 }
+                  settlement:
+                    nullable: true
+                    allOf: [{ $ref: "#/components/schemas/Settlement" }]
+
+  /api/trips/{tripId}/settlement:
+    get:
+      tags: [Expenses]
+      summary: 查询结算结果（最少转账）
+      operationId: getTripSettlement
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+        - name: scope
+          in: query
+          required: true
+          schema: { type: string, enum: [daily, final] }
+        - name: date
+          in: query
+          required: false
+          schema: { type: string, format: date }
+      responses:
+        "200":
+          description: |
+            不变量（写进测试）：len(transfers) <= member_count - 1，且 sum(net_balances.values()) == 0。
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settlement" }
+              examples:
+                default:
+                  value:
+                    net_balances: { u1: 8000, u2: -12000, u3: 4000 }
+                    transfers:
+                      - from: u2
+                        to: u1
+                        amount_cents: 8000
+                        to_payment_note: "支付宝：13800001234"
+                        alipay_scheme: "alipays://platformapi/startapp?..."
+                      - from: u2
+                        to: u3
+                        amount_cents: 4000
+                        to_payment_note: null
+                        alipay_scheme: null
+
+  /api/agent/runs/{runId}:
+    get:
+      tags: [System]
+      summary: 生成任务状态轮询
+      operationId: getAgentRunStatus
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  run_id: { type: string, format: uuid }
+                  status: { type: string, enum: [running, succeeded, failed] }
+                  itinerary_id:
+                    type: string
+                    format: uuid
+                    nullable: true
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Supabase JWT
+
+  parameters:
+    TripId:
+      name: tripId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    Unauthenticated:
+      description: JWT 无效
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            default:
+              value: { error: { code: UNAUTHENTICATED, message: "JWT 无效或已过期", retriable: false } }
+    ProviderTimeout:
+      description: 外部数据源超时，可重试
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          examples:
+            default:
+              value: { error: { code: PROVIDER_TIMEOUT, message: "高德 POI 搜索超时", retriable: true } }
+
+  schemas:
+    ErrorCode:
+      type: string
+      enum:
+        - UNAUTHENTICATED
+        - NOT_TRIP_MEMBER
+        - INVALID_CODE
+        - ALREADY_MEMBER
+        - TRIP_FULL
+        - INVALID_EXPENSE
+        - PROVIDER_TIMEOUT
+        - LLM_UNAVAILABLE
+        - BUDGET_INFEASIBLE
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, retriable]
+          properties:
+            code: { $ref: "#/components/schemas/ErrorCode" }
+            message: { type: string }
+            retriable: { type: boolean }
+            failed_index: { type: integer, nullable: true }
+
+    Profile:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        display_name: { type: string, nullable: true }
+        avatar_url: { type: string, nullable: true }
+        pace: { type: string, enum: [chill, balanced, packed] }
+        daily_start: { type: string, example: "09:00" }
+        daily_end: { type: string, example: "21:00" }
+        interests: { type: array, items: { type: string } }
+        diet: { type: array, items: { type: string } }
+        lodging_pref: { type: string, enum: [hotel, bnb, hostel, any] }
+        default_currency: { type: string, example: CNY }
+        payment_note: { type: string, nullable: true }
+        daily_reminder_time: { type: string, example: "21:00" }
+
+    ProfilePatch:
+      type: object
+      properties:
+        pace: { type: string, enum: [chill, balanced, packed] }
+        daily_start: { type: string }
+        daily_end: { type: string }
+        interests: { type: array, items: { type: string } }
+        diet: { type: array, items: { type: string } }
+        lodging_pref: { type: string, enum: [hotel, bnb, hostel, any] }
+        daily_reminder_time: { type: string }
+        payment_note: { type: string, nullable: true }
+
+    TripCreate:
+      type: object
+      required: [title, market, destination_city, destination_country, start_date, end_date, party_size, currency]
+      properties:
+        title: { type: string }
+        market: { type: string, enum: [domestic, overseas] }
+        destination_city: { type: string }
+        destination_country: { type: string }
+        start_date: { type: string, format: date }
+        end_date: { type: string, format: date }
+        party_size: { type: integer, minimum: 1 }
+        budget_cents: { type: integer, nullable: true }
+        currency: { type: string }
+        lodging_pref: { type: string, nullable: true }
+
+    Trip:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        market: { type: string, enum: [domestic, overseas] }
+        destination_city: { type: string }
+        status: { type: string, enum: [draft, planned, ongoing, settled, archived] }
+        invite_code: { type: string, nullable: true }
+        base_hotel_name: { type: string, nullable: true }
+        base_lat: { type: number, format: double, nullable: true }
+        base_lng: { type: number, format: double, nullable: true }
+
+    ItineraryItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        day_index: { type: integer }
+        sort_order: { type: integer }
+        kind: { type: string, enum: [poi, meal, transit, lodging, free] }
+        title: { type: string }
+        poi_id: { type: string, nullable: true }
+        lat: { type: number, format: double, nullable: true }
+        lng: { type: number, format: double, nullable: true }
+        start_time: { type: string, nullable: true }
+        end_time: { type: string, nullable: true }
+        duration_min: { type: integer, nullable: true }
+        needs_reservation: { type: boolean }
+        needs_ticket: { type: boolean }
+        opening_hours: { type: object, nullable: true }
+        ticket_price_cents: { type: integer, nullable: true }
+        est_cost_cents: { type: integer, nullable: true }
+        rating: { type: number, nullable: true }
+        booking_url: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+        locked: { type: boolean }
+
+    POI:
+      type: object
+      properties:
+        provider: { type: string, enum: [amap, google] }
+        poi_id: { type: string }
+        name: { type: string }
+        name_en: { type: string, nullable: true }
+        category: { type: string, enum: [attraction, restaurant, hotel, shopping] }
+        lat: { type: number, format: double }
+        lng: { type: number, format: double }
+        rating: { type: number, nullable: true }
+        review_count: { type: integer, nullable: true }
+        opening_hours: { type: object, nullable: true }
+        ticket_price_cents: { type: integer, nullable: true }
+        needs_reservation: { type: boolean }
+        needs_ticket: { type: boolean }
+        avg_duration_min: { type: integer, nullable: true }
+        photo_url: { type: string, nullable: true }
+        deep_link: { type: string, nullable: true }
+
+    FlightQuote:
+      type: object
+      properties:
+        provider: { type: string, example: amadeus }
+        carrier: { type: string, example: CA }
+        depart: { type: string, example: "08:20" }
+        arrive: { type: string, example: "11:05" }
+        stops: { type: integer, example: 0 }
+        price_cents: { type: integer, example: 89000 }
+        currency: { type: string, example: CNY }
+        deep_link: { type: string }
+        web_fallback: { type: string }
+
+    HotelQuote:
+      type: object
+      properties:
+        provider: { type: string, example: amadeus }
+        title: { type: string }
+        price_cents: { type: integer }
+        currency: { type: string }
+        lat: { type: number, format: double }
+        lng: { type: number, format: double }
+        rating: { type: number, nullable: true }
+        distance_to_center_m: { type: integer, nullable: true }
+        deep_link: { type: string }
+        web_fallback: { type: string }
+
+    ExpenseShareInput:
+      type: object
+      required: [user_id]
+      properties:
+        user_id: { type: string }
+        share_cents: { type: integer, nullable: true, description: "不传 = 均摊" }
+
+    ExpenseCreate:
+      type: object
+      required: [trip_id, expense_date, category, title, amount_cents, currency, payer_id, shares]
+      properties:
+        trip_id: { type: string, format: uuid }
+        expense_date: { type: string, format: date }
+        category: { type: string, enum: [food, transport, ticket, lodging, shopping, other] }
+        title: { type: string }
+        amount_cents: { type: integer, minimum: 1 }
+        currency: { type: string }
+        payer_id: { type: string }
+        shares:
+          type: array
+          items: { $ref: "#/components/schemas/ExpenseShareInput" }
+
+    Expense:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        trip_id: { type: string, format: uuid }
+        payer_id: { type: string }
+        expense_date: { type: string, format: date }
+        category: { type: string }
+        title: { type: string }
+        amount_cents: { type: integer }
+        currency: { type: string }
+        source: { type: string, enum: [manual, itinerary] }
+        confirmed: { type: boolean }
+        shares:
+          type: array
+          items:
+            type: object
+            properties:
+              user_id: { type: string }
+              share_cents: { type: integer }
+
+    Transfer:
+      type: object
+      properties:
+        from: { type: string }
+        to: { type: string }
+        amount_cents: { type: integer }
+        to_payment_note: { type: string, nullable: true }
+        alipay_scheme:
+          type: string
+          nullable: true
+          description: "只是一个 alipays:// URL scheme 字符串，不调用任何支付接口、不代表任何资金动作"
+
+    Settlement:
+      type: object
+      properties:
+        net_balances:
+          type: object
+          additionalProperties: { type: integer }
+        transfers:
+          type: array
+          items: { $ref: "#/components/schemas/Transfer" }
