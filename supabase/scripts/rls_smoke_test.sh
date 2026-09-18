@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Task 0.2 验收：RLS 反例测试。
+# 用法：把下面三个变量换成真实值后执行 bash supabase/scripts/rls_smoke_test.sh
+set -euo pipefail
+
+PROJECT_URL="https://xxxx.supabase.co"     # 换成 wanderlist-dev 的 Project URL
+ANON_KEY="换成 anon public key"
+PASSWORD="Test1234!"                        # 两个测试账号共用的密码
+
+login() {
+  curl -s -X POST "$PROJECT_URL/auth/v1/token?grant_type=password" \
+    -H "apikey: $ANON_KEY" -H "Content-Type: application/json" \
+    -d "{\"email\":\"$1\",\"password\":\"$PASSWORD\"}"
+}
+
+echo "== 登录 A =="
+RESP_A=$(login "usera@test.com")
+TOKEN_A=$(echo "$RESP_A" | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+UID_A=$(echo "$RESP_A" | python3 -c "import sys,json;print(json.load(sys.stdin)['user']['id'])")
+
+echo "== 登录 B =="
+RESP_B=$(login "userb@test.com")
+TOKEN_B=$(echo "$RESP_B" | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+UID_B=$(echo "$RESP_B" | python3 -c "import sys,json;print(json.load(sys.stdin)['user']['id'])")
+
+create_trip() {
+  local token=$1 uid=$2 code=$3
+  curl -s -X POST "$PROJECT_URL/rest/v1/trips" \
+    -H "apikey: $ANON_KEY" -H "Authorization: Bearer $token" \
+    -H "Content-Type: application/json" -H "Prefer: return=representation" \
+    -d "{\"owner_id\":\"$uid\",\"title\":\"测试行程\",\"market\":\"domestic\",\"destination_city\":\"成都\",\"destination_country\":\"CN\",\"start_date\":\"2026-10-01\",\"end_date\":\"2026-10-04\",\"party_size\":1,\"currency\":\"CNY\",\"invite_code\":\"$code\"}"
+}
+
+join_as_owner() {
+  local token=$1 uid=$2 trip_id=$3
+  curl -s -X POST "$PROJECT_URL/rest/v1/trip_members" \
+    -H "apikey: $ANON_KEY" -H "Authorization: Bearer $token" \
+    -H "Content-Type: application/json" \
+    -d "{\"trip_id\":\"$trip_id\",\"user_id\":\"$uid\",\"role\":\"owner\"}"
+}
+
+echo "== A 建 trip =="
+TRIP_A=$(create_trip "$TOKEN_A" "$UID_A" "AAAA01" | python3 -c "import sys,json;print(json.load(sys.stdin)[0]['id'])")
+join_as_owner "$TOKEN_A" "$UID_A" "$TRIP_A" > /dev/null
+echo "A 的 trip id: $TRIP_A"
+
+echo "== B 建 trip =="
+TRIP_B=$(create_trip "$TOKEN_B" "$UID_B" "BBBB01" | python3 -c "import sys,json;print(json.load(sys.stdin)[0]['id'])")
+join_as_owner "$TOKEN_B" "$UID_B" "$TRIP_B" > /dev/null
+echo "B 的 trip id: $TRIP_B"
+
+echo
+echo "== 反例测试：B 读自己的 trip（期望 1 行）=="
+curl -s "$PROJECT_URL/rest/v1/trips?id=eq.$TRIP_B&select=id,title" \
+  -H "apikey: $ANON_KEY" -H "Authorization: Bearer $TOKEN_B"
+echo
+
+echo "== 反例测试：B 读 A 的 trip（期望 0 行，返回 []）=="
+curl -s "$PROJECT_URL/rest/v1/trips?id=eq.$TRIP_A&select=id,title" \
+  -H "apikey: $ANON_KEY" -H "Authorization: Bearer $TOKEN_B"
+echo
