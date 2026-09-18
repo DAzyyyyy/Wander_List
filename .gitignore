@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.env
+
+# Xcode
+*.xcuserstate
+xcuserdata/
+DerivedData/
+Secrets.xcconfig
+
+# misc
+.DS_Store
+node_modules/
