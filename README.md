@@ -18,6 +18,19 @@
 | 交付物 | TestFlight 包、组件库 | OpenAPI + mock server + Provider 层 | Agent 容器镜像 + 评估报告 | 分账端到端 demo + 算法测试 |
 | 答辩讲 | 产品演示 | Provider Adapter 双市场 | LangGraph 约束求解 | 最少转账算法 |
 
+## 四个目录怎么本地跑
+
+克隆仓库后，每个人只需要跑自己负责的那个目录，不用装全部依赖。
+
+| 目录 | 负责人 | 本地跑 hello world |
+|---|---|---|
+| [`ios/`](ios/README.md) | A | Xcode 16+ 打开 `WanderList.xcodeproj`，选 iOS 17+ 模拟器 `Cmd+R` |
+| [`backend/`](backend/README.md) | B | `cd backend && pip install -e . && uvicorn app.main:app --reload --port 8000` |
+| [`agent/`](agent/README.md) | C | `cd agent && pip install -e . && uvicorn app.main:app --reload --port 8001` |
+| `supabase/migrations/` | B | 只有 B 本地跑 `supabase db reset`，其余人不用装 CLI（见 Task 0.2） |
+
+`backend` 和 `agent` 都是 FastAPI，各自 `.env.example` 复制成 `.env` 填 Supabase 值即可，两个服务本地用不同端口互不冲突。各目录的 README 有完整步骤和验收命令。
+
 ## 技术栈
 
 | 层 | 选型 |

@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  backend:
+    name: backend (lint + test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        working-directory: backend
+        run: |
+          pip install -e .
+          pip install ruff pytest pytest-asyncio
+      - name: Ruff
+        working-directory: backend
+        run: ruff check .
+      - name: Pytest
+        working-directory: backend
+        run: pytest || [ $? -eq 5 ]  # 5 = no tests collected yet, ok for Phase 0
+
+  agent:
+    name: agent (lint + test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        working-directory: agent
+        run: |
+          pip install -e .
+          pip install ruff pytest pytest-asyncio
+      - name: Ruff
+        working-directory: agent
+        run: ruff check .
+      - name: Pytest
+        working-directory: agent
+        run: pytest || [ $? -eq 5 ]  # 5 = no tests collected yet, ok for Phase 0
+
+  ios:
+    name: ios (build)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for simulator
+        working-directory: ios
+        run: |
+          xcodebuild -project WanderList.xcodeproj -scheme WanderList \
+            -destination 'generic/platform=iOS Simulator' \
+            -skipPackagePluginValidation build
