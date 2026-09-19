@@ -1,11 +1,19 @@
 from fastapi import FastAPI
 
+from app.api.search import router as search_router
+from app.api.trips import router as trips_router
+from app.errors import APIError, api_error_handler, unhandled_error_handler
+
 app = FastAPI(title="Wander List Backend")
+
+app.add_exception_handler(APIError, api_error_handler)
+app.add_exception_handler(Exception, unhandled_error_handler)
+
+app.include_router(trips_router, prefix="/api")
+app.include_router(search_router, prefix="/api")
+# agent 的 router 由 C 挂进来，同一个服务
 
 
 @app.get("/health")
 async def health() -> dict:
     return {"status": "ok", "version": "0.1.0"}
-
-
-# Task 1.6 起：trips_router / search_router 挂在这里，agent 的 router 由 C 挂进来，同一个服务

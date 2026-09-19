@@ -13,11 +13,16 @@ uvicorn app.main:app --reload --port 8000
 curl http://localhost:8000/health   # {"status":"ok","version":"0.1.0"}
 ```
 
-## 起 mock server（Task 0.3）
+## mock server（Task 0.3）
 
-```bash
-npx @stoplight/prism-cli mock ../openapi.yaml -p 4010
+**已经部署到 Cloud Run，固定公网地址，A / D 直接用这个，不用自己起本地 Prism：**
 ```
-A 和 D 全程对着 `http://localhost:4010`（或部署后的公网地址）开发，不用等真后端。
+https://wander-mock-517387025881.us-east1.run.app
+```
 
 用 `Prefer: example=<name>` header 选中某个具名示例（比如 `chengdu` / `tokyo` / `invalid_expense`），不传则走 schema 动态生成。
+
+需要临时改 `openapi.yaml` 再本地验证一下的话，还是可以照旧起本地 Prism：
+```bash
+bash mock/run.sh   # 读根目录 openapi.yaml，起在 localhost:4010
+```
