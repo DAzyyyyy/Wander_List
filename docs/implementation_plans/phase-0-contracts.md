@@ -107,6 +107,7 @@ supabase db push
 - 用 Prism 起 mock：`npx @stoplight/prism-cli mock openapi.yaml -p 4010`
 - 每个接口配一份 **贴近真实的示例响应**（成都 3 天 / 东京 4 天两套），不要 `"string"` 占位
 - 部署一个公网可访问的 mock（Cloud Run 上跑 Prism 也行），**A 和 D 全程对着它开发**
+  - ✅ 已部署，固定地址：`https://wander-mock-517387025881.us-east1.run.app`
 
 **验收：** A 能用 mock 把行程卡片页渲染出来，D 能用 mock 把结算页渲染出来，两人都还没等到真后端。
 
