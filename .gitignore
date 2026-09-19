@@ -13,3 +13,4 @@ Secrets.xcconfig
 # misc
 .DS_Store
 node_modules/
+backend/mock/openapi.yaml

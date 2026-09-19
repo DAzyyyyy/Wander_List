@@ -13,7 +13,7 @@ uvicorn app.main:app --reload --port 8000
 curl http://localhost:8000/health   # {"status":"ok","version":"0.1.0"}
 ```
 
-## mock server（Task 0.3）
+## Mock server（Cloud Run）
 
 **已经部署到 Cloud Run，固定公网地址，A / D 直接用这个，不用自己起本地 Prism：**
 ```
@@ -22,7 +22,18 @@ https://wander-mock-517387025881.us-east1.run.app
 
 用 `Prefer: example=<name>` header 选中某个具名示例（比如 `chengdu` / `tokyo` / `invalid_expense`），不传则走 schema 动态生成。
 
-需要临时改 `openapi.yaml` 再本地验证一下的话，还是可以照旧起本地 Prism：
+`openapi.yaml` 更新后需要重新部署，在 repo 根目录执行：
+
+```bash
+cp openapi.yaml backend/mock/openapi.yaml
+cd backend/mock
+gcloud run deploy wander-mock --source . --project wander-list-2026 --region us-east1 --allow-unauthenticated --min-instances 0 --max-instances 2
+```
+
+> 注意：`backend/mock/Dockerfile` 里的 `-m false` 不能删。Prism 的 multiprocess 模式在镜像的 Node 版本下会启动崩溃。
+> 部署需要 GCP project `wander-list-2026` 的权限，找 Jocelyn（C）开。
+
+需要临时改 `openapi.yaml` 再本地验证一下的话，不用真的部署，照旧起本地 Prism：
 ```bash
 bash mock/run.sh   # 读根目录 openapi.yaml，起在 localhost:4010
 ```
