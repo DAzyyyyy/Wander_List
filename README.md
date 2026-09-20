@@ -14,7 +14,7 @@
 | | A | B | C | D |
 |---|---|---|---|---|
 | 角色 | iOS 主程 | 后端 + 数据源 | Agent | 记账分账 + iOS 副程 |
-| 主战场 | `ios/` 全部 `Core/` + 2/3 页面 | `backend/` + `supabase/migrations/` | `agent/` | `supabase/functions/` + `ios/Features/{Expenses,Members,PriceCompare}` |
+| 主战场 | `ios/` 全部核心层 + 2/3 页面 | `backend/` + `supabase/migrations/` | `agent/` | `supabase/functions/` + `ios/` 下 Expenses/Members/PriceCompare 对应页面 |
 | 交付物 | TestFlight 包、组件库 | OpenAPI + mock server + Provider 层 | Agent 容器镜像 + 评估报告 | 分账端到端 demo + 算法测试 |
 | 答辩讲 | 产品演示 | Provider Adapter 双市场 | LangGraph 约束求解 | 最少转账算法 |
 
@@ -24,7 +24,7 @@
 
 | 目录 | 负责人 | 本地跑 hello world |
 |---|---|---|
-| [`ios/`](ios/README.md) | A | Xcode 16+ 打开 `WanderList.xcodeproj`，选 iOS 17+ 模拟器 `Cmd+R` |
+| [`ios/`](ios/README.md) | A | `cd ios && npm install && npm start`，手机装 Expo Go 扫码 |
 | [`backend/`](backend/README.md) | B | `cd backend && pip install -e . && uvicorn app.main:app --reload --port 8000` |
 | [`agent/`](agent/README.md) | C | `cd agent && pip install -e . && uvicorn app.main:app --reload --port 8001` |
 | `supabase/migrations/` | B | 只有 B 本地跑 `supabase db reset`，其余人不用装 CLI（见 Task 0.2） |
@@ -35,7 +35,7 @@
 
 | 层 | 选型 |
 |---|---|
-| 客户端 | SwiftUI + Swift Concurrency、`@Observable` ViewModel（iOS 17+）、MapKit、EventKit |
+| 客户端 | React Native + Expo（Expo Go 开发预览，`expo-router` 文件路由），目标 iOS |
 | 数据 / 认证 | Supabase（PostgreSQL + RLS + Auth + Realtime，Singapore region）、Edge Functions |
 | 后端 | FastAPI，Agent 用 LangGraph |
 | 部署 | Google Cloud Run |
