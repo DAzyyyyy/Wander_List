@@ -1,6 +1,8 @@
 # Wander List — iOS 架构
 
 > ⚠️ **技术栈已变更**：Task 0.1 后期决定改用 **React Native + Expo（Expo Go）**，不再用下面写的原生 SwiftUI 方案。分层思路（Core / Features 边界、网络层职责、Realtime 订阅方式）依然适用，仅语言和具体 API 需要按 RN/Expo 等价物替换（见 `ios/README.md`）。这篇文档等 Task 1.1 实际搭建时再重写，目前只作分层参考，不要照抄下面的 Swift 代码。
+>
+> `Core/DesignSystem` 已经在 Task 0.4 按 RN 组件搭起来了（`ios/src/core/design-system/`），预览方式是 **Expo（`npx expo start --web` 或 Expo Go）**，不是 Xcode Preview——下面 `Core/` 目录树里写的 `.swift` 文件名只是分层参考，实际文件是 `.tsx`。
 
 ## 技术栈（旧，原生 SwiftUI 方案，待重写）
 - SwiftUI + Swift Concurrency（`async/await`，不用 Combine）

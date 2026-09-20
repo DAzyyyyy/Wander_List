@@ -34,7 +34,8 @@
 
 ### Task 1.5 — DesignSystem 组件库 `feature/p1-design-system`
 `WLCard` / `WLButton` / `WLTag` / `WLAmountRow` / `WLEmptyState` / `WLLoadingState`。
-**写 SwiftUI Preview，D 要照着用。**
+基础四件（`WLCard`/`WLButton`/`WLTag`/`WLAmountRow`）Task 0.4 已经建好在 `ios/src/core/design-system/`，这里补齐 `WLEmptyState`/`WLLoadingState`。
+**技术栈是 React Native + Expo，不是 SwiftUI**：组件写成 `.tsx`，用 `ios/src/app/design-system.tsx` 这个 Expo Router 页面预览（`npx expo start --web`），不是 Xcode Preview，D 要照着用。
 
 **A 的验收：** 注册 → 问卷 → Home 全流程真机跑通，杀掉 App 重开仍是登录态。
 
