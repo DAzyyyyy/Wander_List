@@ -5,11 +5,7 @@ __pycache__/
 .env
 *.egg-info/
 
-# Xcode
-*.xcuserstate
-xcuserdata/
-DerivedData/
-Secrets.xcconfig
+# ios/ (React Native + Expo) has its own .gitignore for node_modules, .expo/, etc.
 
 # misc
 .DS_Store
