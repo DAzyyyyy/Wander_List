@@ -118,7 +118,7 @@ supabase db push
 - 定死：主色、圆角、间距、字号四档、卡片样式
 - A 据此建 `Core/DesignSystem`，**D 直接复用，不自己造组件**
 
-**验收：** Figma 上四个人都过了一遍，`WLCard` / `WLButton` / `WLTag` / `WLAmountRow` 四个基础组件在 Xcode 里能预览。
+**验收：** Figma 上四个人都过了一遍，`WLCard` / `WLButton` / `WLTag` / `WLAmountRow` 四个基础组件能跑起来预览（技术栈是 React Native + Expo，不是 Xcode/SwiftUI，见 `ios/src/app/design-system.tsx`，用 `npx expo start --web` 或 Expo Go 看）。
 
 ---
 

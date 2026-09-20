@@ -1,0 +1,67 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { colors, radius, space, typography } from './tokens';
+
+export type WLTagTone = 'primary' | 'danger' | 'neutral';
+
+export type WLTagProps = {
+  label: string;
+  tone?: WLTagTone;
+  selected?: boolean;
+  onPress?: () => void;
+};
+
+export function WLTag({ label, tone = 'primary', selected = false, onPress }: WLTagProps) {
+  const toneStyle = getToneStyle(tone, selected);
+  const content = <Text style={[styles.label, toneStyle.label]}>{label}</Text>;
+
+  if (!onPress) {
+    return <View style={[styles.base, toneStyle.container]}>{content}</View>;
+  }
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.base, toneStyle.container, pressed && styles.pressed]}
+    >
+      {content}
+    </Pressable>
+  );
+}
+
+function getToneStyle(tone: WLTagTone, selected: boolean) {
+  if (tone === 'danger') {
+    return {
+      container: { backgroundColor: colors.dangerSoft },
+      label: { color: colors.danger },
+    };
+  }
+  if (tone === 'neutral') {
+    return {
+      container: { backgroundColor: colors.bgMuted },
+      label: { color: colors.inkSecondary },
+    };
+  }
+  // primary
+  return selected
+    ? { container: { backgroundColor: colors.primary }, label: { color: colors.white } }
+    : { container: { backgroundColor: colors.primarySoft }, label: { color: colors.primary } };
+}
+
+const styles = StyleSheet.create({
+  base: {
+    alignSelf: 'flex-start',
+    borderRadius: radius.pill,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+  },
+  pressed: {
+    opacity: 0.7,
+  },
+  label: {
+    fontSize: typography.caption.fontSize,
+    lineHeight: typography.caption.lineHeight,
+    fontWeight: '600',
+  },
+});

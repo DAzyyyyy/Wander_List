@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ios-expo-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "ios", "run", "web"],
+      "port": 8081
+    }
+  ]
+}
