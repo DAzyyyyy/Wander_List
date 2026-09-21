@@ -23,3 +23,7 @@ include = ["app*"]
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint]
+# B008：FastAPI 的 Depends(...) 就是要写在参数默认值里，这是官方推荐写法，不是 bug。
+extend-ignore = ["B008"]

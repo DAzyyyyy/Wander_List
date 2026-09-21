@@ -1,5 +1,148 @@
-from fastapi import APIRouter
+import random
+import string
+
+import httpx
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+
+from app.auth import current_user
+from app.errors import APIError
+from app.supabase_client import get_supabase
 
 router = APIRouter(tags=["Trips"])
 
-# Task 1.8 起补充：POST /trips、POST /trips/{tripId}/members/join、PATCH /trips/{tripId}/base
+_INVITE_CODE_ALPHABET = string.ascii_uppercase + string.digits
+_INVITE_CODE_MAX_ATTEMPTS = 5
+
+
+def _generate_invite_code() -> str:
+    return "".join(random.choices(_INVITE_CODE_ALPHABET, k=6))
+
+
+class TripCreate(BaseModel):
+    title: str
+    market: str = Field(pattern="^(domestic|overseas)$")
+    destination_city: str
+    destination_country: str
+    start_date: str
+    end_date: str
+    party_size: int = Field(gt=0)
+    currency: str
+    budget_cents: int | None = None
+    lodging_pref: str | None = None
+
+
+class TripBaseUpdate(BaseModel):
+    base_hotel_name: str | None = None
+    base_lat: float | None = None
+    base_lng: float | None = None
+
+
+class TripJoinRequest(BaseModel):
+    invite_code: str
+
+
+async def _require_member(supabase: httpx.AsyncClient, trip_id: str, user_id: str) -> None:
+    resp = await supabase.get(
+        "/trip_members",
+        params={"trip_id": f"eq.{trip_id}", "user_id": f"eq.{user_id}", "select": "user_id"},
+    )
+    resp.raise_for_status()
+    if not resp.json():
+        raise APIError("NOT_TRIP_MEMBER", "不是该 trip 的成员", status_code=403)
+
+
+@router.post("/trips", status_code=201)
+async def create_trip(
+    body: TripCreate,
+    user_id: str = Depends(current_user),
+    supabase: httpx.AsyncClient = Depends(get_supabase),
+) -> dict:
+    payload = body.model_dump(exclude_none=True)
+    payload["owner_id"] = user_id
+
+    trip = None
+    for _ in range(_INVITE_CODE_MAX_ATTEMPTS):
+        payload["invite_code"] = _generate_invite_code()
+        resp = await supabase.post(
+            "/trips", json=payload, headers={"Prefer": "return=representation"}
+        )
+        if resp.status_code == 409:
+            continue  # invite_code 撞了，换一个重试
+        resp.raise_for_status()
+        trip = resp.json()[0]
+        break
+    if trip is None:
+        raise APIError("INTERNAL_ERROR", "邀请码生成多次冲突，请重试", status_code=500, retriable=True)
+
+    member_resp = await supabase.post(
+        "/trip_members",
+        json={"trip_id": trip["id"], "user_id": user_id, "role": "owner"},
+    )
+    if member_resp.status_code >= 400:
+        # 补偿：owner 都加不进去，这个 trip 不完整，删掉避免留下孤儿数据
+        await supabase.delete("/trips", params={"id": f"eq.{trip['id']}"})
+        member_resp.raise_for_status()
+
+    return {
+        "trip": {"id": trip["id"], "invite_code": trip["invite_code"], "status": trip["status"]}
+    }
+
+
+@router.post("/trips/{trip_id}/members/join")
+async def join_trip(
+    trip_id: str,
+    body: TripJoinRequest,
+    user_id: str = Depends(current_user),
+    supabase: httpx.AsyncClient = Depends(get_supabase),
+) -> dict:
+    trip_resp = await supabase.get(
+        "/trips",
+        params={"invite_code": f"eq.{body.invite_code.upper()}", "select": "id,party_size"},
+    )
+    trip_resp.raise_for_status()
+    trips = trip_resp.json()
+    if not trips:
+        raise APIError("INVALID_CODE", "邀请码不存在", status_code=404)
+    trip = trips[0]
+
+    members_resp = await supabase.get(
+        "/trip_members", params={"trip_id": f"eq.{trip['id']}", "select": "user_id"}
+    )
+    members_resp.raise_for_status()
+    members = members_resp.json()
+    if any(m["user_id"] == user_id for m in members):
+        raise APIError("ALREADY_MEMBER", "已经是该 trip 的成员", status_code=409)
+    if len(members) >= trip["party_size"]:
+        raise APIError("TRIP_FULL", "trip 人数已满", status_code=409)
+
+    join_resp = await supabase.post(
+        "/trip_members", json={"trip_id": trip["id"], "user_id": user_id, "role": "member"}
+    )
+    join_resp.raise_for_status()
+
+    return {"trip_id": trip["id"]}
+
+
+@router.patch("/trips/{trip_id}/base")
+async def update_trip_base(
+    trip_id: str,
+    body: TripBaseUpdate,
+    user_id: str = Depends(current_user),
+    supabase: httpx.AsyncClient = Depends(get_supabase),
+) -> dict:
+    await _require_member(supabase, trip_id, user_id)
+
+    payload = body.model_dump(exclude_none=True)
+    resp = await supabase.patch(
+        "/trips",
+        params={"id": f"eq.{trip_id}"},
+        json=payload,
+        headers={"Prefer": "return=representation"},
+    )
+    resp.raise_for_status()
+    rows = resp.json()
+    if not rows:
+        raise APIError("NOT_FOUND", "trip 不存在", status_code=404)
+
+    return {"trip": rows[0]}
