@@ -37,3 +37,35 @@ gcloud run deploy wander-mock --source . --project wander-list-2026 --region us-
 ```bash
 bash mock/run.sh   # 读根目录 openapi.yaml，起在 localhost:4010
 ```
+
+## 真实后端服务（Cloud Run）
+
+**Task 1.7 已手动部署，Task 1.8 的 Trips CRUD 已在线上验证通过：**
+```
+https://wanderlist-backend-517387025881.asia-east1.run.app
+```
+
+A 接真后端时把 mock 的 base URL 换成这个即可，接口路径不变（`/api/trips` 等）。
+
+重新部署（改了 `app/` 下代码之后，在 `backend/` 目录执行）：
+```bash
+cd backend
+gcloud run deploy wanderlist-backend \
+  --source . \
+  --project wander-list-2026 \
+  --region asia-east1 \
+  --allow-unauthenticated \
+  --min-instances 1 \
+  --max-instances 4 \
+  --set-secrets SUPABASE_URL=SUPABASE_URL:latest,SUPABASE_ANON_KEY=SUPABASE_ANON_KEY:latest,SUPABASE_SERVICE_ROLE_KEY=SUPABASE_SERVICE_ROLE_KEY:latest,SUPABASE_JWT_SECRET=SUPABASE_JWT_SECRET:latest
+```
+
+> 一定要在 `backend/` 目录下执行，不是仓库根目录——否则 `--source .` 会把整个 monorepo（包括 `ios/node_modules`）一起打包，部署会失败。
+> 四个 Supabase 相关 secret 已经存在 GCP Secret Manager 里，不用每次重新创建；`AMAP_KEY` / `GOOGLE_PLACES_KEY` 等 Task 0.5 的第三方 key 组员已经存好，Phase 2 接 Provider 时再挂。
+> 目前是手动部署（Task 1.7 的验收线已达标），CI 自动部署到 Cloud Run 还没接，`.github/workflows/ci.yml` 里只有 lint + test，没有 deploy job，之后需要再补。
+
+验证：
+```bash
+curl -X POST https://wanderlist-backend-517387025881.asia-east1.run.app/api/trips -H "Content-Type: application/json" -d '{}'
+# {"error":{"code":"UNAUTHENTICATED","message":"缺少 Authorization: Bearer <supabase_jwt>","retriable":false}}
+```
