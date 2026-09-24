@@ -18,6 +18,7 @@ export type Profile = {
   default_currency: string;
   payment_note: string | null;
   daily_reminder_time: string;
+  onboarded_at: string | null; // null = 还没做完 Pre-onboarding 问卷
   created_at: string;
   updated_at: string;
 };
