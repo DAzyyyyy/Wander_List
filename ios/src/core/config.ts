@@ -1,0 +1,15 @@
+// 所有 EXPO_PUBLIC_ 变量在这里统一读，别的文件不要直接碰 process.env。
+// Expo 只会内联「字面量写法」的 process.env.EXPO_PUBLIC_XXX，不能用解构或动态 key。
+
+function required(name: string, value: string | undefined): string {
+  if (!value) {
+    throw new Error(`缺少环境变量 ${name}：复制 ios/.env.example 为 ios/.env 并填好，然后重启 expo start`);
+  }
+  return value;
+}
+
+export const config = {
+  supabaseUrl: required('EXPO_PUBLIC_SUPABASE_URL', process.env.EXPO_PUBLIC_SUPABASE_URL),
+  supabaseAnonKey: required('EXPO_PUBLIC_SUPABASE_ANON_KEY', process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY),
+  apiBaseUrl: required('EXPO_PUBLIC_API_BASE_URL', process.env.EXPO_PUBLIC_API_BASE_URL).replace(/\/+$/, ''),
+} as const;
