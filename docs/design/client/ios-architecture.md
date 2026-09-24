@@ -1,100 +1,113 @@
-# Wander List — iOS 架构
+# Wander List — iOS 架构（React Native + Expo）
 
-> ⚠️ **技术栈已变更**：Task 0.1 后期决定改用 **React Native + Expo（Expo Go）**，不再用下面写的原生 SwiftUI 方案。分层思路（Core / Features 边界、网络层职责、Realtime 订阅方式）依然适用，仅语言和具体 API 需要按 RN/Expo 等价物替换（见 `ios/README.md`）。这篇文档等 Task 1.1 实际搭建时再重写，目前只作分层参考，不要照抄下面的 Swift 代码。
+> Task 0.1 后期决定改用 **React Native + Expo（SDK 57）**，不再用原生 SwiftUI。本文档在 Task 1.1 按实际搭建结果重写。
+> 其他文档（phase 计划、`authentication.md`）里残留的 Swift 名词按下表对应理解：
 >
-> `Core/DesignSystem` 已经在 Task 0.4 按 RN 组件搭起来了（`ios/src/core/design-system/`），预览方式是 **Expo（`npx expo start --web` 或 Expo Go）**，不是 Xcode Preview——下面 `Core/` 目录树里写的 `.swift` 文件名只是分层参考，实际文件是 `.tsx`。
+> | 文档里写的 | 实际 |
+> |---|---|
+> | `SupabaseService` 单例 + Environment 注入 | `src/core/supabase/client.ts` 导出的 `supabase` |
+> | `APIClient` actor | `src/core/network/apiClient.ts` 导出的 `api` |
+> | `ErrorCode` enum | `src/core/network/errorCodes.ts` |
+> | `RootRouter` / `authStateChanges` | `src/app/_layout.tsx` + `supabase.auth.onAuthStateChange`（Task 1.2） |
+> | Xcode Preview | `npx expo start --web` 或 Expo Go |
+> | `UNCalendarNotificationTrigger` | `expo-notifications` 的 daily trigger |
+> | `UIApplication.canOpenURL` / `open` | `Linking.canOpenURL` / `Linking.openURL` |
+> | `Info.plist` | `app.json` 的 `expo.ios.infoPlist`（**Expo Go 不生效，要用 development build**） |
+> | EventKit | `expo-calendar` |
+> | SwiftData 离线缓存 | `expo-sqlite`（kv-store 或表） |
 
-## 技术栈（旧，原生 SwiftUI 方案，待重写）
-- SwiftUI + Swift Concurrency（`async/await`，不用 Combine）
-- `@Observable` ViewModel（iOS 17+），不用 `ObservableObject`
-- MapKit（地图与 route）、EventKit（导出日历）
-- Supabase Swift SDK（Auth + Realtime + PostgREST）
-- SwiftData 本地缓存（离线可看已生成的行程）
-
-最低支持 **iOS 17**。比赛不需要兼容老系统，别浪费时间。
+## 技术栈
+- React Native 0.86 + Expo SDK 57，TypeScript strict
+- **Expo Router**（文件系统路由，`src/app/` 下每个文件是一个页面）
+- `@supabase/supabase-js`（Auth + Realtime + PostgREST），会话存在 `expo-sqlite` 提供的 localStorage 里
+- 装依赖一律 `npx expo install <pkg>`，它会挑和 SDK 57 兼容的版本
+- 最低 iOS 17；Android / Web 只是顺手能跑，不是交付目标（web 只用来预览组件）
 
 ## 分层
 ```
-ios/WanderList/
-├── App/              WanderListApp.swift, RootRouter.swift
-├── Core/
-│   ├── Network/      APIClient.swift, Endpoints.swift, ErrorCode.swift
-│   ├── Supabase/     SupabaseService.swift（单例，Environment 注入）
-│   ├── Models/       全部 Codable，A 单独维护 ← 其他人不要改
-│   └── DesignSystem/ Colors, Typography, WLButton, WLCard, WLTag, WLAmountRow
-├── Features/
-│   ├── Auth/         A
-│   ├── Onboarding/   A
-│   ├── Home/         A
-│   ├── TripInput/    A
-│   ├── Itinerary/    A   ← 卡片、地图、replan、日历导出
-│   ├── Rankings/     A
-│   ├── PriceCompare/ D
-│   ├── Expenses/     D   ← 账单录入、当日确认、结算结果
-│   └── Members/      D
-└── Resources/
+ios/src/
+├── app/                 Expo Router 页面（只放路由和页面组装，业务逻辑放 features/）
+│   ├── _layout.tsx      根布局；Task 1.2 在这里按登录态分流
+│   ├── design-system.tsx  组件预览页
+│   └── dev-check.tsx    Task 1.1 连通性自检页
+├── core/                ← 全部归 A，其他人改要提 PR @ A
+│   ├── config.ts        读 EXPO_PUBLIC_* 环境变量的唯一入口
+│   ├── supabase/        client.ts（单例）、storage.ts / storage.web.ts（会话持久化）
+│   ├── network/         apiClient.ts、errorCodes.ts
+│   ├── models/          与 supabase/migrations/003_tables.sql 对应的行类型
+│   └── design-system/   tokens + WL* 组件
+└── features/            按功能分目录，页面用到的 hooks / 组件 / 调用放这里
+    ├── auth/  onboarding/  home/  trip-input/  itinerary/  rankings/   ← A
+    └── price-compare/  expenses/  members/                             ← D
 ```
 
-> **分工边界规则：** `Core/` 全部归 A。D 只在 `Features/PriceCompare|Expenses|Members` 下建文件，
-> 需要新组件时提 PR 到 `Core/DesignSystem/` 并 @ A review。这样四个人不会在同一个文件上冲突。
+> **分工边界规则：** `core/` 全部归 A。D 只在 `features/price-compare|expenses|members` 下建文件（以及对应的 `src/app/` 路由文件），
+> 需要新组件时提 PR 到 `core/design-system/` 并 @ A review。这样四个人不会在同一个文件上冲突。
+
+## 环境变量
+`ios/.env`（不进 git，从 `.env.example` 复制）：
+
+| 变量 | 说明 |
+|---|---|
+| `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` | 找 B 要；anon key 受 RLS 保护，可以打进客户端 |
+| `EXPO_PUBLIC_API_BASE_URL` | FastAPI 服务地址，mock 或真后端二选一（见 `.env.example`） |
+
+**永远不要**把 `service_role_key` 放进客户端。改完 `.env` 要重启 `expo start`。
+
+## 数据访问：两条路
+- **读**（列 trip、读行程、读账单）→ 直接 `supabase.from(...)`，RLS 保护
+- **写 + 需要外部数据的接口**（建 trip、生成行程、比价、记账）→ `api.post(...)` 调 FastAPI，见 `docs/design/backend/api.md`
 
 ## 网络层
-```swift
-actor APIClient {
-    private let session = URLSession.shared
-    func send<T: Decodable>(_ endpoint: Endpoint) async throws -> T {
-        var req = URLRequest(url: endpoint.url)
-        req.httpMethod = endpoint.method
-        if let token = await SupabaseService.shared.accessToken {
-            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-        req.httpBody = endpoint.body
-        let (data, resp) = try await session.data(for: req)
-        guard let http = resp as? HTTPURLResponse else { throw APIError.transport }
-        guard (200..<300).contains(http.statusCode) else {
-            throw APIError.server(try JSONDecoder.wl.decode(ErrorEnvelope.self, from: data).error)
-        }
-        return try JSONDecoder.wl.decode(T.self, from: data)
-    }
+```ts
+import { api, ApiError } from '@/core/network/apiClient';
+
+try {
+  const { trip } = await api.post<{ trip: Trip }>('/api/trips', body);
+} catch (e) {
+  if (e instanceof ApiError) toast(e.userMessage);  // 中文文案来自 errorCodes.ts
 }
 ```
-- 日期统一 `.iso8601`，金额一律 `Int`（分），**前端绝不做浮点运算**
-- 401 → 自动刷新一次 session，失败才登出
+- 自动带 `Authorization: Bearer <supabase JWT>`
+- 401 → 刷新一次 session 重试，刷新失败才 `signOut()`（根路由会自动跳回登录页）
+- 非 2xx 一律抛 `ApiError { code, status, retriable, userMessage, details }`；网络断开是 `NETWORK_ERROR`（`status = 0`）
+- 后端新增错误码时同步加进 `errorCodes.ts`，否则落到 `UNKNOWN`
+- 日期统一 ISO8601 字符串，金额一律整数分（`*_cents`），**前端绝不做浮点运算**
+- 浏览器（`expo start --web`）调真后端会被 CORS 挡住，真机 / Expo Go 不受影响
 
 ## 状态管理
-```swift
-@Observable final class ItineraryViewModel {
-    private(set) var days: [DaySchedule] = []
-    private(set) var phase: Phase = .idle   // idle | generating | ready | failed
-
-    func generate(tripID: UUID) async { ... }
-    func replan(itemID: UUID, reason: String) async {
-        // 乐观更新：先把卡片置灰 + 转圈，成功后只替换受影响的 item
-    }
-}
+先不引状态管理库。页面状态用 `useState` / `useReducer`，跨页面共享的（当前用户 profile、登录态）用 React Context，放 `features/*/` 下。
+```ts
+// 乐观更新：先把卡片置灰 + 转圈，成功后只替换受影响的 item
+const [phase, setPhase] = useState<'idle' | 'generating' | 'ready' | 'failed'>('idle');
 ```
 
 ## Realtime
-生成是异步的，iOS 订阅 `itinerary_items` 的 INSERT 来驱动"生成中 → 卡片出现"的动画：
-```swift
-let channel = supabase.channel("trip:\(tripID)")
-for await _ in channel.postgresChange(InsertAction.self, table: "itinerary_items") {
-    await reload()
-}
+生成是异步的，订阅 `itinerary_items` 的 INSERT 来驱动"生成中 → 卡片出现"的动画：
+```ts
+useEffect(() => {
+  const channel = supabase
+    .channel(`trip:${tripId}`)
+    .on('postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'itinerary_items', filter: `trip_id=eq.${tripId}` },
+        () => reload())
+    .subscribe();
+  return () => { supabase.removeChannel(channel); };
+}, [tripId]);
 ```
-分账结算同理，订阅 `settlements` 的 INSERT。
+分账结算同理，订阅 `settlements` 的 INSERT。**组件卸载时一定要 `removeChannel`**，否则切页面会越订越多。
 
-## 日历导出（EventKit）
-```swift
-let store = EKEventStore()
-try await store.requestWriteOnlyAccessToEvents()   // iOS 17 的新 API，别用旧的 requestAccess
-// 为这个 trip 建一个独立 EKCalendar，方便用户一键删除
-```
-`Info.plist` 需要 `NSCalendarsWriteOnlyAccessUsageDescription`。**漏了会直接崩溃，不是报错。**
+## 日历导出
+`expo-calendar`：为 trip 建一个独立日历，方便用户一键删除。需要在 `app.json` 的 `ios.infoPlist` 里写 `NSCalendarsWriteOnlyAccessUsageDescription`，**漏了会直接崩溃**。
 
 ## 离线缓存
-SwiftData 存 `CachedItinerary`，进入行程页先渲染缓存再拉新。现场网络不稳时这是救命的。
+用 `expo-sqlite` 存生成好的行程，进入行程页先渲染缓存再拉新。现场网络不稳时这是救命的。
+
+## Expo Go vs development build
+日常开发用 Expo Go。以下情况必须换 development build（`expo-dev-client`）：
+- 要改 `Info.plist`（`LSApplicationQueriesSchemes` 加 `alipay`、日历权限文案等）——Expo Go 用的是它自己的 Info.plist
+- 要测推送 / 通知在后台的真实表现
 
 ## 测试
-- Provider/算法相关的逻辑在后端，iOS 只测：金额格式化、日期跨时区、分账展示
+- 纯逻辑（分账算法、金额格式化、日期跨时区）写单元测试
 - UI 不写自动化测试，比赛周期不值得

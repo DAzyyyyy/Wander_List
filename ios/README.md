@@ -13,23 +13,14 @@ Phase 0 只要求空项目能跑起来。页面结构、Supabase 接入在 Task 
 3. ```bash
    cd ios
    npm install
+   cp .env.example .env   # 填 B 发的 SUPABASE_URL / ANON_KEY
    npm start
    ```
 4. 终端里会出二维码，iPhone 用系统相机扫（不是用 Expo Go 里的扫码），会跳转打开 Expo Go，应该看到 "Wander List" 欢迎页
 5. 连不上就用隧道模式：`npx expo start --tunnel`
 
-## 目录
+## 目录与架构
 
-```
-ios/
-├── src/app/        # expo-router 页面，Task 1.1 起按 docs/design/client/screens.md 建
-├── assets/         # 图标、启动图
-├── app.json        # App 配置（名字、bundle id、scheme）
-└── package.json
-```
+见 [`docs/design/client/ios-architecture.md`](../docs/design/client/ios-architecture.md)。首页有「连通性自检」入口，可以确认 Supabase 和后端能不能连上。
 
-## 后续（Task 1.1 起）
-
-- `@supabase/supabase-js` + `@react-native-async-storage/async-storage` 接 Supabase
-- 环境变量用 `.env` + `EXPO_PUBLIC_` 前缀（Expo 约定这个前缀的变量会打进客户端 bundle），复制 `.env.example` 改名成 `.env`（已在 `.gitignore`，不会提交）
-- `npx expo install <pkg>` 装依赖，不要直接 `npm install`——它会自动挑跟当前 Expo SDK 兼容的版本
+装依赖用 `npx expo install <pkg>`，不要直接 `npm install <pkg>`，前者会自动挑跟当前 Expo SDK 兼容的版本。

@@ -11,6 +11,9 @@ export default function HomeScreen() {
       <Link href="/design-system" style={styles.link}>
         查看 Task 0.4 设计组件预览 →
       </Link>
+      <Link href="/dev-check" style={styles.link}>
+        Task 1.1 连通性自检 →
+      </Link>
     </View>
   );
 }
