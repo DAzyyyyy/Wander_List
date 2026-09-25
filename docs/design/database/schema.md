@@ -32,6 +32,7 @@ CREATE TABLE profiles (
   default_currency text NOT NULL DEFAULT 'CNY',
   payment_note  text,                            -- 用户自填的收款方式备注（支付宝昵称 / 手机号等），仅用于生成转账 scheme 和展示
   daily_reminder_time time NOT NULL DEFAULT '21:00',  -- 每日记账提醒时间，本地通知按它触发
+  onboarded_at  timestamptz,                     -- 问卷完成时间；NULL = 还没做完，iOS 根路由据此进 Onboarding（008 migration）
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now()
 );

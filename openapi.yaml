@@ -667,6 +667,7 @@ components:
         default_currency: { type: string, example: CNY }
         payment_note: { type: string, nullable: true }
         daily_reminder_time: { type: string, example: "21:00" }
+        onboarded_at: { type: string, format: date-time, nullable: true, description: "问卷完成时间，null = 未完成" }
 
     ProfilePatch:
       type: object

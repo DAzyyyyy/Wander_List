@@ -64,4 +64,9 @@ jobs:
         run: npx tsc --noEmit
       - name: Export (bundle smoke test)
         working-directory: ios
+        # 占位值：只验证能打包，不连真服务。src/core/config.ts 缺这些变量会直接抛错
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: placeholder
+          EXPO_PUBLIC_API_BASE_URL: https://placeholder.invalid
         run: npx expo export -p web

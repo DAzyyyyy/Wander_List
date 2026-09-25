@@ -9,7 +9,8 @@ Supabase Auth（邮箱 + 密码 / 手机号 OTP；Apple Sign-In 作为可选加�
 1. iOS: supabase.auth.signUp(email, password)
 2. DB trigger: auth.users INSERT → 自动建一行 profiles（默认 pace='balanced'）
 3. iOS: 跳 Pre-onboarding 问卷（3 步，不可跳过）
-4. iOS: PATCH profiles { pace, daily_start, daily_end, interests, diet, lodging_pref }
+4. iOS: UPDATE profiles { pace, daily_start, daily_end, interests, diet, lodging_pref, onboarded_at: now() }
+   （`onboarded_at` 为 NULL 表示还没做完问卷，根路由据此决定进 Onboarding 还是 Home）
 5. 进 Home
 ```
 
