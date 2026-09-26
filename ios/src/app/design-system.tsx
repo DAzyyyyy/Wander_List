@@ -4,13 +4,15 @@ import {
   WLAmountRow,
   WLButton,
   WLCard,
+  WLEmptyState,
+  WLLoadingState,
   WLTag,
   colors,
   space,
   typography,
 } from '@/core/design-system';
 
-// Task 0.4 验收页：WLCard / WLButton / WLTag / WLAmountRow 在这里过一遍。
+// 组件预览页：Task 0.4 的 WLCard / WLButton / WLTag / WLAmountRow + Task 1.5 的 WLEmptyState / WLLoadingState。
 // 跑法：`npx expo start --web`（或 Expo Go 扫码），路由是 /design-system。
 export default function DesignSystemPreview() {
   const [pace, setPace] = useState<'slow' | 'balanced' | 'packed'>('balanced');
@@ -23,7 +25,7 @@ export default function DesignSystemPreview() {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.pageTitle}>Core/DesignSystem 预览</Text>
-      <Text style={styles.pageSubtitle}>Task 0.4 验收：四个基础组件在这里过一遍</Text>
+      <Text style={styles.pageSubtitle}>全部 WL* 组件在这里过一遍，D 写页面前先来这里找现成的</Text>
 
       <Section title="WLButton">
         <View style={styles.row}>
@@ -93,6 +95,33 @@ export default function DesignSystemPreview() {
           badgeLabel="🎫 需提前购票"
         />
       </Section>
+
+      <Section title="WLEmptyState — 列表空态（带引导按钮）">
+        <View style={styles.stateBox}>
+          <WLEmptyState
+            emoji="🧳"
+            title="还没有进行中的行程"
+            message="选国内或国外，几分钟排好一趟旅行"
+            actionLabel="去建一个行程"
+            onAction={() => {}}
+          />
+        </View>
+      </Section>
+
+      <Section title="WLEmptyState — 只有文案">
+        <View style={styles.stateBox}>
+          <WLEmptyState emoji="🧾" title="今天还没记账" message="花的第一笔是什么？" />
+        </View>
+      </Section>
+
+      <Section title="WLLoadingState">
+        <View style={styles.stateBox}>
+          <WLLoadingState message="正在加载行程…" />
+        </View>
+        <View style={styles.stateBox}>
+          <WLLoadingState />
+        </View>
+      </Section>
     </ScrollView>
   );
 }
@@ -149,6 +178,10 @@ const styles = StyleSheet.create({
   },
   column: {
     gap: space.sm,
+  },
+  stateBox: {
+    backgroundColor: colors.bgMuted,
+    borderRadius: 16,
   },
   amountList: {
     backgroundColor: colors.bgMuted,

@@ -6,8 +6,8 @@
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { colors, space, typography, WLButton } from '@/core/design-system';
+import { StyleSheet, Text, View } from 'react-native';
+import { colors, space, typography, WLButton, WLLoadingState } from '@/core/design-system';
 import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
 
 // 恢复会话期间保持启动图，避免先闪一下登录页再跳 Home
@@ -28,49 +28,48 @@ function RootNavigator() {
     if (!isLoading) SplashScreen.hideAsync();
   }, [isLoading]);
 
-  // 刚登录 / 注册完、profile 还在路上：不渲染路由，否则会先闪一下 onboarding
-  if (isLoading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator color={colors.primary} />
-      </View>
-    );
-  }
-
-  if (session && !profile && profileError) {
-    return (
-      <View style={styles.center}>
-        <Text style={styles.errorTitle}>加载个人信息失败</Text>
-        <Text style={styles.errorBody}>检查网络后重试</Text>
-        <WLButton label="重试" onPress={refreshProfile} style={styles.button} />
-        <WLButton label="退出登录" variant="ghost" onPress={signOut} style={styles.button} />
-      </View>
-    );
-  }
-
   const onboarded = !!profile?.onboarded_at;
+  const showProfileError = !!session && !profile && !!profileError;
 
+  // Stack 必须一直渲染：先渲染别的再挂 Stack，Expo Router 会丢掉初始 URL
+  // （比如没登录直接打开 /design-system 会被弹回 /sign-in）。
+  // 加载中 / 出错改成盖在上面的遮罩，同时挡住 guard 还没算准时的中间跳转。
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={!session}>
-        <Stack.Screen name="sign-in" />
-      </Stack.Protected>
+    <View style={styles.root}>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Protected guard={!session}>
+          <Stack.Screen name="sign-in" />
+        </Stack.Protected>
 
-      <Stack.Protected guard={!!session && !onboarded}>
-        <Stack.Screen name="onboarding" />
-      </Stack.Protected>
+        <Stack.Protected guard={!!session && !onboarded}>
+          <Stack.Screen name="onboarding" />
+        </Stack.Protected>
 
-      <Stack.Protected guard={!!session && onboarded}>
-        <Stack.Screen name="(app)" />
-      </Stack.Protected>
+        <Stack.Protected guard={!!session && onboarded}>
+          <Stack.Screen name="(app)" />
+        </Stack.Protected>
 
-      <Stack.Screen name="design-system" />
-      <Stack.Screen name="dev-check" />
-    </Stack>
+        <Stack.Screen name="design-system" />
+        <Stack.Screen name="dev-check" />
+      </Stack>
+
+      {isLoading ? <WLLoadingState fill style={styles.overlay} /> : null}
+
+      {!isLoading && showProfileError ? (
+        <View style={[styles.overlay, styles.center]}>
+          <Text style={styles.errorTitle}>加载个人信息失败</Text>
+          <Text style={styles.errorBody}>检查网络后重试</Text>
+          <WLButton label="重试" onPress={refreshProfile} style={styles.button} />
+          <WLButton label="退出登录" variant="ghost" onPress={signOut} style={styles.button} />
+        </View>
+      ) : null}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
+  overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   center: {
     flex: 1,
     alignItems: 'center',
