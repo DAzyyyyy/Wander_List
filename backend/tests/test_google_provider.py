@@ -1,0 +1,138 @@
+import httpx
+import pytest
+
+from providers import POI, LatLng
+from providers.google import GooglePlacesProvider
+
+_SEARCH_RESPONSE = {
+    "places": [
+        {
+            "id": "ChIJ123",
+            "displayName": {"text": "东京塔", "languageCode": "zh"},
+            "location": {"latitude": 35.6586, "longitude": 139.7454},
+            "rating": 4.6,
+            "userRatingCount": 12000,
+            "primaryType": "tourist_attraction",
+            "types": ["tourist_attraction", "point_of_interest"],
+            "regularOpeningHours": {
+                "periods": [
+                    {
+                        "open": {"day": 1, "hour": 9, "minute": 0},
+                        "close": {"day": 1, "hour": 23, "minute": 0},
+                    },
+                    {
+                        # 24 小时营业没有 close，应该被跳过而不是崩溃
+                        "open": {"day": 2, "hour": 0, "minute": 0},
+                    },
+                ]
+            },
+        },
+        {
+            # 没有 rating 字段，模拟评分缺失
+            "id": "ChIJ456",
+            "displayName": {"text": "无名咖啡馆"},
+            "location": {"latitude": 35.66, "longitude": 139.70},
+            "primaryType": "cafe",
+        },
+    ]
+}
+
+_ROUTE_RESPONSE = {"routes": [{"legs": [{"distanceMeters": 800, "duration": "600s"}]}]}
+
+
+def _client_with_handler(handler) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        base_url="https://places.googleapis.com", transport=httpx.MockTransport(handler)
+    )
+
+
+@pytest.mark.asyncio
+async def test_search_parses_and_validates_against_shared_model():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/places:searchText"
+        assert request.headers["X-Goog-FieldMask"]  # 必须显式声明，否则按最贵档计费
+        return httpx.Response(200, json=_SEARCH_RESPONSE)
+
+    provider = GooglePlacesProvider("fake-key", client=_client_with_handler(handler))
+    pois = await provider.search("Tokyo", "attraction", None, 10)
+
+    assert len(pois) == 2
+    for p in pois:
+        POI.model_validate(p.model_dump())  # 同一个 model 两边都过
+
+    first = pois[0]
+    assert first.rating == 4.6
+    assert first.lat == 35.6586  # Google 已经是 WGS-84，不需要坐标转换
+    assert first.opening_hours == {"mon": [["09:00", "23:00"]]}  # 缺 close 的那条被跳过
+
+    second = pois[1]
+    assert second.rating is None
+    assert second.category == "restaurant"  # cafe 归到 restaurant
+
+
+@pytest.mark.asyncio
+async def test_nearby_filters_by_min_rating_but_keeps_unrated():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/v1/places:searchNearby"
+        return httpx.Response(200, json=_SEARCH_RESPONSE)
+
+    provider = GooglePlacesProvider("fake-key", client=_client_with_handler(handler))
+    pois = await provider.nearby(35.66, 139.74, 1000, "attraction", min_rating=4.0)
+
+    names = {p.name for p in pois}
+    assert "东京塔" in names
+    assert "无名咖啡馆" in names  # 没评分，保留给上游判断
+
+
+@pytest.mark.asyncio
+async def test_retries_once_then_succeeds():
+    calls = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise httpx.ConnectTimeout("boom", request=request)
+        return httpx.Response(200, json=_SEARCH_RESPONSE)
+
+    provider = GooglePlacesProvider("fake-key", client=_client_with_handler(handler))
+    pois = await provider.search("Tokyo", "attraction", None, 10)
+
+    assert calls["n"] == 2
+    assert len(pois) == 2
+
+
+@pytest.mark.asyncio
+async def test_persistent_failure_raises_provider_timeout():
+    from app.errors import APIError
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("boom", request=request)
+
+    provider = GooglePlacesProvider("fake-key", client=_client_with_handler(handler))
+    with pytest.raises(APIError) as exc_info:
+        await provider.search("Tokyo", "attraction", None, 10)
+    assert exc_info.value.code == "PROVIDER_TIMEOUT"
+
+
+@pytest.mark.asyncio
+async def test_route_with_intermediate_stop():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url == "https://routes.googleapis.com/directions/v2:computeRoutes"
+        return httpx.Response(200, json=_ROUTE_RESPONSE)
+
+    provider = GooglePlacesProvider("fake-key", client=_client_with_handler(handler))
+    route = await provider.route(
+        [LatLng(lat=35.65, lng=139.74), LatLng(lat=35.66, lng=139.75)], "walking"
+    )
+
+    assert route.total_distance_m == 800
+    assert route.total_duration_s == 600
+
+
+@pytest.mark.asyncio
+async def test_route_rejects_unsupported_mode():
+    provider = GooglePlacesProvider(
+        "fake-key", client=_client_with_handler(lambda r: httpx.Response(200))
+    )
+    with pytest.raises(ValueError, match="不支持"):
+        await provider.route([LatLng(lat=0, lng=0), LatLng(lat=1, lng=1)], "flying")

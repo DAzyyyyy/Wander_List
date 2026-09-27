@@ -19,6 +19,9 @@ curl http://localhost:8000/health   # {"status":"ok","version":"0.1.0"}
 
 `providers/amap.py` 是 Task 2.2 的 `AmapPOIProvider`：`search` / `nearby` / `route`，含 GCJ-02 → WGS-84 坐标转换（`providers/geo.py`）、评分统一到 5 分制（10 分制自动 /2，空值给 None）、3s 超时重试 1 次后抛 `PROVIDER_TIMEOUT`。单元测试用 `httpx.MockTransport` 造了假响应（`tests/test_amap_provider.py`），**还没拿真实 `AMAP_KEY` 联调过**——高德 `business.opentime_week` 这类字段名是按公开文档写的，真机验证时字段对不上要来改 `_parse_poi`。本地测试前先 `cp .env.example .env` 填 `AMAP_KEY`。
 
+`providers/google.py` 是 Task 2.3 的 `GooglePlacesProvider`：Places API (New) 的 `searchText` / `searchNearby` + Routes API 的 `computeRoutes`，`X-Goog-FieldMask` 每次请求都显式声明（不声明会按最贵档计费）。Google 返回的坐标已经是 WGS-84、评分已经是 5 分制，不用像高德那样转换。`regularOpeningHours.periods` 转成统一格式时跳过了缺 `close` 的记录（比如 24 小时营业），这个简化留了注释。**`photo_url` 故意留空**：Places Photo 媒体接口要把 API key 拼进 URL 才能取图，直接把共用 key 塞进返回给 iOS 的字段有泄露风险，photo resource name 还在 `raw` 里，真要显示图片得后端代理转发。同样**没拿真实 `GOOGLE_PLACES_KEY` 联调过**，测试是 `httpx.MockTransport` 造的假响应（`tests/test_google_provider.py`）。
+
+`providers/cache.py` 是 Task 2.4 的 `CachingPOIProvider`：包一层 `search()` 的 `poi_cache` 读写（TTL 7 天），命中 `city`+`category`（对齐 `004_indexes.sql` 的 `idx_poi_city_cat`）就直接返回、完全不打真实 Provider。**只包 `search()`**：带 `keyword` 的搜索太窄不读不写缓存，`nearby()` 是半径查询、这张表没有能当它缓存键的字段，所以透传不缓存；`route()` 同样透传。Redis 热层按设计文档跳过了，比赛规模 Postgres 够用。
 ## Mock server（Cloud Run）
 
 **已经部署到 Cloud Run，固定公网地址，A / D 直接用这个，不用自己起本地 Prism：**
