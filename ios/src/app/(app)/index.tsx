@@ -100,6 +100,9 @@ export default function HomeScreen() {
             <Link href={'/expense-dev-check' as Href} style={styles.devLink}>
               D · Phase 1 通知与转账复制自检 →
             </Link>
+            <Link href={'/trips/join' as Href} style={styles.devLink}>
+              使用邀请码加入行程 →
+            </Link>
           </View>
         ) : null}
       </ScrollView>

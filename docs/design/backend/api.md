@@ -33,11 +33,18 @@ Base URL：`https://api.wanderlist.app`（Cloud Run 自定义域）
 → 201 { "trip": { "id": "...", "invite_code": "K7QX2M", "status": "draft" } }
 ```
 
-### POST `/api/trips/:tripId/members/join`
+### POST `/api/trips/members/join`
 ```json
 { "invite_code": "K7QX2M" } → 200 { "trip_id": "..." }
 错误码：INVALID_CODE / ALREADY_MEMBER / TRIP_FULL
 ```
+
+### GET `/api/trips/:tripId/members`
+返回同行成员的角色、昵称、头像和收款备注状态。仅 trip 成员可读。
+
+### DELETE `/api/trips/:tripId/members/me`
+当前用户退出行程。创建者不能直接退出；存在支出但尚无全程结算时禁止退出。
+错误码：NOT_TRIP_MEMBER / OWNER_CANNOT_LEAVE / UNSETTLED_EXPENSES
 
 ### PATCH `/api/trips/:tripId/base`
 选定住宿后回写，route 起点会变。
