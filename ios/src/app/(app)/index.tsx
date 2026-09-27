@@ -1,5 +1,5 @@
 // Home —— Task 1.4 再做问候语、国内 / 国外入口和 trip 列表，这里先保留开发入口 + 退出登录。
-import { Link } from 'expo-router';
+import { Link, type Href } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { colors, space, typography, WLButton } from '@/core/design-system';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -17,6 +17,12 @@ export default function HomeScreen() {
       </Link>
       <Link href="/dev-check" style={styles.link}>
         Task 1.1 连通性自检 →
+      </Link>
+      <Link
+        href={'/expense-dev-check' as Href}
+        style={styles.link}
+      >
+        D · Phase 1 通知与转账复制自检 →
       </Link>
       <WLButton label="退出登录" variant="secondary" onPress={signOut} style={styles.signOut} />
     </View>
