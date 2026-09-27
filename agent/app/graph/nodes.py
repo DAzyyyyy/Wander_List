@@ -1,0 +1,289 @@
+"""排期核心：纯函数，确定性，不调 LLM。
+
+cluster_by_geo → schedule_days → validate_constraints
+Phase 2 原样包成 LangGraph 节点即可，算法本身不用改。
+
+本质是 VRPTW（带时间窗的车辆路径问题）的简化版：
+- 每天一辆"车"（游客），从住宿出发
+- 每个景点有时间窗（开放时间）和服务时长（游玩时长）
+- 目标：在时间窗约束下最小化通勤
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import timedelta
+from itertools import permutations
+
+from app.graph.models import (
+    POI,
+    DayPlan,
+    Plan,
+    PlannedItem,
+    TripContext,
+    Violation,
+    to_min,
+)
+
+# ---- 通勤估算 ----------------------------------------------------------------
+# Phase 1 不接路径规划 API，用直线距离估算：
+# 城市道路绕行系数 1.3，市内打车平均 25 km/h，外加 5 分钟上下车/找路。
+# Phase 2 换成高德 / Google 路径规划的真实时间，接口不变。
+DETOUR_FACTOR = 1.3
+CITY_SPEED_KMH = 25.0
+FIXED_OVERHEAD_MIN = 5
+
+# ---- 硬约束 ------------------------------------------------------------------
+MAX_DAILY_COMMUTE_MIN = 150
+
+# ---- 用餐锚点 ----------------------------------------------------------------
+LUNCH_EARLIEST, LUNCH_LATEST = to_min("11:30"), to_min("13:00")
+DINNER_EARLIEST, DINNER_LATEST = to_min("17:30"), to_min("19:30")
+MEAL_DURATION_MIN = 60
+
+BRUTE_FORCE_MAX_N = 6  # n ≤ 6 时全排列（6! = 720），更大才需要启发式
+
+
+def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def travel_min(lat1: float, lng1: float, lat2: float, lng2: float) -> int:
+    km = haversine_km(lat1, lng1, lat2, lng2) * DETOUR_FACTOR
+    return round(km / CITY_SPEED_KMH * 60) + FIXED_OVERHEAD_MIN
+
+
+def priority(poi: POI, interests: list[str]) -> float:
+    """优先级 = 评分 × 兴趣匹配。Phase 1 兴趣匹配先按 category 粗匹配。"""
+    match = 1.2 if interests and poi.category in interests else 1.0
+    return poi.effective_rating * match
+
+
+# ---- 1. cluster_by_geo ---------------------------------------------------------
+
+
+def cluster_by_geo(candidates: list[POI], ctx: TripContext) -> tuple[list[list[POI]], list[POI]]:
+    """以住宿为中心做 sweep 聚类，把选中的景点按方位切成每天一簇。
+
+    Sweep 算法（Gillett & Miller, 1974）是 VRP 的经典构造启发式：
+    按极角排序后顺序切块，保证同一天的景点在同一个方向上，天然减少折返。
+    切块起点选在最大角度空隙处，避免把一个密集区域切成两半。
+
+    返回 (每天的景点簇, 剩余候选池)。剩余池用于排不下时补位。
+    """
+    k = ctx.days * ctx.items_per_day
+    ranked = sorted(
+        candidates,
+        key=lambda p: (
+            -priority(p, ctx.interests),
+            p.poi_id,
+        ),  # poi_id 打破平局，保证确定性
+    )
+    selected, pool = ranked[:k], ranked[k:]
+
+    def bearing(p: POI) -> float:
+        return math.atan2(p.lat - ctx.base_lat, p.lng - ctx.base_lng) % (2 * math.pi)
+
+    by_angle = sorted(selected, key=lambda p: (bearing(p), p.poi_id))
+    if len(by_angle) > 1:
+        angles = [bearing(p) for p in by_angle]
+        gaps = [
+            (angles[(i + 1) % len(angles)] - angles[i]) % (2 * math.pi) for i in range(len(angles))
+        ]
+        start = (gaps.index(max(gaps)) + 1) % len(by_angle)
+        by_angle = by_angle[start:] + by_angle[:start]
+
+    per_day = ctx.items_per_day
+    clusters = [by_angle[i * per_day : (i + 1) * per_day] for i in range(ctx.days)]
+    return clusters, pool
+
+
+# ---- 2. schedule_days ----------------------------------------------------------
+
+
+def _simulate(
+    order: tuple[POI, ...], ctx: TripContext, day_index: int
+) -> tuple[list[PlannedItem], list[tuple[str, int, int]], int] | None:
+    """按给定顺序模拟一天。任何硬约束不满足返回 None。
+
+    arrive = prev_end + travel；start = max(arrive, 开门时间)；end = start + 游玩时长。
+    end 超过关门或超过当天结束时间 → 这个顺序不可行。
+    """
+    d = ctx.start_date + timedelta(days=day_index)
+    t = to_min(ctx.daily_start)
+    day_end = to_min(ctx.daily_end)
+    lat, lng = ctx.base_lat, ctx.base_lng
+    items: list[PlannedItem] = []
+    meals: list[tuple[str, int, int]] = []
+    lunch_done = dinner_done = False
+    total_travel = 0
+
+    for idx, poi in enumerate(order):
+        # 用餐锚点：到了饭点、下一站开始前先吃饭
+        if not lunch_done and LUNCH_EARLIEST <= t <= LUNCH_LATEST:
+            meals.append(("lunch", t, t + MEAL_DURATION_MIN))
+            t += MEAL_DURATION_MIN
+            lunch_done = True
+        elif not dinner_done and DINNER_EARLIEST <= t <= DINNER_LATEST:
+            meals.append(("dinner", t, t + MEAL_DURATION_MIN))
+            t += MEAL_DURATION_MIN
+            dinner_done = True
+
+        tm = travel_min(lat, lng, poi.lat, poi.lng)
+        arrive = t + tm
+        placed = None
+        for open_m, close_m in poi.windows_on(d):
+            start = max(arrive, open_m)
+            end = start + poi.duration_min
+            if end <= close_m and end <= day_end:
+                placed = (start, end)
+                break
+        if placed is None:
+            return None
+
+        total_travel += tm
+        items.append(
+            PlannedItem(
+                poi=poi,
+                day_index=day_index,
+                order=idx,
+                start_min=placed[0],
+                end_min=placed[1],
+                travel_min_from_prev=tm,
+            )
+        )
+        t, lat, lng = placed[1], poi.lat, poi.lng
+
+    if total_travel > MAX_DAILY_COMMUTE_MIN:
+        return None
+    return items, meals, total_travel
+
+
+def _best_order(
+    pois: list[POI], ctx: TripContext, day_index: int
+) -> tuple[list[PlannedItem], list[tuple[str, int, int]], int] | None:
+    """在所有可行顺序里选总通勤最短的；平局选结束时间最早的。"""
+    if len(pois) > BRUTE_FORCE_MAX_N:
+        raise ValueError(f"per-day n={len(pois)} exceeds brute-force limit")
+    best, best_key = None, None
+    for order in permutations(pois):
+        sim = _simulate(order, ctx, day_index)
+        if sim is None:
+            continue
+        items, _, travel = sim
+        key = (travel, items[-1].end_min if items else 0)
+        if best_key is None or key < best_key:
+            best, best_key = sim, key
+    return best
+
+
+def _schedule_one_day(
+    cluster: list[POI], pool: list[POI], ctx: TripContext, day_index: int
+) -> DayPlan:
+    """排一天：排不下就砍优先级最低的，再从候选池里找附近能排进去的补位。"""
+    d = ctx.start_date + timedelta(days=day_index)
+    current = list(cluster)
+    dropped: list[str] = []
+
+    result = _best_order(current, ctx, day_index) if current else ([], [], 0)
+    while result is None and current:
+        victim = min(current, key=lambda p: (priority(p, ctx.interests), p.poi_id))
+        current.remove(victim)
+        dropped.append(victim.poi_id)
+        pool.append(victim)  # 放回池子，别的日子可能排得下（例如周一闭馆的博物馆）
+        result = _best_order(current, ctx, day_index) if current else ([], [], 0)
+
+    # 补位：按距这一天簇中心的距离，依次尝试
+    if len(current) < ctx.items_per_day and pool:
+        if current:
+            c_lat = sum(p.lat for p in current) / len(current)
+            c_lng = sum(p.lng for p in current) / len(current)
+        else:
+            c_lat, c_lng = ctx.base_lat, ctx.base_lng
+        for cand in sorted(
+            pool, key=lambda p: (haversine_km(c_lat, c_lng, p.lat, p.lng), p.poi_id)
+        ):
+            if len(current) >= ctx.items_per_day:
+                break
+            trial = _best_order(current + [cand], ctx, day_index)
+            if trial is not None:
+                current.append(cand)
+                pool.remove(cand)
+                result = trial
+
+    items, meals, travel = result
+    return DayPlan(
+        day_index=day_index,
+        date=d,
+        items=items,
+        total_travel_min=travel,
+        meals=meals,
+        dropped=dropped,
+    )
+
+
+def schedule_days(clusters: list[list[POI]], pool: list[POI], ctx: TripContext) -> list[DayPlan]:
+    """先决定"哪一簇放哪一天"，再逐天排序。
+
+    簇分配要看日期：周一闭馆的博物馆所在的簇不能放周一。
+    天数 ≤ 5 时枚举所有分配（5! = 120），选"排进去的景点最多、总通勤最短"的。
+    """
+    n = len(clusters)
+
+    def evaluate(assignment: tuple[int, ...]) -> tuple[list[DayPlan], tuple]:
+        local_pool = list(pool)
+        days = [
+            _schedule_one_day(clusters[ci], local_pool, ctx, day_idx)
+            for day_idx, ci in enumerate(assignment)
+        ]
+        placed = sum(len(dp.items) for dp in days)
+        travel = sum(dp.total_travel_min for dp in days)
+        return days, (-placed, travel)
+
+    candidates = permutations(range(n)) if n <= 5 else [tuple(range(n))]
+    best_days, best_key = None, None
+    for assignment in candidates:
+        days, key = evaluate(assignment)
+        if best_key is None or key < best_key:
+            best_days, best_key = days, key
+    return best_days or []
+
+
+# ---- 3. validate_constraints ---------------------------------------------------
+
+
+def validate_constraints(plan: Plan) -> list[Violation]:
+    """独立于排期逻辑的硬约束复查（防御性检查，排期写错了这里会抓到）。"""
+    ctx = plan.ctx
+    out: list[Violation] = []
+    day_start, day_end = to_min(ctx.daily_start), to_min(ctx.daily_end)
+
+    for dp in plan.days:
+        prev_end = day_start
+        commute = 0
+        for it in dp.items:
+            windows = it.poi.windows_on(dp.date)
+            if not windows:
+                out.append(Violation("CLOSED", dp.day_index, it.poi.poi_id, "当天闭馆"))
+            elif not any(o <= it.start_min and it.end_min <= c for o, c in windows):
+                out.append(
+                    Violation(
+                        "OUTSIDE_HOURS",
+                        dp.day_index,
+                        it.poi.poi_id,
+                        f"{it.start}-{it.end} 不在开放时间内",
+                    )
+                )
+            if it.start_min < prev_end:
+                out.append(Violation("OVERLAP", dp.day_index, it.poi.poi_id, "和上一站时间重叠"))
+            if it.end_min > day_end:
+                out.append(Violation("EXCEEDS_DAY_END", dp.day_index, it.poi.poi_id, it.end))
+            prev_end = it.end_min
+            commute += it.travel_min_from_prev
+        if commute > MAX_DAILY_COMMUTE_MIN:
+            out.append(Violation("COMMUTE_OVER_LIMIT", dp.day_index, None, f"{commute} min"))
+    return out

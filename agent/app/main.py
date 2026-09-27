@@ -1,6 +1,10 @@
 from fastapi import FastAPI
 
+from app.api.itinerary import router as itinerary_router
+
 app = FastAPI(title="Wander List Agent")
+
+app.include_router(itinerary_router, prefix="/api")
 
 
 @app.get("/health")
@@ -8,5 +12,8 @@ async def health() -> dict:
     return {"status": "ok", "version": "0.1.0"}
 
 
-# Phase 2 起：LangGraph 编排的 router 挂在这里，挂进 backend 的同一个 Cloud Run 服务
-# （见 docs/design/backend/architecture.md 的 Monorepo 结构）
+# Phase 1：agent 作为独立的 Cloud Run 服务部署，暂不并入 backend。原因：
+# 1. agent 和 backend 的 Python 包都叫 app，backend 无法直接 import agent 的代码；
+# 2. /api/itinerary/generate 先返回 202 再在后台生成，需要 --no-cpu-throttling，
+#    单独部署只有 agent 需要这个配置，backend 保持默认更省钱。
+# 是否合并见 docs/design/backend/architecture.md，后续和 B 一起决定。

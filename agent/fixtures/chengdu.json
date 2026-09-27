@@ -1,0 +1,919 @@
+{
+  "city": "成都",
+  "country": "CN",
+  "note": "坐标为高德 GCJ-02 近似值；开放时间为手写近似，仅用于算法验证，不作为线上数据",
+  "default_base": {
+    "name": "天府广场附近酒店",
+    "lat": 30.6574,
+    "lng": 104.0657
+  },
+  "pois": [
+    {
+      "provider": "amap",
+      "poi_id": "B001C7YCM4",
+      "name": "宽窄巷子",
+      "name_en": "Kuanzhai Alley",
+      "category": "attraction",
+      "lat": 30.663869,
+      "lng": 104.053307,
+      "rating": 4.8,
+      "review_count": 52000,
+      "opening_hours": {
+        "mon": [
+          [
+            "00:00",
+            "23:59"
+          ]
+        ],
+        "tue": [
+          [
+            "00:00",
+            "23:59"
+          ]
+        ],
+        "wed": [
+          [
+            "00:00",
+            "23:59"
+          ]
+        ],
+        "thu": [
+          [
+            "00:00",
+            "23:59"
+          ]
+        ],
+        "fri": [
+          [
+            "00:00",
+            "23:59"
+          ]
+        ],
+        "sat": [
+          [
+            "00:00",
+            "23:59"
+          ]
+        ],
+        "sun": [
+          [
+            "00:00",
+            "23:59"
+          ]
+        ]
+      },
+      "ticket_price_cents": 0,
+      "needs_reservation": false,
+      "needs_ticket": false,
+      "avg_duration_min": 90,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    },
+    {
+      "provider": "amap",
+      "poi_id": "fixture-cd-02",
+      "name": "武侯祠",
+      "name_en": "Wuhou Shrine",
+      "category": "attraction",
+      "lat": 30.6461,
+      "lng": 104.0479,
+      "rating": 4.7,
+      "review_count": 31000,
+      "opening_hours": {
+        "mon": [
+          [
+            "09:00",
+            "18:00"
+          ]
+        ],
+        "tue": [
+          [
+            "09:00",
+            "18:00"
+          ]
+        ],
+        "wed": [
+          [
+            "09:00",
+            "18:00"
+          ]
+        ],
+        "thu": [
+          [
+            "09:00",
+            "18:00"
+          ]
+        ],
+        "fri": [
+          [
+            "09:00",
+            "18:00"
+          ]
+        ],
+        "sat": [
+          [
+            "09:00",
+            "18:00"
+          ]
+        ],
+        "sun": [
+          [
+            "09:00",
+            "18:00"
+          ]
+        ]
+      },
+      "ticket_price_cents": 5000,
+      "needs_reservation": false,
+      "needs_ticket": true,
+      "avg_duration_min": 120,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    },
+    {
+      "provider": "amap",
+      "poi_id": "fixture-cd-03",
+      "name": "锦里古街",
+      "name_en": "Jinli Ancient Street",
+      "category": "attraction",
+      "lat": 30.645,
+      "lng": 104.05,
+      "rating": 4.5,
+      "review_count": 28000,
+      "opening_hours": {
+        "mon": [
+          [
+            "09:00",
+            "22:00"
+          ]
+        ],
+        "tue": [
+          [
+            "09:00",
+            "22:00"
+          ]
+        ],
+        "wed": [
+          [
+            "09:00",
+            "22:00"
+          ]
+        ],
+        "thu": [
+          [
+            "09:00",
+            "22:00"
+          ]
+        ],
+        "fri": [
+          [
+            "09:00",
+            "22:00"
+          ]
+        ],
+        "sat": [
+          [
+            "09:00",
+            "22:00"
+          ]
+        ],
+        "sun": [
+          [
+            "09:00",
+            "22:00"
+          ]
+        ]
+      },
+      "ticket_price_cents": 0,
+      "needs_reservation": false,
+      "needs_ticket": false,
+      "avg_duration_min": 60,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    },
+    {
+      "provider": "amap",
+      "poi_id": "fixture-cd-04",
+      "name": "杜甫草堂",
+      "name_en": "Du Fu Thatched Cottage",
+      "category": "attraction",
+      "lat": 30.6605,
+      "lng": 104.029,
+      "rating": 4.7,
+      "review_count": 19000,
+      "opening_hours": {
+        "mon": [
+          [
+            "09:00",
+            "18:00"
+          ]
+        ],
+        "tue": [
+          [
+            "09:00",
+            "18:00"
+          ]
+        ],
+        "wed": [
+          [
+            "09:00",
+            "18:00"
+          ]
+        ],
+        "thu": [
+          [
+            "09:00",
+            "18:00"
+          ]
+        ],
+        "fri": [
+          [
+            "09:00",
+            "18:00"
+          ]
+        ],
+        "sat": [
+          [
+            "09:00",
+            "18:00"
+          ]
+        ],
+        "sun": [
+          [
+            "09:00",
+            "18:00"
+          ]
+        ]
+      },
+      "ticket_price_cents": 5000,
+      "needs_reservation": false,
+      "needs_ticket": true,
+      "avg_duration_min": 90,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    },
+    {
+      "provider": "amap",
+      "poi_id": "fixture-cd-05",
+      "name": "青羊宫",
+      "name_en": "Qingyang Palace",
+      "category": "attraction",
+      "lat": 30.662,
+      "lng": 104.0437,
+      "rating": 4.5,
+      "review_count": 8000,
+      "opening_hours": {
+        "mon": [
+          [
+            "08:00",
+            "18:00"
+          ]
+        ],
+        "tue": [
+          [
+            "08:00",
+            "18:00"
+          ]
+        ],
+        "wed": [
+          [
+            "08:00",
+            "18:00"
+          ]
+        ],
+        "thu": [
+          [
+            "08:00",
+            "18:00"
+          ]
+        ],
+        "fri": [
+          [
+            "08:00",
+            "18:00"
+          ]
+        ],
+        "sat": [
+          [
+            "08:00",
+            "18:00"
+          ]
+        ],
+        "sun": [
+          [
+            "08:00",
+            "18:00"
+          ]
+        ]
+      },
+      "ticket_price_cents": 1000,
+      "needs_reservation": false,
+      "needs_ticket": true,
+      "avg_duration_min": 60,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    },
+    {
+      "provider": "amap",
+      "poi_id": "fixture-cd-06",
+      "name": "人民公园",
+      "name_en": "People's Park",
+      "category": "attraction",
+      "lat": 30.658,
+      "lng": 104.0567,
+      "rating": 4.6,
+      "review_count": 24000,
+      "opening_hours": {
+        "mon": [
+          [
+            "06:00",
+            "22:00"
+          ]
+        ],
+        "tue": [
+          [
+            "06:00",
+            "22:00"
+          ]
+        ],
+        "wed": [
+          [
+            "06:00",
+            "22:00"
+          ]
+        ],
+        "thu": [
+          [
+            "06:00",
+            "22:00"
+          ]
+        ],
+        "fri": [
+          [
+            "06:00",
+            "22:00"
+          ]
+        ],
+        "sat": [
+          [
+            "06:00",
+            "22:00"
+          ]
+        ],
+        "sun": [
+          [
+            "06:00",
+            "22:00"
+          ]
+        ]
+      },
+      "ticket_price_cents": 0,
+      "needs_reservation": false,
+      "needs_ticket": false,
+      "avg_duration_min": 60,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    },
+    {
+      "provider": "amap",
+      "poi_id": "fixture-cd-07",
+      "name": "成都博物馆",
+      "name_en": "Chengdu Museum",
+      "category": "attraction",
+      "lat": 30.6592,
+      "lng": 104.064,
+      "rating": 4.8,
+      "review_count": 21000,
+      "opening_hours": {
+        "mon": [],
+        "tue": [
+          [
+            "09:00",
+            "17:00"
+          ]
+        ],
+        "wed": [
+          [
+            "09:00",
+            "17:00"
+          ]
+        ],
+        "thu": [
+          [
+            "09:00",
+            "17:00"
+          ]
+        ],
+        "fri": [
+          [
+            "09:00",
+            "17:00"
+          ]
+        ],
+        "sat": [
+          [
+            "09:00",
+            "17:00"
+          ]
+        ],
+        "sun": [
+          [
+            "09:00",
+            "17:00"
+          ]
+        ]
+      },
+      "ticket_price_cents": 0,
+      "needs_reservation": true,
+      "needs_ticket": false,
+      "avg_duration_min": 120,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    },
+    {
+      "provider": "amap",
+      "poi_id": "fixture-cd-08",
+      "name": "四川博物院",
+      "name_en": "Sichuan Museum",
+      "category": "attraction",
+      "lat": 30.66,
+      "lng": 104.0355,
+      "rating": 4.7,
+      "review_count": 15000,
+      "opening_hours": {
+        "mon": [],
+        "tue": [
+          [
+            "09:00",
+            "17:00"
+          ]
+        ],
+        "wed": [
+          [
+            "09:00",
+            "17:00"
+          ]
+        ],
+        "thu": [
+          [
+            "09:00",
+            "17:00"
+          ]
+        ],
+        "fri": [
+          [
+            "09:00",
+            "17:00"
+          ]
+        ],
+        "sat": [
+          [
+            "09:00",
+            "17:00"
+          ]
+        ],
+        "sun": [
+          [
+            "09:00",
+            "17:00"
+          ]
+        ]
+      },
+      "ticket_price_cents": 0,
+      "needs_reservation": true,
+      "needs_ticket": false,
+      "avg_duration_min": 120,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    },
+    {
+      "provider": "amap",
+      "poi_id": "fixture-cd-09",
+      "name": "文殊院",
+      "name_en": "Wenshu Monastery",
+      "category": "attraction",
+      "lat": 30.6755,
+      "lng": 104.073,
+      "rating": 4.6,
+      "review_count": 17000,
+      "opening_hours": {
+        "mon": [
+          [
+            "08:00",
+            "17:00"
+          ]
+        ],
+        "tue": [
+          [
+            "08:00",
+            "17:00"
+          ]
+        ],
+        "wed": [
+          [
+            "08:00",
+            "17:00"
+          ]
+        ],
+        "thu": [
+          [
+            "08:00",
+            "17:00"
+          ]
+        ],
+        "fri": [
+          [
+            "08:00",
+            "17:00"
+          ]
+        ],
+        "sat": [
+          [
+            "08:00",
+            "17:00"
+          ]
+        ],
+        "sun": [
+          [
+            "08:00",
+            "17:00"
+          ]
+        ]
+      },
+      "ticket_price_cents": 0,
+      "needs_reservation": false,
+      "needs_ticket": false,
+      "avg_duration_min": 60,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    },
+    {
+      "provider": "amap",
+      "poi_id": "fixture-cd-10",
+      "name": "春熙路",
+      "name_en": "Chunxi Road",
+      "category": "shopping",
+      "lat": 30.6555,
+      "lng": 104.0815,
+      "rating": 4.6,
+      "review_count": 40000,
+      "opening_hours": {
+        "mon": [
+          [
+            "10:00",
+            "22:00"
+          ]
+        ],
+        "tue": [
+          [
+            "10:00",
+            "22:00"
+          ]
+        ],
+        "wed": [
+          [
+            "10:00",
+            "22:00"
+          ]
+        ],
+        "thu": [
+          [
+            "10:00",
+            "22:00"
+          ]
+        ],
+        "fri": [
+          [
+            "10:00",
+            "22:00"
+          ]
+        ],
+        "sat": [
+          [
+            "10:00",
+            "22:00"
+          ]
+        ],
+        "sun": [
+          [
+            "10:00",
+            "22:00"
+          ]
+        ]
+      },
+      "ticket_price_cents": 0,
+      "needs_reservation": false,
+      "needs_ticket": false,
+      "avg_duration_min": 90,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    },
+    {
+      "provider": "amap",
+      "poi_id": "fixture-cd-11",
+      "name": "成都远洋太古里",
+      "name_en": "Taikoo Li",
+      "category": "shopping",
+      "lat": 30.6533,
+      "lng": 104.0835,
+      "rating": 4.7,
+      "review_count": 36000,
+      "opening_hours": {
+        "mon": [
+          [
+            "10:00",
+            "22:00"
+          ]
+        ],
+        "tue": [
+          [
+            "10:00",
+            "22:00"
+          ]
+        ],
+        "wed": [
+          [
+            "10:00",
+            "22:00"
+          ]
+        ],
+        "thu": [
+          [
+            "10:00",
+            "22:00"
+          ]
+        ],
+        "fri": [
+          [
+            "10:00",
+            "22:00"
+          ]
+        ],
+        "sat": [
+          [
+            "10:00",
+            "22:00"
+          ]
+        ],
+        "sun": [
+          [
+            "10:00",
+            "22:00"
+          ]
+        ]
+      },
+      "ticket_price_cents": 0,
+      "needs_reservation": false,
+      "needs_ticket": false,
+      "avg_duration_min": 90,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    },
+    {
+      "provider": "amap",
+      "poi_id": "fixture-cd-12",
+      "name": "大慈寺",
+      "name_en": "Daci Temple",
+      "category": "attraction",
+      "lat": 30.655,
+      "lng": 104.0845,
+      "rating": 4.5,
+      "review_count": 6000,
+      "opening_hours": {
+        "mon": [
+          [
+            "08:00",
+            "17:30"
+          ]
+        ],
+        "tue": [
+          [
+            "08:00",
+            "17:30"
+          ]
+        ],
+        "wed": [
+          [
+            "08:00",
+            "17:30"
+          ]
+        ],
+        "thu": [
+          [
+            "08:00",
+            "17:30"
+          ]
+        ],
+        "fri": [
+          [
+            "08:00",
+            "17:30"
+          ]
+        ],
+        "sat": [
+          [
+            "08:00",
+            "17:30"
+          ]
+        ],
+        "sun": [
+          [
+            "08:00",
+            "17:30"
+          ]
+        ]
+      },
+      "ticket_price_cents": 0,
+      "needs_reservation": false,
+      "needs_ticket": false,
+      "avg_duration_min": 45,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    },
+    {
+      "provider": "amap",
+      "poi_id": "fixture-cd-13",
+      "name": "望江楼公园",
+      "name_en": "Wangjiang Pavilion Park",
+      "category": "attraction",
+      "lat": 30.63,
+      "lng": 104.085,
+      "rating": 4.4,
+      "review_count": 5000,
+      "opening_hours": {
+        "mon": [
+          [
+            "08:00",
+            "18:00"
+          ]
+        ],
+        "tue": [
+          [
+            "08:00",
+            "18:00"
+          ]
+        ],
+        "wed": [
+          [
+            "08:00",
+            "18:00"
+          ]
+        ],
+        "thu": [
+          [
+            "08:00",
+            "18:00"
+          ]
+        ],
+        "fri": [
+          [
+            "08:00",
+            "18:00"
+          ]
+        ],
+        "sat": [
+          [
+            "08:00",
+            "18:00"
+          ]
+        ],
+        "sun": [
+          [
+            "08:00",
+            "18:00"
+          ]
+        ]
+      },
+      "ticket_price_cents": 2000,
+      "needs_reservation": false,
+      "needs_ticket": true,
+      "avg_duration_min": 60,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    },
+    {
+      "provider": "amap",
+      "poi_id": "fixture-cd-14",
+      "name": "东郊记忆",
+      "name_en": "Eastern Suburb Memory",
+      "category": "attraction",
+      "lat": 30.671,
+      "lng": 104.129,
+      "rating": null,
+      "review_count": null,
+      "opening_hours": null,
+      "ticket_price_cents": 0,
+      "needs_reservation": false,
+      "needs_ticket": false,
+      "avg_duration_min": null,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    },
+    {
+      "provider": "amap",
+      "poi_id": "fixture-cd-15",
+      "name": "成都大熊猫繁育研究基地",
+      "name_en": "Chengdu Research Base of Giant Panda Breeding",
+      "category": "attraction",
+      "lat": 30.733,
+      "lng": 104.146,
+      "rating": 4.8,
+      "review_count": 60000,
+      "opening_hours": {
+        "mon": [
+          [
+            "07:30",
+            "18:00"
+          ]
+        ],
+        "tue": [
+          [
+            "07:30",
+            "18:00"
+          ]
+        ],
+        "wed": [
+          [
+            "07:30",
+            "18:00"
+          ]
+        ],
+        "thu": [
+          [
+            "07:30",
+            "18:00"
+          ]
+        ],
+        "fri": [
+          [
+            "07:30",
+            "18:00"
+          ]
+        ],
+        "sat": [
+          [
+            "07:30",
+            "18:00"
+          ]
+        ],
+        "sun": [
+          [
+            "07:30",
+            "18:00"
+          ]
+        ]
+      },
+      "ticket_price_cents": 5500,
+      "needs_reservation": true,
+      "needs_ticket": true,
+      "avg_duration_min": 180,
+      "photo_url": null,
+      "deep_link": null,
+      "raw": {
+        "source": "hand-written fixture, Phase 1 Task 1.10"
+      }
+    }
+  ]
+}
