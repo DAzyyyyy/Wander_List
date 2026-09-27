@@ -9,6 +9,7 @@ import { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { colors, space, typography, WLButton, WLLoadingState } from '@/core/design-system';
 import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
+import { useExpenseNotificationNavigation } from '@/features/expenses/notifications/useExpenseNotificationNavigation';
 
 // 恢复会话期间保持启动图，避免先闪一下登录页再跳 Home
 SplashScreen.preventAutoHideAsync();
@@ -22,8 +23,9 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
-  const { session, profile, isLoading, profileError, refreshProfile, signOut } = useAuth();
+  useExpenseNotificationNavigation();
 
+  const { session, profile, isLoading, profileError, refreshProfile, signOut } = useAuth();
   useEffect(() => {
     if (!isLoading) SplashScreen.hideAsync();
   }, [isLoading]);
