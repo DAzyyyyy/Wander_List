@@ -13,6 +13,12 @@ uvicorn app.main:app --reload --port 8000
 curl http://localhost:8000/health   # {"status":"ok","version":"0.1.0"}
 ```
 
+## Provider Adapter（`providers/`）
+
+`providers/models.py` / `protocols.py` 是 Task 2.1 定的归一化模型（`POI` / `Quote` / `Route`）和三个 Protocol（见 `docs/design/backend/providers.md`），C 写 Agent 直接依赖这个。
+
+`providers/amap.py` 是 Task 2.2 的 `AmapPOIProvider`：`search` / `nearby` / `route`，含 GCJ-02 → WGS-84 坐标转换（`providers/geo.py`）、评分统一到 5 分制（10 分制自动 /2，空值给 None）、3s 超时重试 1 次后抛 `PROVIDER_TIMEOUT`。单元测试用 `httpx.MockTransport` 造了假响应（`tests/test_amap_provider.py`），**还没拿真实 `AMAP_KEY` 联调过**——高德 `business.opentime_week` 这类字段名是按公开文档写的，真机验证时字段对不上要来改 `_parse_poi`。本地测试前先 `cp .env.example .env` 填 `AMAP_KEY`。
+
 ## Mock server（Cloud Run）
 
 **已经部署到 Cloud Run，固定公网地址，A / D 直接用这个，不用自己起本地 Prism：**
