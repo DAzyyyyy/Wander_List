@@ -1,0 +1,200 @@
+"""接口测试：用内存里的假 repo 替换 Supabase，覆盖 202 → 后台生成 → 轮询 的完整流程。"""
+
+import copy
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.api import itinerary as api
+
+TRIP_ID = "0789ee4f-058b-41c8-8b91-167f0e083cb6"
+OWNER = "6c5ae630-f3b1-462c-9f94-77851288a1cc"
+STRANGER = "84148146-5bc9-456a-801a-f20326b32944"
+
+
+class FakeRepo:
+    def __init__(self, db):
+        self.db = db
+
+    async def aclose(self):
+        pass
+
+    async def is_member(self, trip_id, user_id):
+        return (trip_id, user_id) in self.db["members"]
+
+    async def get_trip(self, trip_id):
+        return self.db["trips"].get(trip_id)
+
+    async def get_profile(self, user_id):
+        return {
+            "pace": "balanced",
+            "interests": [],
+            "daily_start": "09:00:00",
+            "daily_end": "21:00:00",
+        }
+
+    async def get_active_itinerary(self, trip_id):
+        return next(
+            (i for i in self.db["itineraries"] if i["trip_id"] == trip_id and i["is_active"]),
+            None,
+        )
+
+    async def get_run(self, run_id):
+        return self.db["runs"].get(run_id)
+
+    async def itinerary_for_run(self, run_id):
+        return next(
+            (i["id"] for i in self.db["itineraries"] if i["agent_run_id"] == run_id),
+            None,
+        )
+
+    async def create_run(self, trip_id, kind="generate"):
+        run_id = f"00000000-0000-0000-0000-{len(self.db['runs']) + 1:012d}"
+        self.db["runs"][run_id] = {
+            "id": run_id,
+            "trip_id": trip_id,
+            "success": False,
+            "error_code": "running",
+            "created_at": "2099-01-01T00:00:00+00:00",
+        }
+        return run_id
+
+    async def update_run(self, run_id, values):
+        self.db["runs"][run_id].update(values)
+
+    async def save_itinerary(self, trip_id, run_id, generated_by, item_rows_for):
+        for i in self.db["itineraries"]:
+            if i["trip_id"] == trip_id:
+                i["is_active"] = False
+        itin_id = f"itin-{len(self.db['itineraries']) + 1}"
+        self.db["itineraries"].append(
+            {
+                "id": itin_id,
+                "trip_id": trip_id,
+                "is_active": True,
+                "agent_run_id": run_id,
+            }
+        )
+        self.db["items"].extend(item_rows_for(itin_id))
+        return itin_id
+
+
+BASE_DB = {
+    "trips": {
+        TRIP_ID: {
+            "id": TRIP_ID,
+            "owner_id": OWNER,
+            "destination_city": "成都",
+            "start_date": "2026-10-05",
+            "end_date": "2026-10-07",
+            "base_lat": None,
+            "base_lng": None,
+            "dest_lat": None,
+            "dest_lng": None,
+        }
+    },
+    "members": {(TRIP_ID, OWNER)},
+    "runs": {},
+    "itineraries": [],
+    "items": [],
+}
+
+
+@pytest.fixture
+def env():
+    db = copy.deepcopy(BASE_DB)
+    who = {"user": OWNER}
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api")
+    app.dependency_overrides[api.current_user] = lambda: who["user"]
+    app.dependency_overrides[api.get_repo_factory] = lambda: lambda: FakeRepo(db)
+    app.dependency_overrides[api.get_llm] = lambda: None  # 不打真实 LLM，走模板
+    return TestClient(app), db, who
+
+
+def test_generate_then_poll_succeeds(env):
+    client, db, _ = env
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    assert r.status_code == 202
+    body = r.json()
+    assert body["status"] == "running"
+
+    # TestClient 在返回前会跑完 BackgroundTasks
+    r = client.get(f"/api/agent/runs/{body['run_id']}")
+    assert r.status_code == 200
+    run = r.json()
+    assert run["status"] == "succeeded", db["runs"]
+    assert run["itinerary_id"] == "itin-1"
+
+    pois = [i for i in db["items"] if i["kind"] == "poi"]
+    assert len(pois) == 9
+    stored = db["runs"][body["run_id"]]
+    assert stored["model"] == "template"
+    assert stored["prompt_version"] == "format_reason@v1"
+
+
+def test_second_generate_needs_regenerate_flag(env):
+    client, db, _ = env
+    client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    assert r.status_code == 409
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID, "regenerate": True})
+    assert r.status_code == 202
+    active = [i for i in db["itineraries"] if i["is_active"]]
+    assert len(active) == 1 and active[0]["id"] == "itin-2"
+
+
+def test_non_member_gets_404(env):
+    client, _, who = env
+    who["user"] = STRANGER
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    assert r.status_code == 404
+    assert r.json()["detail"]["code"] == "TRIP_NOT_FOUND"
+
+
+def test_unsupported_city_marks_run_failed(env):
+    client, db, _ = env
+    db["trips"][TRIP_ID]["destination_city"] = "东京"
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    run = client.get(f"/api/agent/runs/{r.json()['run_id']}").json()
+    assert run["status"] == "failed"
+    assert db["runs"][r.json()["run_id"]]["error_code"] == "UNSUPPORTED_CITY"
+
+
+def test_bad_uuid_rejected(env):
+    client, _, _ = env
+    r = client.post("/api/itinerary/generate", json={"trip_id": "not-a-uuid"})
+    assert r.status_code == 422
+
+
+def test_auth_header_required_and_verified(monkeypatch):
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api")
+    app.dependency_overrides[api.get_repo_factory] = lambda: (
+        lambda: FakeRepo(copy.deepcopy(BASE_DB))
+    )
+    app.dependency_overrides[api.get_llm] = lambda: None
+    client = TestClient(app)
+
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    assert r.status_code == 401
+
+    async def fake_verify(token, cfg):
+        if token != "good":
+            raise api.AuthError("bad")
+        return OWNER
+
+    monkeypatch.setattr(api, "verify_user", fake_verify)
+    bad = client.post(
+        "/api/itinerary/generate",
+        json={"trip_id": TRIP_ID},
+        headers={"Authorization": "Bearer nope"},
+    )
+    assert bad.status_code == 401
+    ok = client.post(
+        "/api/itinerary/generate",
+        json={"trip_id": TRIP_ID},
+        headers={"Authorization": "Bearer good"},
+    )
+    assert ok.status_code == 202

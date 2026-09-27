@@ -1,0 +1,179 @@
+"""数据库行 ↔ 排期结构 的纯函数映射（不碰网络，方便单测）。
+
+对应表结构：supabase/migrations/003_tables.sql
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+
+from app.graph.models import Plan, TripContext, to_hhmm
+
+MEAL_TITLE = {"lunch": "午餐", "dinner": "晚餐"}
+
+# PostgREST 批量插入要求每一行的 key 集合完全一致，否则整批 400。
+# 所以每行都带全部列，没有的值填 None；NOT NULL 的布尔列必须显式给 False。
+ITEM_DEFAULTS = {
+    "poi_id": None,
+    "lat": None,
+    "lng": None,
+    "duration_min": None,
+    "needs_reservation": False,
+    "needs_ticket": False,
+    "opening_hours": None,
+    "ticket_price_cents": None,
+    "rating": None,
+    "booking_url": None,
+    "notes": None,
+}
+
+# agent_runs 没有 status 列，且 model / prompt_version 为 NOT NULL，
+# 没法直接表示"进行中"。临时约定（不改表）：
+#   开始时插入 success=false, error_code='running', model/prompt_version='pending'
+#   结束时更新为真实值。
+# 正式做法是 B 加 migration：agent_runs.status 列 + model 允许为空。
+RUNNING_MARKER = "running"
+PENDING = "pending"
+# 标记为 running 但超过这个时间还没结束 → 视为失败（实例崩溃 / 被回收）
+STALE_RUN_AFTER = timedelta(minutes=5)
+
+SUPPORTED_FIXTURE_CITIES = {"成都": "chengdu"}
+
+
+class PlanningError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _hhmm(value: str | None, default: str) -> str:
+    # Postgres time 列通过 PostgREST 返回 "09:00:00"
+    return value[:5] if value else default
+
+
+def trip_to_ctx(trip: dict, profile: dict | None, fixture_meta: dict) -> TripContext:
+    """trips 行 + 行程发起人的 profiles 行 → TripContext。"""
+    start = date.fromisoformat(trip["start_date"])
+    end = date.fromisoformat(trip["end_date"])
+    profile = profile or {}
+
+    base = fixture_meta.get("default_base", {})
+    base_lat = trip.get("base_lat") or trip.get("dest_lat") or base.get("lat")
+    base_lng = trip.get("base_lng") or trip.get("dest_lng") or base.get("lng")
+    if base_lat is None or base_lng is None:
+        raise PlanningError("NO_BASE_LOCATION", "trip 没有住宿或目的地坐标")
+
+    return TripContext(
+        trip_id=trip["id"],
+        city=trip["destination_city"],
+        start_date=start,
+        days=(end - start).days + 1,
+        pace=profile.get("pace") or "balanced",
+        base_lat=float(base_lat),
+        base_lng=float(base_lng),
+        interests=list(profile.get("interests") or []),
+        daily_start=_hhmm(profile.get("daily_start"), "09:00"),
+        daily_end=_hhmm(profile.get("daily_end"), "21:00"),
+    )
+
+
+def fixture_for_city(city: str) -> str:
+    key = SUPPORTED_FIXTURE_CITIES.get(city)
+    if key is None:
+        raise PlanningError(
+            "UNSUPPORTED_CITY",
+            f"Phase 1 只支持硬编码城市 {list(SUPPORTED_FIXTURE_CITIES)}，收到 {city!r}",
+        )
+    return key
+
+
+def plan_to_item_rows(plan: Plan, itinerary_id: str) -> list[dict]:
+    """Plan → itinerary_items 行。景点和用餐按开始时间合并成一条时间线。"""
+    rows: list[dict] = []
+    for dp in plan.days:
+        entries: list[tuple[int, dict]] = []
+        for it in dp.items:
+            p = it.poi
+            entries.append(
+                (
+                    it.start_min,
+                    {
+                        "kind": "poi",
+                        "title": p.name,
+                        "poi_id": p.poi_id,
+                        "lat": p.lat,
+                        "lng": p.lng,
+                        "start_time": it.start,
+                        "end_time": it.end,
+                        "duration_min": it.end_min - it.start_min,
+                        "needs_reservation": p.needs_reservation,
+                        "needs_ticket": p.needs_ticket,
+                        "opening_hours": p.opening_hours,
+                        "ticket_price_cents": p.ticket_price_cents,
+                        "rating": round(p.rating, 1) if p.rating is not None else None,
+                        "booking_url": p.deep_link,
+                        # itinerary_items 没有专门的"推荐理由"列，先放 notes
+                        "notes": it.reason,
+                    },
+                )
+            )
+        for kind, s, e in dp.meals:
+            entries.append(
+                (
+                    s,
+                    {
+                        "kind": "meal",
+                        "title": MEAL_TITLE.get(kind, "用餐"),
+                        "start_time": to_hhmm(s),
+                        "end_time": to_hhmm(e),
+                        "duration_min": e - s,
+                    },
+                )
+            )
+        entries.sort(key=lambda x: x[0])
+        for sort_order, (_, row) in enumerate(entries):
+            rows.append(
+                {
+                    "itinerary_id": itinerary_id,
+                    "day_index": dp.day_index,
+                    "sort_order": sort_order,
+                    **ITEM_DEFAULTS,
+                    **row,
+                }
+            )
+    return rows
+
+
+def run_success_update(plan: Plan) -> dict:
+    """生成成功后写回 agent_runs 的字段。"""
+    llm = plan.meta.get("llm") or {}
+    usage = llm.get("usage") or {}
+    model = llm.get("model_returned") or llm.get("model_requested") or "template"
+    return {
+        "model": model,
+        "prompt_version": plan.meta.get("prompt", PENDING),
+        "latency_ms": plan.meta.get("timing_ms", {}).get("total"),
+        "token_in": usage.get("prompt_tokens"),
+        "token_out": usage.get("completion_tokens"),
+        "success": True,
+        "error_code": None,
+        "node_timings": {
+            "timing_ms": plan.meta.get("timing_ms"),
+            "llm_tier": llm.get("tier"),
+            "failed_tiers": llm.get("failed_tiers"),
+            "reasons": plan.meta.get("reasons"),
+            "replan_attempts": plan.meta.get("replan_attempts"),
+            "violations": len(plan.violations),
+        },
+    }
+
+
+def run_status(run: dict, now: datetime | None = None) -> str:
+    """agent_runs 行 → openapi 的 status（running | succeeded | failed）。"""
+    if run.get("success"):
+        return "succeeded"
+    if run.get("error_code") == RUNNING_MARKER:
+        created = datetime.fromisoformat(run["created_at"])
+        now = now or datetime.now(UTC)
+        return "failed" if now - created > STALE_RUN_AFTER else "running"
+    return "failed"
