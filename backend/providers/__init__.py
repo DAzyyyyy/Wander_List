@@ -1,5 +1,6 @@
 from providers.amap import AmapPOIProvider
 from providers.cache import CachingPOIProvider
+from providers.google import GooglePlacesProvider
 from providers.models import POI, LatLng, Quote, Route, RouteLeg
 from providers.protocols import FlightProvider, HotelProvider, POIProvider
 
@@ -8,6 +9,7 @@ __all__ = [
     "AmapPOIProvider",
     "CachingPOIProvider",
     "FlightProvider",
+    "GooglePlacesProvider",
     "HotelProvider",
     "LatLng",
     "POIProvider",
