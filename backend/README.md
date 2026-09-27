@@ -63,7 +63,6 @@ gcloud run deploy wanderlist-backend \
 > 一定要在 `backend/` 目录下执行，不是仓库根目录——否则 `--source .` 会把整个 monorepo（包括 `ios/node_modules`）一起打包，部署会失败。
 > 四个 Supabase 相关 secret 已经存在 GCP Secret Manager 里，不用每次重新创建；`AMAP_KEY` / `GOOGLE_PLACES_KEY` 等 Task 0.5 的第三方 key 组员已经存好，Phase 2 接 Provider 时再挂。
 > CI 已接自动部署：push 到 `main` 且 `backend/` 目录有变更时，`.github/workflows/ci.yml` 里的 `deploy-backend` job 会在 lint+test 通过后自动跑上面这条 `gcloud run deploy` 命令（用 `GCP_SA_KEY` repo secret 认证）。手动执行上面的命令依然可用，用于紧急情况或本地调试。
-> （这行是验证自动部署 job 用的小改动，跑通之后可以删掉。）
 
 验证：
 ```bash
