@@ -42,3 +42,10 @@ export const DIET_OPTIONS: { value: string; label: string }[] = [
 
 /** 用户自己填的过敏 / 忌口，存成 "other:花生" 放进 diet 数组 */
 export const DIET_OTHER_PREFIX = 'other:';
+
+/** 保存前整理 diet：去掉「其他过敏」输入的首尾空格，空的丢掉 */
+export function normalizeDiet(diet: string[]): string[] {
+  return diet
+    .map((v) => (v.startsWith(DIET_OTHER_PREFIX) ? `${DIET_OTHER_PREFIX}${v.slice(DIET_OTHER_PREFIX.length).trim()}` : v))
+    .filter((v) => v !== DIET_OTHER_PREFIX);
+}

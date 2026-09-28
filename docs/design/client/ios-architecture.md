@@ -27,7 +27,11 @@
 ```
 ios/src/
 ├── app/                 Expo Router 页面（只放路由和页面组装，业务逻辑放 features/）
-│   ├── _layout.tsx      根布局；Task 1.2 在这里按登录态分流
+│   ├── _layout.tsx      根布局：按登录态三路分流（sign-in / onboarding / (app)）
+│   ├── (app)/           已登录已做问卷的区域，Stack（不用底部 tab）
+│   │   ├── index.tsx    首页，右上角进个人资料
+│   │   ├── profile.tsx  个人资料，右上角回首页；preferences / settings 是它的二级页
+│   │   └── trips/...    其他页面都 push 在这个 Stack 上
 │   ├── design-system.tsx  组件预览页
 │   └── dev-check.tsx    Task 1.1 连通性自检页
 ├── core/                ← 全部归 A，其他人改要提 PR @ A
