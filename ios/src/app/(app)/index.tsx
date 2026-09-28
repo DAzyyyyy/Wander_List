@@ -1,9 +1,11 @@
 // Home（screens.md 第 3 节）：问候语 + 国内 / 国外入口 + 进行中的行程。
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Link, useRouter, type Href } from 'expo-router';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   colors,
+  radius,
   space,
   typography,
   WLCard,
@@ -29,17 +31,27 @@ export default function HomeScreen() {
   const startTrip = (market: Market) => router.push({ pathname: '/trips/new', params: { market } });
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}
       >
         <View style={styles.header}>
-          <Text style={styles.greeting}>
-            {greeting}
-            {name ? `，${name}` : ''}
-          </Text>
-          <Text style={styles.question}>最近要去哪儿？</Text>
+          <View style={styles.headerText}>
+            <Text style={styles.greeting} numberOfLines={2}>
+              {greeting}
+              {name ? `，${name}` : ''}
+            </Text>
+            <Text style={styles.question}>最近要去哪儿？</Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="个人资料"
+            onPress={() => router.push('/profile')}
+            style={({ pressed }) => [styles.profileButton, pressed && styles.pressed]}
+          >
+            <Ionicons name="person" size={22} color={colors.white} />
+          </Pressable>
         </View>
 
         <View style={styles.entries}>
@@ -98,7 +110,17 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space.md, gap: space.lg, paddingBottom: space.xl },
-  header: { gap: space.xs, paddingTop: space.sm },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingTop: space.sm },
+  headerText: { flex: 1, gap: space.xs },
+  profileButton: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pressed: { opacity: 0.7 },
   greeting: { ...typography.title, color: colors.ink },
   question: { ...typography.body, color: colors.inkSecondary },
   entries: { flexDirection: 'row', gap: space.md },

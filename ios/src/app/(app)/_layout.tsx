@@ -1,5 +1,5 @@
 // 已登录 + 已做完问卷的区域。
-// (tabs) 是底部「首页 / 我的」；其他页面（trips/...、记账页等）push 在 tab 上面，进去后不显示 tab bar。
+// 不用底部 tab：首页右上角进「个人资料」，个人资料右上角回首页；其他页面都 push 在这个 Stack 上。
 import { Stack } from 'expo-router';
 
 export default function AppLayout() {
