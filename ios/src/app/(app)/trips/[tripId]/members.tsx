@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import QRCode from 'react-native-qrcode-svg';
 import { colors, radius, space, typography, WLButton, WLCard, WLEmptyState, WLLoadingState, WLTag } from '@/core/design-system';
 import { ApiError } from '@/core/network/apiClient';
@@ -102,6 +102,10 @@ export default function TripMembersScreen() {
         ))}
       </View>
 
+      <WLButton
+        label="记一笔消费"
+        onPress={() => router.push(`/trips/${tripId}/expenses/new` as Href)}
+      />
       <WLButton label="退出行程" variant="ghost" onPress={confirmLeave} style={styles.leaveButton} />
     </ScrollView>
   );

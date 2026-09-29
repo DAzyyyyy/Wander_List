@@ -74,7 +74,10 @@ export default function HomeScreen() {
           ) : (
             <View style={styles.tripList}>
               {trips.map((trip) => (
-                <WLCard key={trip.id}>
+                <WLCard
+                  key={trip.id}
+                  onPress={() => router.push(`/trips/${trip.id}/members` as Href)}
+                >
                   <View style={styles.tripHeader}>
                     <Text style={styles.tripTitle} numberOfLines={1}>
                       {trip.title}

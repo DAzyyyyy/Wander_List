@@ -852,6 +852,7 @@ components:
         amount_cents: { type: integer, minimum: 1 }
         currency: { type: string }
         payer_id: { type: string }
+        source: { type: string, enum: [manual, itinerary], default: manual }
         shares:
           type: array
           items: { $ref: "#/components/schemas/ExpenseShareInput" }
