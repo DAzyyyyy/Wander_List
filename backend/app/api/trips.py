@@ -1,5 +1,4 @@
 import random
-import string
 
 import httpx
 from fastapi import APIRouter, Depends
@@ -11,7 +10,7 @@ from app.supabase_client import get_supabase
 
 router = APIRouter(tags=["Trips"])
 
-_INVITE_CODE_ALPHABET = string.ascii_uppercase + string.digits
+_INVITE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _INVITE_CODE_MAX_ATTEMPTS = 5
 
 
@@ -89,22 +88,23 @@ async def create_trip(
     }
 
 
-@router.post("/trips/{trip_id}/members/join")
-async def join_trip(
-    trip_id: str,
-    body: TripJoinRequest,
-    user_id: str = Depends(current_user),
-    supabase: httpx.AsyncClient = Depends(get_supabase),
+async def _join_trip_by_code(
+    invite_code: str,
+    user_id: str,
+    supabase: httpx.AsyncClient,
+    expected_trip_id: str | None = None,
 ) -> dict:
     trip_resp = await supabase.get(
         "/trips",
-        params={"invite_code": f"eq.{body.invite_code.upper()}", "select": "id,party_size"},
+        params={"invite_code": f"eq.{invite_code.upper()}", "select": "id,party_size"},
     )
     trip_resp.raise_for_status()
     trips = trip_resp.json()
     if not trips:
         raise APIError("INVALID_CODE", "邀请码不存在", status_code=404)
     trip = trips[0]
+    if expected_trip_id is not None and trip["id"] != expected_trip_id:
+        raise APIError("INVALID_CODE", "邀请码与行程不匹配", status_code=404)
 
     members_resp = await supabase.get(
         "/trip_members", params={"trip_id": f"eq.{trip['id']}", "select": "user_id"}
@@ -122,6 +122,90 @@ async def join_trip(
     join_resp.raise_for_status()
 
     return {"trip_id": trip["id"]}
+
+
+@router.post("/trips/members/join")
+async def join_trip_by_code(
+    body: TripJoinRequest,
+    user_id: str = Depends(current_user),
+    supabase: httpx.AsyncClient = Depends(get_supabase),
+) -> dict:
+    return await _join_trip_by_code(body.invite_code, user_id, supabase)
+
+
+@router.post("/trips/{trip_id}/members/join")
+async def join_trip(
+    trip_id: str,
+    body: TripJoinRequest,
+    user_id: str = Depends(current_user),
+    supabase: httpx.AsyncClient = Depends(get_supabase),
+) -> dict:
+    return await _join_trip_by_code(body.invite_code, user_id, supabase, trip_id)
+
+
+@router.get("/trips/{trip_id}/members")
+async def list_trip_members(
+    trip_id: str,
+    user_id: str = Depends(current_user),
+    supabase: httpx.AsyncClient = Depends(get_supabase),
+) -> dict:
+    await _require_member(supabase, trip_id, user_id)
+
+    resp = await supabase.get(
+        "/trip_members",
+        params={
+            "trip_id": f"eq.{trip_id}",
+            "select": (
+                "user_id,role,joined_at,"
+                "profile:profiles!trip_members_user_id_fkey(display_name,avatar_url,payment_note)"
+            ),
+            "order": "joined_at.asc",
+        },
+    )
+    resp.raise_for_status()
+    return {"members": resp.json()}
+
+
+@router.delete("/trips/{trip_id}/members/me", status_code=204)
+async def leave_trip(
+    trip_id: str,
+    user_id: str = Depends(current_user),
+    supabase: httpx.AsyncClient = Depends(get_supabase),
+) -> None:
+    membership_resp = await supabase.get(
+        "/trip_members",
+        params={
+            "trip_id": f"eq.{trip_id}",
+            "user_id": f"eq.{user_id}",
+            "select": "role",
+        },
+    )
+    membership_resp.raise_for_status()
+    memberships = membership_resp.json()
+    if not memberships:
+        raise APIError("NOT_TRIP_MEMBER", "不是该 trip 的成员", status_code=403)
+    if memberships[0]["role"] == "owner":
+        raise APIError("OWNER_CANNOT_LEAVE", "行程创建者不能直接退出", status_code=409)
+
+    expenses_resp = await supabase.get(
+        "/expenses",
+        params={"trip_id": f"eq.{trip_id}", "select": "id", "limit": "1"},
+    )
+    expenses_resp.raise_for_status()
+    if expenses_resp.json():
+        settlement_resp = await supabase.get(
+            "/settlements",
+            params={"trip_id": f"eq.{trip_id}", "scope": "eq.final", "select": "id", "limit": "1"},
+        )
+        settlement_resp.raise_for_status()
+        if not settlement_resp.json():
+            raise APIError("UNSETTLED_EXPENSES", "还有未结清账单，暂时不能退出", status_code=409)
+
+    delete_resp = await supabase.delete(
+        "/trip_members",
+        params={"trip_id": f"eq.{trip_id}", "user_id": f"eq.{user_id}"},
+    )
+    delete_resp.raise_for_status()
 
 
 @router.patch("/trips/{trip_id}/base")
