@@ -24,10 +24,18 @@ export async function submitExpenseDrafts(
 }
 
 export async function confirmDailyBill(tripId: string, billDate: string) {
-  return api.post<{ confirmed: number; total_members: number; settlement: null }>(
+  const progress = await api.post<{ confirmed: number; total_members: number; settlement: null }>(
     '/api/expenses/daily-confirm',
     { trip_id: tripId, bill_date: billDate },
   );
+  if (progress.confirmed === progress.total_members) {
+    const { data, error } = await supabase.functions.invoke('settle-expenses', {
+      body: { trip_id: tripId, scope: 'daily', bill_date: billDate },
+    });
+    if (error) throw error;
+    return { ...progress, settlement: data?.settlement ?? null };
+  }
+  return progress;
 }
 
 export async function getDailyExpenses(tripId: string, expenseDate: string): Promise<SavedExpense[]> {
