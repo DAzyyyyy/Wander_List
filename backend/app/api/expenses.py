@@ -45,6 +45,27 @@ class ExpenseCreate(BaseModel):
         return self
 
 
+class BatchExpenseItem(BaseModel):
+    category: ExpenseCategory
+    title: str = Field(min_length=1, max_length=120)
+    amount_cents: int = Field(gt=0)
+    currency: str = Field(min_length=3, max_length=3)
+    payer_id: str
+    shares: list[ExpenseShareInput] = Field(min_length=1)
+    source: ExpenseSource = "manual"
+
+
+class ExpenseBatchCreate(BaseModel):
+    trip_id: str
+    expense_date: date
+    expenses: list[BatchExpenseItem] = Field(min_length=1)
+
+
+class DailyConfirmCreate(BaseModel):
+    trip_id: str
+    bill_date: date
+
+
 def split_evenly(amount_cents: int, user_ids: list[str]) -> list[dict]:
     """按 user_id 字典序稳定分余数，保证每次重算结果一致。"""
     ordered = sorted(user_ids)
@@ -98,4 +119,84 @@ async def create_expense(
         await supabase.delete("/expenses", params={"id": f"eq.{expense['id']}"})
         share_resp.raise_for_status()
 
+    invalidate_resp = await supabase.delete(
+        "/daily_bill_confirmations",
+        params={
+            "trip_id": f"eq.{body.trip_id}",
+            "bill_date": f"eq.{body.expense_date.isoformat()}",
+        },
+    )
+    invalidate_resp.raise_for_status()
+
     return {"expense": {**expense, "shares": shares}}
+
+
+@router.post("/expenses/batch", status_code=201)
+async def create_expenses_batch(
+    body: ExpenseBatchCreate,
+    user_id: str = Depends(current_user),
+    supabase: httpx.AsyncClient = Depends(get_supabase),
+) -> dict:
+    resp = await supabase.post(
+        "/rpc/create_expenses_batch",
+        json={
+            "p_trip_id": body.trip_id,
+            "p_expense_date": body.expense_date.isoformat(),
+            "p_expenses": [expense.model_dump(mode="json") for expense in body.expenses],
+            "p_user_id": user_id,
+        },
+    )
+    if resp.status_code >= 400:
+        payload = resp.json()
+        message = str(payload.get("message", ""))
+        if "NOT_TRIP_MEMBER" in message:
+            raise APIError("NOT_TRIP_MEMBER", "不是该 trip 的成员", status_code=403)
+        if "INVALID_EXPENSE:" in message:
+            failed_index = int(message.rsplit("INVALID_EXPENSE:", 1)[1].split()[0])
+            raise APIError(
+                "INVALID_EXPENSE",
+                f"第 {failed_index + 1} 笔账不合法",
+                status_code=422,
+                details={"failed_index": failed_index},
+            )
+        resp.raise_for_status()
+    return {"expenses": resp.json()}
+
+
+@router.post("/expenses/daily-confirm")
+async def confirm_daily_expenses(
+    body: DailyConfirmCreate,
+    user_id: str = Depends(current_user),
+    supabase: httpx.AsyncClient = Depends(get_supabase),
+) -> dict:
+    members_resp = await supabase.get(
+        "/trip_members",
+        params={"trip_id": f"eq.{body.trip_id}", "select": "user_id"},
+    )
+    members_resp.raise_for_status()
+    member_ids = {row["user_id"] for row in members_resp.json()}
+    if user_id not in member_ids:
+        raise APIError("NOT_TRIP_MEMBER", "不是该 trip 的成员", status_code=403)
+
+    confirm_resp = await supabase.post(
+        "/daily_bill_confirmations",
+        params={"on_conflict": "trip_id,user_id,bill_date"},
+        json={"trip_id": body.trip_id, "user_id": user_id, "bill_date": body.bill_date.isoformat()},
+        headers={"Prefer": "resolution=merge-duplicates,return=minimal"},
+    )
+    confirm_resp.raise_for_status()
+
+    count_resp = await supabase.get(
+        "/daily_bill_confirmations",
+        params={
+            "trip_id": f"eq.{body.trip_id}",
+            "bill_date": f"eq.{body.bill_date.isoformat()}",
+            "select": "user_id",
+        },
+    )
+    count_resp.raise_for_status()
+    return {
+        "confirmed": len(count_resp.json()),
+        "total_members": len(member_ids),
+        "settlement": None,
+    }
