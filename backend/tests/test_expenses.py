@@ -83,7 +83,12 @@ def test_create_expense_success(client_for):
     expense = {"id": "expense-1", **_payload()}
     expense.pop("shares")
     client, scripted = client_for(
-        [_response(200, members), _response(201, [expense]), _response(201, [{"id": "share-1"}])]
+        [
+            _response(200, members),
+            _response(201, [expense]),
+            _response(201, [{"id": "share-1"}]),
+            _response(204),
+        ]
     )
 
     resp = client.post("/api/expenses", json=_payload(), headers={"Authorization": "Bearer x"})
@@ -94,6 +99,7 @@ def test_create_expense_success(client_for):
         ("GET", "/rest/v1/trip_members"),
         ("POST", "/rest/v1/expenses"),
         ("POST", "/rest/v1/expense_shares"),
+        ("DELETE", "/rest/v1/daily_bill_confirmations"),
     ]
 
 
@@ -150,3 +156,64 @@ def test_create_expense_compensates_when_share_insert_fails(client_for):
     )
     assert resp.status_code == 500
     assert scripted.calls[-1] == ("DELETE", "/rest/v1/expenses")
+
+
+def test_create_expenses_batch_uses_transaction_rpc(client_for):
+    created = [{"id": "expense-1", "amount_cents": 100, "shares": []}]
+    client, scripted = client_for([_response(200, created)])
+    payload = {
+        "trip_id": "trip-1",
+        "expense_date": "2026-10-02",
+        "expenses": [
+            {
+                "category": "food",
+                "title": "火锅",
+                "amount_cents": 100,
+                "currency": "CNY",
+                "payer_id": TEST_USER,
+                "shares": [{"user_id": TEST_USER}],
+            }
+        ],
+    }
+    resp = client.post("/api/expenses/batch", json=payload, headers={"Authorization": "Bearer x"})
+    assert resp.status_code == 201
+    assert resp.json() == {"expenses": created}
+    assert scripted.calls == [("POST", "/rest/v1/rpc/create_expenses_batch")]
+
+
+def test_create_expenses_batch_returns_failed_index(client_for):
+    client, _ = client_for([_response(400, {"message": "INVALID_EXPENSE:1"})])
+    item = {
+        "category": "food",
+        "title": "火锅",
+        "amount_cents": 100,
+        "currency": "CNY",
+        "payer_id": TEST_USER,
+        "shares": [{"user_id": TEST_USER}],
+    }
+    resp = client.post(
+        "/api/expenses/batch",
+        json={"trip_id": "trip-1", "expense_date": "2026-10-02", "expenses": [item, item]},
+        headers={"Authorization": "Bearer x"},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["error"]["failed_index"] == 1
+
+
+def test_confirm_daily_expenses_returns_progress(client_for):
+    members = [{"user_id": TEST_USER}, {"user_id": OTHER_USER}, {"user_id": THIRD_USER}]
+    client, scripted = client_for(
+        [_response(200, members), _response(201), _response(200, [{"user_id": TEST_USER}])]
+    )
+    resp = client.post(
+        "/api/expenses/daily-confirm",
+        json={"trip_id": "trip-1", "bill_date": "2026-10-02"},
+        headers={"Authorization": "Bearer x"},
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {"confirmed": 1, "total_members": 3, "settlement": None}
+    assert scripted.calls == [
+        ("GET", "/rest/v1/trip_members"),
+        ("POST", "/rest/v1/daily_bill_confirmations"),
+        ("GET", "/rest/v1/daily_bill_confirmations"),
+    ]
