@@ -1,223 +1,208 @@
-// 新建行程 —— 最简版，先满足 Phase 1 第一次周四联调（A 建 trip → B 在 Studio 看到 → C 对它生成行程）。
-// 完整的 Trip 输入表单（screens.md 第 4 节：目的地联想、预算滑杆、一句话补充）在 Phase 2 做。
-import * as Clipboard from 'expo-clipboard';
+// Trip 输入表单（Task 2.12，screens.md 第 4 节）：目的地联想、日期区间、人数、预算滑杆、住宿偏好、一句话补充。
+// 提交 → POST /api/trips → POST /api/itinerary/generate → 生成中页面。
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, radius, space, typography, WLButton, WLCard } from '@/core/design-system';
-import type { Market } from '@/core/models';
+import { colors, radius, space, typography, WLButton, WLTag } from '@/core/design-system';
+import type { LodgingPref, Market } from '@/core/models';
 import { ApiError } from '@/core/network/apiClient';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { PrefSection } from '@/features/onboarding/pickers';
+import { LodgingPicker, PrefSection } from '@/features/onboarding/pickers';
 import { PageHeader } from '@/features/profile/PageHeader';
-import { createTrip, type CreatedTrip } from '@/features/trips/createTrip';
-import { addDays, formatDateLabel, todayISO } from '@/features/trips/dates';
+import { formatYuan, perPersonPerDay, suggestedBudget } from '@/features/trips/budget';
+import { BudgetSlider } from '@/features/trips/BudgetSlider';
+import { createTrip } from '@/features/trips/createTrip';
+import { DateRangePicker, type DateRange } from '@/features/trips/DateRangePicker';
+import { addDays, daysBetween, formatRangeLabel, todayISO } from '@/features/trips/dates';
+import { DestinationField, type DestinationValue } from '@/features/trips/DestinationField';
+import { startGeneration } from '@/features/trips/generate';
 import { Stepper } from '@/features/trips/Stepper';
 
 const MAX_DAYS = 14;
 const MAX_PARTY = 20;
+const NOTE_MAX = 100;
 
-export default function NewTripScreen() {
-  const { market: marketParam } = useLocalSearchParams<{ market?: string }>();
-  const market: Market = marketParam === 'overseas' ? 'overseas' : 'domestic';
-  const [created, setCreated] = useState<CreatedTrip | null>(null);
-
-  return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <PageHeader title={market === 'overseas' ? '新建国外行程' : '新建国内行程'} />
-      {created ? <CreatedView trip={created} /> : <TripForm market={market} onCreated={setCreated} />}
-    </SafeAreaView>
-  );
+function errorText(e: unknown, fallback: string): string {
+  return e instanceof ApiError ? e.userMessage : fallback;
 }
 
-function TripForm({ market, onCreated }: { market: Market; onCreated: (t: CreatedTrip) => void }) {
+export default function NewTripScreen() {
+  const router = useRouter();
+  const { market: marketParam } = useLocalSearchParams<{ market?: string }>();
+  const market: Market = marketParam === 'overseas' ? 'overseas' : 'domestic';
   const { profile } = useAuth();
-  const [city, setCity] = useState('');
-  const [country, setCountry] = useState(market === 'domestic' ? 'CN' : '');
-  const [startDate, setStartDate] = useState(() => addDays(todayISO(), 7));
-  const [days, setDays] = useState(3);
+
+  const [dest, setDest] = useState<DestinationValue>({ city: '', country: market === 'domestic' ? 'CN' : null });
+  const [manualCountry, setManualCountry] = useState(''); // 国外城市对不上清单时手填
+  const [range, setRange] = useState<DateRange>(() => {
+    const start = addDays(todayISO(), 7);
+    return { start, end: addDays(start, 2) };
+  });
   const [party, setParty] = useState(1);
-  const [budgetYuan, setBudgetYuan] = useState(''); // 只允许整数元，提交时 ×100 转分
+  // 没动过滑杆前，预算跟着人数 × 天数走建议值；动过之后就听用户的
+  const [budgetTouched, setBudgetTouched] = useState(false);
+  const [budgetInput, setBudgetInput] = useState(0);
+  const [noBudget, setNoBudget] = useState(false);
+  const [lodging, setLodging] = useState<LodgingPref>(profile?.lodging_pref ?? 'any');
+  // TODO(契约待定): 一句话补充目前没地方存（trips 没字段、generate 不收），先只做 UI，不上传
+  const [note, setNote] = useState('');
+
+  // 行程建好但生成没启动时，重试只重发生成，不重复建 trip
+  const [createdTripId, setCreatedTripId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const today = todayISO();
-  const trimmedCity = city.trim();
-  const countryOk = /^[A-Z]{2}$/.test(country);
-  const canSubmit = trimmedCity.length > 0 && countryOk && !submitting;
+  const days = range.end ? daysBetween(range.start, range.end) + 1 : 1;
+  const budget = budgetTouched ? budgetInput : suggestedBudget(party, days, market === 'overseas');
+  const city = dest.city.trim();
+  const country = dest.country ?? (/^[A-Z]{2}$/.test(manualCountry) ? manualCountry : null);
+  const needsManualCountry = market === 'overseas' && city.length > 0 && dest.country === null;
+  const canSubmit = city.length > 0 && country !== null && range.end !== null && !submitting;
+
+  function onBudgetChange(yuan: number) {
+    setBudgetTouched(true);
+    setBudgetInput(yuan);
+  }
 
   async function submit() {
-    if (!canSubmit) return;
+    if (!canSubmit || !range.end || !country) return;
     setSubmitting(true);
     setError(null);
+
+    let tripId = createdTripId;
+    if (!tripId) {
+      try {
+        const trip = await createTrip({
+          title: `${city} ${days} 天`,
+          market,
+          destination_city: city,
+          destination_country: country,
+          start_date: range.start,
+          end_date: range.end,
+          party_size: party,
+          currency: 'CNY',
+          budget_cents: noBudget ? undefined : budget * 100,
+          lodging_pref: lodging,
+        });
+        tripId = trip.id;
+        setCreatedTripId(trip.id);
+      } catch (e) {
+        console.warn('createTrip failed', e);
+        setError(errorText(e, '创建失败了，稍后再试'));
+        setSubmitting(false);
+        return;
+      }
+    }
+
     try {
-      const trip = await createTrip({
-        title: `${trimmedCity} ${days} 天`,
-        market,
-        destination_city: trimmedCity,
-        destination_country: country,
-        start_date: startDate,
-        end_date: addDays(startDate, days - 1),
-        party_size: party,
-        currency: 'CNY',
-        budget_cents: budgetYuan ? Number(budgetYuan) * 100 : undefined,
-        lodging_pref: profile?.lodging_pref,
-      });
-      onCreated(trip);
+      const run = await startGeneration(tripId);
+      router.replace({ pathname: '/trips/[tripId]/generating', params: { tripId, runId: run.run_id } });
     } catch (e) {
-      console.warn('createTrip failed', e);
-      setError(e instanceof ApiError ? e.userMessage : '创建失败了，稍后再试');
+      console.warn('startGeneration failed', e);
+      setError(`行程已保存，但生成没启动：${errorText(e, '稍后再试')}`);
       setSubmitting(false);
     }
   }
 
+  const buttonLabel = submitting ? '正在提交…' : createdTripId ? '重试生成行程' : '生成行程';
+  // 建好 trip 后表单锁定，避免改了内容以为会生效
+  const locked = createdTripId !== null;
+
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <PrefSection title="去哪儿">
-          <TextInput
-            style={styles.input}
-            value={city}
-            onChangeText={setCity}
-            placeholder={market === 'domestic' ? '城市，比如：成都' : '城市，比如：东京'}
-            placeholderTextColor={colors.inkTertiary}
-            maxLength={30}
-            returnKeyType="done"
-          />
-          {market === 'overseas' ? (
-            <View style={styles.field}>
-              <TextInput
-                style={styles.input}
-                value={country}
-                onChangeText={(t) => setCountry(t.replace(/[^a-zA-Z]/g, '').toUpperCase())}
-                placeholder="国家代码，比如：JP"
-                placeholderTextColor={colors.inkTertiary}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                maxLength={2}
-              />
-              <Text style={styles.hint}>两位国家代码：日本 JP、韩国 KR、泰国 TH、美国 US</Text>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <PageHeader title={market === 'overseas' ? '新建国外行程' : '新建国内行程'} />
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          pointerEvents={locked ? 'none' : 'auto'}
+        >
+          <PrefSection title="去哪儿">
+            <DestinationField market={market} value={dest} onChange={setDest} />
+            {needsManualCountry ? (
+              <View style={styles.field}>
+                <TextInput
+                  style={styles.input}
+                  value={manualCountry}
+                  onChangeText={(t) => setManualCountry(t.replace(/[^a-zA-Z]/g, '').toUpperCase())}
+                  placeholder="没在列表里找到，补个国家代码，比如：JP"
+                  placeholderTextColor={colors.inkTertiary}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  maxLength={2}
+                />
+                <Text style={styles.hint}>两位国家代码：日本 JP、韩国 KR、泰国 TH、美国 US</Text>
+              </View>
+            ) : null}
+          </PrefSection>
+
+          <PrefSection title="什么时候" hint={range.end ? formatRangeLabel(range.start, range.end) : undefined}>
+            <DateRangePicker value={range} onChange={setRange} minDate={todayISO()} maxDays={MAX_DAYS} />
+          </PrefSection>
+
+          <PrefSection title="几个人">
+            <Stepper
+              label={`${party} 人`}
+              onDecrement={() => setParty((n) => n - 1)}
+              onIncrement={() => setParty((n) => n + 1)}
+              canDecrement={party > 1}
+              canIncrement={party < MAX_PARTY}
+              decrementLabel="少一个人"
+              incrementLabel="多一个人"
+            />
+          </PrefSection>
+
+          <PrefSection title="总预算" hint="全部人加起来">
+            <View style={styles.budgetHead}>
+              <Text style={[styles.budgetValue, noBudget && styles.muted]}>{noBudget ? '不限' : formatYuan(budget)}</Text>
+              {!noBudget ? (
+                <Text style={styles.hint}>人均每天约 {formatYuan(perPersonPerDay(budget, party, days))}</Text>
+              ) : null}
             </View>
-          ) : null}
-        </PrefSection>
+            <BudgetSlider value={budget} onChange={onBudgetChange} disabled={noBudget} />
+            <View style={styles.tags}>
+              <WLTag label="先不设预算" tone="neutral" selected={noBudget} onPress={() => setNoBudget((v) => !v)} />
+            </View>
+          </PrefSection>
 
-        <PrefSection title="什么时候">
-          <View style={styles.field}>
-            <Text style={styles.label}>出发日期</Text>
-            <Stepper
-              label={formatDateLabel(startDate)}
-              onDecrement={() => setStartDate((d) => addDays(d, -1))}
-              onIncrement={() => setStartDate((d) => addDays(d, 1))}
-              canDecrement={startDate > today}
-              decrementLabel="提前一天"
-              incrementLabel="推后一天"
-            />
-          </View>
-          <View style={styles.field}>
-            <Text style={styles.label}>玩几天</Text>
-            <Stepper
-              label={`${days} 天（到 ${formatDateLabel(addDays(startDate, days - 1))}）`}
-              onDecrement={() => setDays((n) => n - 1)}
-              onIncrement={() => setDays((n) => n + 1)}
-              canDecrement={days > 1}
-              canIncrement={days < MAX_DAYS}
-              decrementLabel="少一天"
-              incrementLabel="多一天"
-            />
-          </View>
-        </PrefSection>
+          <PrefSection title="住宿偏好" hint="默认用你的个人设置">
+            <LodgingPicker value={lodging} onChange={setLodging} />
+          </PrefSection>
 
-        <PrefSection title="几个人">
-          <Stepper
-            label={`${party} 人`}
-            onDecrement={() => setParty((n) => n - 1)}
-            onIncrement={() => setParty((n) => n + 1)}
-            canDecrement={party > 1}
-            canIncrement={party < MAX_PARTY}
-            decrementLabel="少一个人"
-            incrementLabel="多一个人"
-          />
-        </PrefSection>
-
-        <PrefSection title="总预算" hint="选填">
-          <View style={styles.budgetRow}>
-            <Text style={styles.currency}>¥</Text>
+          <PrefSection title="还有什么想说的" hint="选填">
             <TextInput
-              style={[styles.input, styles.flex]}
-              value={budgetYuan}
-              onChangeText={(t) => setBudgetYuan(t.replace(/\D/g, '').replace(/^0+/, ''))}
-              placeholder="全部人加起来，比如 6000"
+              style={[styles.input, styles.note]}
+              value={note}
+              onChangeText={setNote}
+              placeholder="比如：想多吃几顿火锅，不想爬山，带着老人"
               placeholderTextColor={colors.inkTertiary}
-              keyboardType="number-pad"
-              maxLength={7}
+              multiline
+              maxLength={NOTE_MAX}
+              textAlignVertical="top"
             />
-          </View>
-        </PrefSection>
-      </ScrollView>
+            <Text style={[styles.hint, styles.counter]}>
+              {note.length}/{NOTE_MAX}
+            </Text>
+          </PrefSection>
+        </ScrollView>
 
-      <View style={styles.footer}>
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        <WLButton label={submitting ? '创建中…' : '创建行程'} onPress={submit} disabled={!canSubmit} />
-      </View>
-    </KeyboardAvoidingView>
-  );
-}
-
-function CreatedView({ trip }: { trip: CreatedTrip }) {
-  const router = useRouter();
-  return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.successHeader}>
-        <Text style={styles.successEmoji}>🎉</Text>
-        <Text style={styles.successTitle}>行程已创建</Text>
-        <Text style={styles.hint}>把邀请码发给同行人，他们就能加入这个行程</Text>
-      </View>
-      <WLCard>
-        <CopyRow label="邀请码" value={trip.invite_code} large />
-      </WLCard>
-      <WLCard>
-        <CopyRow label="Trip ID（联调用）" value={trip.id} />
-      </WLCard>
-      <WLButton label="回首页" onPress={() => router.back()} />
-    </ScrollView>
-  );
-}
-
-function CopyRow({ label, value, large }: { label: string; value: string; large?: boolean }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    await Clipboard.setStringAsync(value);
-    setCopied(true);
-  };
-  return (
-    <View style={styles.copyRow}>
-      <View style={styles.flexShrink}>
-        <Text style={styles.label}>{label}</Text>
-        <Text style={large ? styles.inviteCode : styles.tripId} selectable>
-          {value}
-        </Text>
-      </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`复制${label}`}
-        onPress={copy}
-        style={({ pressed }) => [styles.copyButton, pressed && styles.pressed]}
-      >
-        <Text style={styles.copyLabel}>{copied ? '已复制' : '复制'}</Text>
-      </Pressable>
-    </View>
+        <View style={styles.footer}>
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <WLButton label={buttonLabel} onPress={submit} disabled={!canSubmit} />
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   flex: { flex: 1 },
-  flexShrink: { flexShrink: 1, gap: space.xs },
   content: { padding: space.md, gap: space.lg, paddingBottom: space.xl },
   field: { gap: space.sm },
-  label: { ...typography.caption, color: colors.inkSecondary },
   hint: { ...typography.caption, color: colors.inkTertiary },
+  muted: { color: colors.inkTertiary },
   input: {
     ...typography.body,
     color: colors.ink,
@@ -228,8 +213,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: 12,
   },
-  budgetRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  currency: { ...typography.heading, color: colors.ink },
+  note: { minHeight: 88 },
+  counter: { textAlign: 'right' },
+  budgetHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  budgetValue: {
+    fontSize: typography.amount.fontSize,
+    lineHeight: typography.amount.lineHeight,
+    fontWeight: typography.amount.fontWeight,
+    fontVariant: ['tabular-nums'],
+    color: colors.ink,
+  },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   footer: {
     gap: space.sm,
     padding: space.md,
@@ -238,18 +232,4 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
   },
   error: { ...typography.caption, color: colors.danger, textAlign: 'center' },
-  successHeader: { alignItems: 'center', gap: space.xs, paddingVertical: space.lg },
-  successEmoji: { fontSize: 48 },
-  successTitle: { ...typography.title, color: colors.ink },
-  copyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
-  inviteCode: { ...typography.title, color: colors.primary, letterSpacing: 4 },
-  tripId: { ...typography.caption, color: colors.ink },
-  copyButton: {
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    backgroundColor: colors.primarySoft,
-  },
-  pressed: { opacity: 0.7 },
-  copyLabel: { ...typography.caption, fontWeight: '600', color: colors.primary },
 });
