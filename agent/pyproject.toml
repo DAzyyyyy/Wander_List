@@ -19,7 +19,9 @@ dev = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["app*"]
+include = ["app*", "providers*"]
 
 [tool.ruff]
 line-length = 100
+# providers 是 backend 的同步副本，lint 由 backend 负责
+extend-exclude = ["providers"]

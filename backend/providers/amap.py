@@ -5,7 +5,7 @@ from itertools import pairwise
 
 import httpx
 
-from app.errors import APIError
+from providers.errors import ProviderError
 from providers.geo import gcj02_to_wgs84
 from providers.models import POI, LatLng, Route, RouteLeg
 
@@ -95,7 +95,7 @@ class AmapPOIProvider:
             data = await self._get(f"/v3/direction/{mode}", params)
             paths = data.get("route", {}).get("paths", [])
             if not paths:
-                raise APIError(
+                raise ProviderError(
                     "PROVIDER_TIMEOUT", "高德路径规划无结果", status_code=504, retriable=True
                 )
             path = paths[0]
@@ -125,7 +125,7 @@ class AmapPOIProvider:
                 last_error = RuntimeError(data.get("info", "amap status != 1"))
             if attempt == 0:
                 await asyncio.sleep(0.5)
-        raise APIError(
+        raise ProviderError(
             "PROVIDER_TIMEOUT", "高德接口超时或返回异常", status_code=504, retriable=True
         ) from last_error
 

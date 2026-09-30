@@ -4,10 +4,12 @@ from app.api.expenses import router as expenses_router
 from app.api.search import router as search_router
 from app.api.trips import router as trips_router
 from app.errors import APIError, api_error_handler, unhandled_error_handler
+from providers.errors import ProviderError
 
 app = FastAPI(title="Wander List Backend")
 
 app.add_exception_handler(APIError, api_error_handler)
+app.add_exception_handler(ProviderError, api_error_handler)
 app.add_exception_handler(Exception, unhandled_error_handler)
 
 app.include_router(trips_router, prefix="/api")

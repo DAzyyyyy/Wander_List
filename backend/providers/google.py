@@ -4,7 +4,7 @@ import asyncio
 
 import httpx
 
-from app.errors import APIError
+from providers.errors import ProviderError
 from providers.models import POI, LatLng, Route, RouteLeg
 
 _PLACES_BASE_URL = "https://places.googleapis.com"
@@ -124,7 +124,7 @@ class GooglePlacesProvider:
         data = await self._post(_ROUTES_COMPUTE_URL, body, _ROUTE_FIELD_MASK)
         routes = data.get("routes", [])
         if not routes:
-            raise APIError(
+            raise ProviderError(
                 "PROVIDER_TIMEOUT", "Google Routes 路径规划无结果", status_code=504, retriable=True
             )
         legs = [
@@ -159,7 +159,7 @@ class GooglePlacesProvider:
                 last_error = exc
             if attempt == 0:
                 await asyncio.sleep(0.5)
-        raise APIError(
+        raise ProviderError(
             "PROVIDER_TIMEOUT", "Google Places 接口超时或返回异常", status_code=504, retriable=True
         ) from last_error
 
