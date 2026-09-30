@@ -6,6 +6,7 @@ import { colors, radius, space, typography, WLButton, WLCard, WLEmptyState, WLLo
 import { ApiError } from '@/core/network/apiClient';
 import { supabase } from '@/core/supabase/client';
 import { getTripMembers, leaveTrip, type TripMember } from '@/features/members/api';
+import { generateFinalSettlement } from '@/features/expenses/settlement/settlementApi';
 
 type TripSummary = { title: string; invite_code: string | null; party_size: number };
 
@@ -15,6 +16,7 @@ export default function TripMembersScreen() {
   const [members, setMembers] = useState<TripMember[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [settling, setSettling] = useState(false);
 
   const load = useCallback(async () => {
     if (!tripId) return;
@@ -41,6 +43,19 @@ export default function TripMembersScreen() {
     await Share.share({
       message: `来加入我的 Wander List 行程「${trip.title}」\n邀请码：${trip.invite_code}`,
     });
+  }
+
+  async function openFinalSettlement() {
+    if (!tripId) return;
+    setSettling(true);
+    try {
+      await generateFinalSettlement(tripId);
+      router.push(`/trips/${tripId}/settlement?scope=final` as Href);
+    } catch {
+      Alert.alert('暂时无法结算', '请检查网络后重试');
+    } finally {
+      setSettling(false);
+    }
   }
 
   function confirmLeave() {
@@ -105,6 +120,12 @@ export default function TripMembersScreen() {
       <WLButton
         label="记一笔消费"
         onPress={() => router.push(`/trips/${tripId}/expenses/new` as Href)}
+      />
+      <WLButton
+        label={settling ? '正在汇总全程账单…' : '生成全程结算'}
+        variant="secondary"
+        disabled={settling}
+        onPress={openFinalSettlement}
       />
       <WLButton label="退出行程" variant="ghost" onPress={confirmLeave} style={styles.leaveButton} />
     </ScrollView>
