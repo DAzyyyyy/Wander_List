@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, type Href, useLocalSearchParams } from 'expo-router';
 import { colors, radius, space, typography, WLButton, WLCard, WLLoadingState, WLTag } from '@/core/design-system';
 import { ApiError } from '@/core/network/apiClient';
 import { supabase } from '@/core/supabase/client';
@@ -133,7 +133,23 @@ export default function TodayExpensesScreen() {
       }
       const progress = await confirmDailyBill(tripId, billDate);
       setConfirmed(progress.confirmed); await loadSaved();
-      Alert.alert('今日账单已确认', `${progress.confirmed} / ${progress.total_members} 人已确认`);
+      if (progress.settlement) {
+        Alert.alert(
+          '今日账单已结算',
+          `${progress.confirmed} / ${progress.total_members} 人已确认，结算结果已经生成`,
+          [
+            { text: '稍后查看', style: 'cancel' },
+            {
+              text: '查看结算',
+              onPress: () => router.push(
+                `/trips/${tripId}/settlement?scope=daily&date=${billDate}` as Href,
+              ),
+            },
+          ],
+        );
+      } else {
+        Alert.alert('今日账单已确认', `${progress.confirmed} / ${progress.total_members} 人已确认`);
+      }
     } catch (e) {
       if (e instanceof ApiError && typeof e.details?.failed_index === 'number') {
         setError(`第 ${e.details.failed_index + 1} 笔需要修改后重试`);

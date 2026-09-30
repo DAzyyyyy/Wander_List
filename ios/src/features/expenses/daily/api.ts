@@ -24,7 +24,11 @@ export async function submitExpenseDrafts(
 }
 
 export async function confirmDailyBill(tripId: string, billDate: string) {
-  const progress = await api.post<{ confirmed: number; total_members: number; settlement: null }>(
+  const progress = await api.post<{
+    confirmed: number;
+    total_members: number;
+    settlement: Record<string, unknown> | null;
+  }>(
     '/api/expenses/daily-confirm',
     { trip_id: tripId, bill_date: billDate },
   );
