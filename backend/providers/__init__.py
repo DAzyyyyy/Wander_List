@@ -4,6 +4,7 @@ from providers.errors import ProviderError
 from providers.factory import poi_provider_for
 from providers.flight import DeepLinkFlightProvider
 from providers.google import GooglePlacesProvider
+from providers.hotel import DeepLinkHotelProvider
 from providers.models import POI, LatLng, Quote, Route, RouteLeg
 from providers.protocols import FlightProvider, HotelProvider, POIProvider
 
@@ -12,6 +13,7 @@ __all__ = [
     "AmapPOIProvider",
     "CachingPOIProvider",
     "DeepLinkFlightProvider",
+    "DeepLinkHotelProvider",
     "FlightProvider",
     "GooglePlacesProvider",
     "HotelProvider",

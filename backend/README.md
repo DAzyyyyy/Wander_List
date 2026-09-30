@@ -27,6 +27,8 @@ curl http://localhost:8000/health   # {"status":"ok","version":"0.1.0"}
 
 `providers/iata.py` + `providers/flight.py` 是 Task 4.1 的 `DeepLinkFlightProvider`：`docs/design/backend/providers.md` 里 Amadeus 自助门户 2026-07 关停之后，海外机票也拿不到真实报价 API 了，所以国内（携程 deep link，`price_cents: null`）和海外（几条手写固定假报价 + Google Flights 搜索链接）现在是同一套"不接真实报价"策略，细节和踩过的坑写在 `flight.py` 文件头注释里，包括**携程那个 `ctrip://` scheme 没有真机联调过**、**Google Flights 没有官方 App scheme，`deep_link` 实际就是网页 URL**这两点。`iata.py` 是自己维护的约 60 城中英文城市名 → IATA 三字码表，够 demo 用，不是完整数据库。
 
+`providers/hotel.py` 是 Task 4.2 的 `DeepLinkHotelProvider`：跟 Task 4.1 的机票一个套路，Amadeus 关停、Booking Affiliate 假设申请不下来，国内携程 deep link（`price_cents: null`）、海外几条手写固定假数据 + Booking.com 搜索链接。多返回的 `lat`/`lng`/`rating`/`distance_to_center_m`（选完酒店要回写 `trips.base_*` 当 route 起点）放在 `Quote.detail` 里，Task 4.3 的接口负责摊平。**Booking 的 App scheme 同样没有真机联调过**。
+
 > `providers/` 现在被 `agent/providers/` 同步了一份（`scripts/sync_providers.sh`，agent 是独立部署的服务，构建时拿不到 backend 目录）。**改完 `backend/providers/` 下任何文件，必须跑一次这个脚本**，不然 `agent/tests/test_providers_in_sync.py` 会挂。这个环境没装 `rsync`，脚本本身用的是 rsync，跑不了的话手动把 `backend/providers/*.py` 复制到 `agent/providers/` 也行，效果一样。
 
 ## Mock server（Cloud Run）
