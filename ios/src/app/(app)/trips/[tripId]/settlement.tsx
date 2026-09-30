@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
+import { captureRef } from 'react-native-view-shot';
 import {
   colors, radius, space, typography, WLAmountRow, WLButton, WLCard,
   WLEmptyState, WLLoadingState, WLTag,
@@ -8,7 +9,7 @@ import {
 import { useAuth } from '@/features/auth/AuthProvider';
 import { loadCompletedTransfers, saveCompletedTransfers } from '@/features/expenses/settlement/completionStorage';
 import {
-  getSettlement, transferId, type SettlementProfile, type SettlementResult,
+  getSettlement, transferId, type SettlementProfile, type SettlementResult, type SettlementTrip,
 } from '@/features/expenses/settlement/settlementApi';
 import { TransferCopyButton } from '@/features/expenses/settlement/TransferCopyButton';
 
@@ -20,11 +21,14 @@ export default function SettlementScreen() {
   const { session } = useAuth();
   const [settlement, setSettlement] = useState<SettlementResult | null>(null);
   const [profiles, setProfiles] = useState<SettlementProfile[]>([]);
+  const [trip, setTrip] = useState<SettlementTrip | null>(null);
   const [expenseCount, setExpenseCount] = useState(0);
   const [completed, setCompleted] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const shareCardRef = useRef<View>(null);
 
   const load = useCallback(async (refresh = false) => {
     if (!tripId || (scope === 'daily' && typeof date !== 'string')) {
@@ -38,6 +42,7 @@ export default function SettlementScreen() {
       const result = await getSettlement(tripId, scope, typeof date === 'string' ? date : undefined);
       setSettlement(result.settlement);
       setProfiles(result.profiles);
+      setTrip(result.trip);
       setExpenseCount(result.expenseCount);
       setCompleted(await loadCompletedTransfers(result.settlement.id));
     } catch {
@@ -62,6 +67,25 @@ export default function SettlementScreen() {
     await saveCompletedTransfers(settlement.id, next);
   }
 
+  async function shareSummary() {
+    if (!shareCardRef.current) return;
+    setSharing(true);
+    try {
+      const imageUrl = await captureRef(shareCardRef, {
+        format: 'png', quality: 1, result: 'tmpfile',
+      });
+      await Share.share({
+        title: `${trip?.title ?? 'Wander List'} 全程结算`,
+        message: `${trip?.title ?? '这趟旅行'}的账单已经在 Wander List 算清楚了`,
+        url: imageUrl,
+      });
+    } catch {
+      Alert.alert('分享失败', '图片暂时无法生成，请稍后重试');
+    } finally {
+      setSharing(false);
+    }
+  }
+
   if (loading) return <WLLoadingState message="正在计算谁该转给谁…" fill />;
   if (error || !settlement) {
     return <WLEmptyState emoji="🧮" title="结算结果尚未就绪" message={error ?? undefined} actionLabel="刷新" onAction={() => load(true)} fill />;
@@ -75,14 +99,38 @@ export default function SettlementScreen() {
       contentContainerStyle={styles.container}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} />}
     >
-      <View style={styles.hero}>
-        <Text style={styles.emoji}>✨</Text>
-        <Text style={styles.title}>账单算清楚了</Text>
-        <Text style={styles.summary}>
-          {memberCount} 个人、{expenseCount} 笔账，只需要 {transferCount} 次转账
-        </Text>
-        <WLTag label={scope === 'daily' ? `${date} · 每日结算` : '全程结算'} tone="primary" />
+      <View ref={shareCardRef} collapsable={false} style={styles.shareCard}>
+        {scope === 'final' ? <Text style={styles.tripTitle}>{trip?.title ?? '旅行账单'}</Text> : null}
+        <View style={styles.hero}>
+          <Text style={styles.emoji}>✨</Text>
+          <Text style={styles.title}>账单算清楚了</Text>
+          <Text style={styles.summary}>
+            {memberCount} 个人、{expenseCount} 笔账，只需要 {transferCount} 次转账
+          </Text>
+          <WLTag label={scope === 'daily' ? `${date} · 每日结算` : '全程结算'} tone="primary" />
+        </View>
+        {scope === 'final' ? (
+          <View style={styles.shareBalances}>
+            {Object.entries(settlement.net_balances).map(([userId, net]) => (
+              <View key={userId} style={styles.shareBalanceRow}>
+                <Text style={styles.shareName}>{names.get(userId) ?? '同行人'}</Text>
+                <Text style={[styles.shareAmount, net >= 0 ? styles.inAmount : styles.outAmount]}>
+                  {net >= 0 ? '应收' : '应付'} ¥{(Math.abs(net) / 100).toFixed(2)}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {scope === 'final' ? <Text style={styles.brand}>Wander List · 旅行结束，账目也轻松结束</Text> : null}
       </View>
+
+      {scope === 'final' ? (
+        <WLButton
+          label={sharing ? '正在生成图片…' : '分享结算图片'}
+          onPress={shareSummary}
+          disabled={sharing}
+        />
+      ) : null}
 
       <Text style={styles.sectionTitle}>每人净收支</Text>
       <WLCard>
@@ -146,6 +194,8 @@ export default function SettlementScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: space.lg, gap: space.md, paddingBottom: space.xxl, backgroundColor: colors.bgMuted, flexGrow: 1 },
+  shareCard: { backgroundColor: colors.bg, borderRadius: radius.lg, padding: space.lg, gap: space.md },
+  tripTitle: { ...typography.heading, color: colors.ink, textAlign: 'center' },
   hero: { alignItems: 'center', gap: space.sm, paddingVertical: space.lg },
   emoji: { fontSize: 42 },
   title: { ...typography.title, color: colors.ink, textAlign: 'center' },
@@ -159,5 +209,12 @@ const styles = StyleSheet.create({
   transferAmount: { fontSize: 20, lineHeight: 26, fontWeight: '700', color: colors.ink },
   waiting: { ...typography.caption, color: colors.inkSecondary, padding: space.sm, backgroundColor: colors.bgMuted, borderRadius: radius.sm },
   completeButton: { marginTop: space.sm },
+  shareBalances: { gap: space.sm, paddingTop: space.md, borderTopWidth: 1, borderTopColor: colors.border },
+  shareBalanceRow: { flexDirection: 'row', justifyContent: 'space-between', gap: space.md },
+  shareName: { ...typography.body, color: colors.ink },
+  shareAmount: { ...typography.body, fontWeight: '700' },
+  inAmount: { color: colors.success },
+  outAmount: { color: colors.danger },
+  brand: { ...typography.caption, color: colors.inkTertiary, textAlign: 'center', marginTop: space.sm },
   disclaimer: { ...typography.caption, color: colors.inkTertiary, textAlign: 'center', marginTop: space.md },
 });
