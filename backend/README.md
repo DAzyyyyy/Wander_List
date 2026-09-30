@@ -25,6 +25,10 @@ curl http://localhost:8000/health   # {"status":"ok","version":"0.1.0"}
 
 `providers/factory.py` 的 `poi_provider_for(country)` 按国家切高德/Google，`tests/test_provider_contract.py` 是 Task 2.5 的双市场契约测试（`docs/design/backend/providers.md` 验收标准：同一个 `POI` model 校验两边真实响应）。**这条测试打的是真实线上接口**，本地没配 `AMAP_KEY`/`GOOGLE_PLACES_KEY` 会自动跳过，CI 里也没配这两个 secret 所以一直是跳过状态——**跳过不等于通过，答辩前必须本地填好两个真实 key 跑一次留截图**，这是"双市场"架构的唯一证明。
 
+`providers/hotel.py` 是 Task 4.2 的 `DeepLinkHotelProvider`：跟 Task 4.1 的机票一个套路，Amadeus 关停、Booking Affiliate 假设申请不下来，国内携程 deep link（`price_cents: null`）、海外几条手写固定假数据 + Booking.com 搜索链接。多返回的 `lat`/`lng`/`rating`/`distance_to_center_m`（选完酒店要回写 `trips.base_*` 当 route 起点）放在 `Quote.detail` 里，Task 4.3 的接口负责摊平。**Booking 的 App scheme 同样没有真机联调过**。
+
+> `providers/` 改完记得跑 `scripts/sync_providers.sh` 同步到 `agent/providers/`（agent 是独立部署的服务，构建时拿不到 backend 目录），不然 `agent/tests/test_providers_in_sync.py` 会挂。这个环境没有 `rsync`，跑不了的话手动 `cp backend/providers/*.py agent/providers/` 效果一样。
+
 ## Mock server（Cloud Run）
 
 **已经部署到 Cloud Run，固定公网地址，A / D 直接用这个，不用自己起本地 Prism：**
