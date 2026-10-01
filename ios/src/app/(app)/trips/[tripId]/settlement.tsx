@@ -12,6 +12,8 @@ import {
   getSettlement, transferId, type SettlementProfile, type SettlementResult, type SettlementTrip,
 } from '@/features/expenses/settlement/settlementApi';
 import { TransferCopyButton } from '@/features/expenses/settlement/TransferCopyButton';
+import { matchesSettlement } from '@/features/expenses/realtime/realtimeMatch';
+import { subscribeToTripSettlements } from '@/features/expenses/realtime/subscriptions';
 
 export default function SettlementScreen() {
   const { tripId, scope: rawScope, date } = useLocalSearchParams<{
@@ -54,6 +56,18 @@ export default function SettlementScreen() {
   }, [date, scope, tripId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!tripId) return;
+    return subscribeToTripSettlements({
+      tripId,
+      onChange: (row) => {
+        if (matchesSettlement(row, scope, typeof date === 'string' ? date : undefined)) {
+          void load(true);
+        }
+      },
+    });
+  }, [date, load, scope, tripId]);
 
   const names = useMemo(
     () => new Map(profiles.map((profile) => [profile.id, profile.display_name || '同行人'])),
