@@ -12,4 +12,6 @@ export const config = {
   supabaseUrl: required('EXPO_PUBLIC_SUPABASE_URL', process.env.EXPO_PUBLIC_SUPABASE_URL),
   supabaseAnonKey: required('EXPO_PUBLIC_SUPABASE_ANON_KEY', process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY),
   apiBaseUrl: required('EXPO_PUBLIC_API_BASE_URL', process.env.EXPO_PUBLIC_API_BASE_URL).replace(/\/+$/, ''),
+  // C 的 Agent 服务（/api/itinerary/*、/api/agent/*）。没填就当和 backend 合成一个服务部署
+  agentBaseUrl: (process.env.EXPO_PUBLIC_AGENT_BASE_URL || process.env.EXPO_PUBLIC_API_BASE_URL || '').replace(/\/+$/, ''),
 } as const;

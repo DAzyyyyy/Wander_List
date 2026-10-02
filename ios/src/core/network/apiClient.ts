@@ -35,6 +35,7 @@ type RequestOptions = {
   query?: Record<string, string | number | boolean | undefined>;
   headers?: Record<string, string>;
   signal?: AbortSignal;
+  baseUrl?: string; // 默认 config.apiBaseUrl；调 Agent 服务时传 config.agentBaseUrl
 };
 
 async function accessToken(): Promise<string | undefined> {
@@ -42,8 +43,8 @@ async function accessToken(): Promise<string | undefined> {
   return data.session?.access_token;
 }
 
-function buildUrl(path: string, query?: RequestOptions['query']): string {
-  const url = `${config.apiBaseUrl}${path.startsWith('/') ? path : `/${path}`}`;
+function buildUrl(path: string, query?: RequestOptions['query'], baseUrl = config.apiBaseUrl): string {
+  const url = `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
   if (!query) return url;
   const params = Object.entries(query)
     .filter(([, v]) => v !== undefined)
@@ -57,7 +58,7 @@ async function send(method: Method, path: string, opts: RequestOptions, token?: 
   if (token) headers.Authorization = `Bearer ${token}`;
 
   try {
-    return await fetch(buildUrl(path, opts.query), {
+    return await fetch(buildUrl(path, opts.query, opts.baseUrl), {
       method,
       headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
@@ -81,7 +82,10 @@ async function parseBody(res: Response): Promise<unknown> {
 
 function toApiError(status: number, body: unknown): ApiError {
   // 约定格式：{ "error": { "code", "message", "retriable", ...额外字段 } }
-  const err = (body as { error?: Record<string, unknown> } | undefined)?.error;
+  // Agent 服务暂时用 FastAPI 的 HTTPException，形状是 { "detail": { "code", "message" } }，一并认
+  const wrapped = body as { error?: unknown; detail?: unknown } | undefined;
+  const candidate = wrapped?.error ?? wrapped?.detail;
+  const err = candidate && typeof candidate === 'object' && 'code' in candidate ? (candidate as Record<string, unknown>) : undefined;
   if (err && typeof err === 'object') {
     const { code, message, retriable, ...details } = err;
     return new ApiError(
