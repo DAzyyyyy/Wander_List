@@ -36,23 +36,26 @@ iOS ──(Supabase JWT in Authorization: Bearer)──> Agent 服务 (Cloud Run
                                                      └─ service_role key ──> Supabase Postgres
 ```
 - **iOS 直连 Supabase**：读 trips / itinerary_items / expenses（RLS 保护）
-- **iOS 调 Agent 服务**：生成 / 修改行程、比价。Agent 服务用 `SUPABASE_JWT_SECRET` 本地验签，拿到 `sub` 即 user_id，再用 service_role 写库
+- **iOS 调 Agent 服务**：生成 / 修改行程、比价。服务端调 Supabase 的 `/auth/v1/user` 校验 JWT，拿到 user_id，再用 service_role 写库
 - **永远不要**把 `service_role_key` 放进 iOS 端
 
-FastAPI 侧的依赖：
-```python
-from jose import jwt
-from fastapi import Header, HTTPException
+FastAPI 侧的依赖（`backend/app/auth.py`、`agent/app/db.py` 的 `verify_user`）：
 
-def current_user(authorization: str = Header(...)) -> str:
-    token = authorization.removeprefix("Bearer ").strip()
-    try:
-        payload = jwt.decode(token, settings.SUPABASE_JWT_SECRET,
-                             algorithms=["HS256"], audience="authenticated")
-    except Exception:
-        raise HTTPException(401, {"code": "UNAUTHENTICATED"})
-    return payload["sub"]
+> **不要用 `SUPABASE_JWT_SECRET` 本地验 HS256。** 这个项目签发的是 **ES256**（非对称）token，
+> 见 `https://<project>.supabase.co/auth/v1/.well-known/jwks.json`。HS256 本地验签会把所有真实 token 拒掉，iOS 表现为「登录已过期」。
+
+```python
+async def current_user(authorization: str | None = Header(default=None)) -> str:
+    token = ...  # 去掉 "Bearer "
+    async with httpx.AsyncClient(base_url=settings.supabase_url,
+                                 headers={"apikey": settings.supabase_anon_key}) as c:
+        resp = await c.get("/auth/v1/user", headers={"Authorization": f"Bearer {token}"})
+    if resp.status_code != 200:
+        raise APIError("UNAUTHENTICATED", ..., status_code=401)
+    return resp.json()["id"]
 ```
+每个请求多一次网络调用（约 100ms）；以后要省可以换成 JWKS 本地验签（ES256）。
+Supabase Auth 连不上时返回 503 + `retriable`，**不能返回 401**，否则 iOS 会把用户登出。
 
 ## iOS 会话
 - `SupabaseClient` 单例注入到 Environment，不要在每个 View 里 new
