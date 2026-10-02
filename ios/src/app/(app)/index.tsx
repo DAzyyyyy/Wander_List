@@ -74,7 +74,10 @@ export default function HomeScreen() {
           ) : (
             <View style={styles.tripList}>
               {trips.map((trip) => (
-                <WLCard key={trip.id}>
+                <WLCard
+                  key={trip.id}
+                  onPress={() => router.push(`/trips/${trip.id}/members` as Href)}
+                >
                   <View style={styles.tripHeader}>
                     <Text style={styles.tripTitle} numberOfLines={1}>
                       {trip.title}
@@ -99,6 +102,9 @@ export default function HomeScreen() {
             </Link>
             <Link href={'/expense-dev-check' as Href} style={styles.devLink}>
               D · Phase 1 通知与转账复制自检 →
+            </Link>
+            <Link href={'/trips/join' as Href} style={styles.devLink}>
+              使用邀请码加入行程 →
             </Link>
           </View>
         ) : null}

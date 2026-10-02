@@ -25,6 +25,14 @@ curl http://localhost:8000/health   # {"status":"ok","version":"0.1.0"}
 
 `providers/factory.py` 的 `poi_provider_for(country)` 按国家切高德/Google，`tests/test_provider_contract.py` 是 Task 2.5 的双市场契约测试（`docs/design/backend/providers.md` 验收标准：同一个 `POI` model 校验两边真实响应）。**这条测试打的是真实线上接口**，本地没配 `AMAP_KEY`/`GOOGLE_PLACES_KEY` 会自动跳过，CI 里也没配这两个 secret 所以一直是跳过状态——**跳过不等于通过，答辩前必须本地填好两个真实 key 跑一次留截图**，这是"双市场"架构的唯一证明。
 
+`providers/iata.py` + `providers/flight.py` 是 Task 4.1 的 `DeepLinkFlightProvider`：`docs/design/backend/providers.md` 里 Amadeus 自助门户 2026-07 关停之后，海外机票也拿不到真实报价 API 了，所以国内（携程 deep link，`price_cents: null`）和海外（几条手写固定假报价 + Google Flights 搜索链接）现在是同一套"不接真实报价"策略，细节和踩过的坑写在 `flight.py` 文件头注释里，包括**携程那个 `ctrip://` scheme 没有真机联调过**、**Google Flights 没有官方 App scheme，`deep_link` 实际就是网页 URL**这两点。`iata.py` 是自己维护的约 60 城中英文城市名 → IATA 三字码表，够 demo 用，不是完整数据库。
+
+`providers/hotel.py` 是 Task 4.2 的 `DeepLinkHotelProvider`：跟 Task 4.1 的机票一个套路，Amadeus 关停、Booking Affiliate 假设申请不下来，国内携程 deep link（`price_cents: null`）、海外几条手写固定假数据 + Booking.com 搜索链接。多返回的 `lat`/`lng`/`rating`/`distance_to_center_m`（选完酒店要回写 `trips.base_*` 当 route 起点）放在 `Quote.detail` 里，Task 4.3 的接口负责摊平。**Booking 的 App scheme 同样没有真机联调过**。
+
+`app/api/search.py` 的 `GET /api/search/flights` / `GET /api/search/hotels` 是 Task 4.3：按 `price_cents` 升序排（没价格的兜底结果排最后，不参与排序意义），把 `Quote.detail` 摊平成 `openapi.yaml` 的 `FlightQuote`/`HotelQuote` 形状。**"标最便宜/性价比最高"这部分没做在后端**——`openapi.yaml` 的这两个 schema 本来就没有 label 字段，契约文件改动按规矩要 @ 全组，我没有单方面加字段，先按"结果已经按价格排好序"交付，"最便宜"就是第一条，"性价比最高"这种需要主观权重的标签留给 D 的 Task 4.4 UI 层决定怎么算。另外，写 `price_quotes` 表不是 `poi_cache` 那种读写对称的缓存（这两个 Provider 本来就是本地拼 deep link，没有真实付费 API 调用要省），只是给后续挑选动作留 30 分钟有效期的记录，只记有真实价格的报价（`price_cents` 是 `NOT NULL`），写失败不会拖垮搜索请求本身。
+
+> `providers/` 现在被 `agent/providers/` 同步了一份（`scripts/sync_providers.sh`，agent 是独立部署的服务，构建时拿不到 backend 目录）。**改完 `backend/providers/` 下任何文件，必须跑一次这个脚本**，不然 `agent/tests/test_providers_in_sync.py` 会挂。这个环境没装 `rsync`，脚本本身用的是 rsync，跑不了的话手动把 `backend/providers/*.py` 复制到 `agent/providers/` 也行，效果一样。
+
 ## Mock server（Cloud Run）
 
 **已经部署到 Cloud Run，固定公网地址，A / D 直接用这个，不用自己起本地 Prism：**

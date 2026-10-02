@@ -1,72 +1,227 @@
-import { useLocalSearchParams } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { router, type Href, useLocalSearchParams } from 'expo-router';
+import { colors, radius, space, typography, WLButton, WLCard, WLLoadingState, WLTag } from '@/core/design-system';
+import { ApiError } from '@/core/network/apiClient';
+import { supabase } from '@/core/supabase/client';
+import { useAuth } from '@/features/auth/AuthProvider';
+import { confirmDailyBill, getDailyConfirmationCount, getDailyExpenses, submitExpenseDrafts } from '@/features/expenses/daily/api';
+import { loadExpenseDrafts, saveExpenseDrafts } from '@/features/expenses/daily/draftStorage';
+import type { ExpenseDraft, SavedExpense } from '@/features/expenses/daily/types';
+import type { ExpenseCategory } from '@/features/expenses/entry/api';
+import { formatCents, parseAmountToCents } from '@/features/expenses/entry/amount';
+import { matchesExpenseDate, matchesSettlement } from '@/features/expenses/realtime/realtimeMatch';
+import { subscribeToTripExpenses, subscribeToTripSettlements } from '@/features/expenses/realtime/subscriptions';
+import { getTripMembers, type TripMember } from '@/features/members/api';
 
-import {
-  colors,
-  space,
-  typography,
-  WLCard,
-} from '@/core/design-system';
+const categories: { value: ExpenseCategory; label: string }[] = [
+  { value: 'food', label: '🍜 餐饮' }, { value: 'transport', label: '🚕 交通' },
+  { value: 'ticket', label: '🎫 门票' }, { value: 'lodging', label: '🏨 住宿' },
+  { value: 'shopping', label: '🛍 购物' }, { value: 'other', label: '🧾 其他' },
+];
+
+function today(): string {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
 
 export default function TodayExpensesScreen() {
-  const params = useLocalSearchParams<{
-    tripId: string;
-    date?: string;
-  }>();
+  const { tripId, date } = useLocalSearchParams<{ tripId: string; date?: string }>();
+  const billDate = typeof date === 'string' ? date : today();
+  const { session } = useAuth();
+  const amountRef = useRef<TextInput>(null);
+  const confirmingRef = useRef(false);
+  const seenSettlementsRef = useRef(new Set<string>());
+  const [members, setMembers] = useState<TripMember[]>([]);
+  const [currency, setCurrency] = useState('CNY');
+  const [drafts, setDrafts] = useState<ExpenseDraft[]>([]);
+  const [saved, setSaved] = useState<SavedExpense[]>([]);
+  const [amount, setAmount] = useState('');
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState<ExpenseCategory>('food');
+  const [payerId, setPayerId] = useState(session?.user.id ?? '');
+  const [participantIds, setParticipantIds] = useState<string[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [draftsReady, setDraftsReady] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const amountCents = useMemo(() => parseAmountToCents(amount), [amount]);
+
+  const loadSaved = useCallback(async () => {
+    if (!tripId) return;
+    const [expenses, count] = await Promise.all([
+      getDailyExpenses(tripId, billDate), getDailyConfirmationCount(tripId, billDate),
+    ]);
+    setSaved(expenses);
+    setConfirmed(count);
+  }, [billDate, tripId]);
+
+  useEffect(() => {
+    if (!tripId) return;
+    void (async () => {
+      try {
+        const [nextMembers, tripResult, storedDrafts] = await Promise.all([
+          getTripMembers(tripId),
+          supabase.from('trips').select('currency').eq('id', tripId).single(),
+          loadExpenseDrafts(tripId, billDate),
+        ]);
+        if (tripResult.error) throw tripResult.error;
+        const allIds = nextMembers.map((member) => member.user_id);
+        const currentId = session?.user.id;
+        setMembers(nextMembers);
+        setCurrency(tripResult.data.currency);
+        setDrafts(storedDrafts);
+        setParticipantIds(storedDrafts.at(-1)?.participantIds ?? allIds);
+        setPayerId(storedDrafts.at(-1)?.payerId ?? (currentId && allIds.includes(currentId) ? currentId : allIds[0] ?? ''));
+        await loadSaved();
+      } catch (e) {
+        setError(e instanceof ApiError ? e.userMessage : '今日账单加载失败');
+      } finally {
+        setDraftsReady(true);
+        setLoading(false);
+      }
+    })();
+  }, [billDate, loadSaved, session?.user.id, tripId]);
+
+  useEffect(() => {
+    if (tripId && draftsReady) void saveExpenseDrafts(tripId, billDate, drafts);
+  }, [billDate, drafts, draftsReady, tripId]);
+
+  useEffect(() => {
+    if (!tripId) return;
+    return subscribeToTripExpenses({
+      tripId,
+      onChange: (row) => { if (matchesExpenseDate(row, billDate)) void loadSaved(); },
+    });
+  }, [billDate, loadSaved, tripId]);
+
+  useEffect(() => {
+    if (!tripId) return;
+    return subscribeToTripSettlements({
+      tripId,
+      onChange: (row) => {
+        if (!row.id || !matchesSettlement(row, 'daily', billDate) || confirmingRef.current ||
+            seenSettlementsRef.current.has(row.id)) return;
+        seenSettlementsRef.current.add(row.id);
+        Alert.alert('今日账单已结算', '所有同行人都已确认，结算结果已经生成', [
+          { text: '稍后查看', style: 'cancel' },
+          {
+            text: '查看结算',
+            onPress: () => router.push(
+              `/trips/${tripId}/settlement?scope=daily&date=${billDate}` as Href,
+            ),
+          },
+        ]);
+      },
+    });
+  }, [billDate, tripId]);
+
+  const memberName = (id: string) => members.find((m) => m.user_id === id)?.profile?.display_name || '同行人';
+
+  function resetEntry() {
+    setAmount(''); setTitle(''); setCategory('food'); setEditingId(null);
+    requestAnimationFrame(() => amountRef.current?.focus());
+  }
+
+  function addOrUpdateDraft() {
+    if (!amountCents || !title.trim() || !payerId || participantIds.length === 0) {
+      setError('请填写金额和标题，并至少选择一位分摊人'); return;
+    }
+    const draft: ExpenseDraft = {
+      localId: editingId ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      category, title: title.trim(), amountCents, currency, payerId, participantIds,
+    };
+    setDrafts((items) => editingId ? items.map((item) => item.localId === editingId ? draft : item) : [...items, draft]);
+    setError(null); resetEntry();
+  }
+
+  function editDraft(draft: ExpenseDraft) {
+    setEditingId(draft.localId); setAmount((draft.amountCents / 100).toFixed(2));
+    setTitle(draft.title); setCategory(draft.category); setPayerId(draft.payerId);
+    setParticipantIds(draft.participantIds); amountRef.current?.focus();
+  }
+
+  async function confirmAll() {
+    if (!tripId) return;
+    confirmingRef.current = true;
+    setSaving(true); setError(null);
+    try {
+      if (drafts.length > 0) {
+        await submitExpenseDrafts(tripId, billDate, drafts);
+        setDrafts([]); await saveExpenseDrafts(tripId, billDate, []);
+      }
+      const progress = await confirmDailyBill(tripId, billDate);
+      setConfirmed(progress.confirmed); await loadSaved();
+      if (progress.settlement) {
+        if (typeof progress.settlement.id === 'string') {
+          seenSettlementsRef.current.add(progress.settlement.id);
+        }
+        Alert.alert(
+          '今日账单已结算',
+          `${progress.confirmed} / ${progress.total_members} 人已确认，结算结果已经生成`,
+          [
+            { text: '稍后查看', style: 'cancel' },
+            {
+              text: '查看结算',
+              onPress: () => router.push(
+                `/trips/${tripId}/settlement?scope=daily&date=${billDate}` as Href,
+              ),
+            },
+          ],
+        );
+      } else {
+        Alert.alert('今日账单已确认', `${progress.confirmed} / ${progress.total_members} 人已确认`);
+      }
+    } catch (e) {
+      if (e instanceof ApiError && typeof e.details?.failed_index === 'number') {
+        setError(`第 ${e.details.failed_index + 1} 笔需要修改后重试`);
+      } else setError(e instanceof ApiError ? e.userMessage : '提交失败，草稿仍保存在本机');
+    } finally {
+      confirmingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  const totalCents = [...saved.map((e) => e.amount_cents), ...drafts.map((e) => e.amountCents)].reduce((a, b) => a + b, 0);
+  if (loading) return <WLLoadingState message="正在恢复今日账单…" fill />;
 
   return (
-    <View style={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>今日快速记账</Text>
-      <Text style={styles.subtitle}>
-        {params.date ?? '今天'}
-      </Text>
-
+      <Text style={styles.subtitle}>{billDate} · {confirmed} / {members.length} 人已确认</Text>
       <WLCard>
-        <Text style={styles.cardTitle}>
-          今天还没记账
-        </Text>
-        <Text style={styles.cardBody}>
-          花的第一笔是什么？
-        </Text>
+        <Text style={styles.label}>金额</Text>
+        <TextInput ref={amountRef} autoFocus keyboardType="decimal-pad" placeholder="0.00" value={amount} onChangeText={setAmount} style={styles.amountInput} />
+        <TextInput placeholder="这笔是什么？" value={title} onChangeText={setTitle} maxLength={120} style={styles.textInput} />
+        <View style={styles.tags}>{categories.map((item) => <WLTag key={item.value} label={item.label} selected={category === item.value} onPress={() => setCategory(item.value)} />)}</View>
+        <Text style={styles.label}>谁付的钱</Text>
+        <View style={styles.tags}>{members.map((m) => <WLTag key={m.user_id} label={memberName(m.user_id)} selected={payerId === m.user_id} onPress={() => setPayerId(m.user_id)} />)}</View>
+        <Text style={styles.label}>参与分摊</Text>
+        <View style={styles.tags}>{members.map((m) => { const selected = participantIds.includes(m.user_id); return <WLTag key={m.user_id} label={memberName(m.user_id)} selected={selected} tone={selected ? 'primary' : 'neutral'} onPress={() => setParticipantIds((ids) => selected ? ids.filter((id) => id !== m.user_id) : [...ids, m.user_id])} />; })}</View>
+        <WLButton label={editingId ? '保存修改' : '再记一笔'} onPress={addOrUpdateDraft} disabled={!amountCents || !title.trim() || participantIds.length === 0} style={styles.addButton} />
       </WLCard>
-
-      <Text style={styles.note}>
-        Trip：{params.tripId}
-      </Text>
-      <Text style={styles.note}>
-        Phase 5 将在这里加入连续录入和账单确认。
-      </Text>
-    </View>
+      <View style={styles.summaryRow}><Text style={styles.sectionTitle}>今天共 {saved.length + drafts.length} 笔</Text><Text style={styles.total}>{formatCents(totalCents)}</Text></View>
+      {drafts.map((draft) => <WLCard key={draft.localId}><View style={styles.expenseRow}><View style={styles.expenseText}><Text style={styles.expenseTitle}>{draft.title}</Text><Text style={styles.draftLabel}>草稿 · {memberName(draft.payerId)} 付款</Text></View><Text style={styles.expenseAmount}>{formatCents(draft.amountCents)}</Text></View><View style={styles.actions}><WLButton label="修改" variant="secondary" onPress={() => editDraft(draft)} /><WLButton label="删除" variant="ghost" onPress={() => setDrafts((items) => items.filter((item) => item.localId !== draft.localId))} /></View></WLCard>)}
+      {saved.map((expense) => <WLCard key={expense.id}><View style={styles.expenseRow}><View style={styles.expenseText}><Text style={styles.expenseTitle}>{expense.title}</Text><Text style={styles.savedLabel}>{memberName(expense.payer_id)} 付款</Text></View><Text style={styles.expenseAmount}>{formatCents(expense.amount_cents)}</Text></View></WLCard>)}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <WLButton label={saving ? '正在确认…' : '确认今日账单'} onPress={confirmAll} disabled={saving || (drafts.length === 0 && saved.length === 0)} />
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    gap: space.md,
-    padding: space.lg,
-    paddingTop: space.xxl,
-    backgroundColor: colors.bgMuted,
-  },
-  title: {
-    ...typography.title,
-    color: colors.ink,
-  },
-  subtitle: {
-    ...typography.body,
-    color: colors.inkSecondary,
-  },
-  cardTitle: {
-    ...typography.heading,
-    color: colors.ink,
-  },
-  cardBody: {
-    ...typography.body,
-    marginTop: space.xs,
-    color: colors.inkSecondary,
-  },
-  note: {
-    ...typography.caption,
-    color: colors.inkTertiary,
-  },
+  container: { padding: space.lg, gap: space.md, paddingBottom: space.xxl, backgroundColor: colors.bgMuted, flexGrow: 1 },
+  title: { ...typography.title, color: colors.ink }, subtitle: { ...typography.body, color: colors.inkSecondary },
+  label: { ...typography.caption, color: colors.inkSecondary, marginTop: space.md, marginBottom: space.xs },
+  amountInput: { fontSize: 32, lineHeight: 40, fontWeight: '700', color: colors.ink, borderBottomWidth: 1, borderBottomColor: colors.border },
+  textInput: { ...typography.body, color: colors.ink, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: space.md, marginTop: space.md },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }, addButton: { marginTop: space.lg },
+  summaryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sectionTitle: { ...typography.heading, color: colors.ink }, total: { fontSize: 22, fontWeight: '700', color: colors.primary },
+  expenseRow: { flexDirection: 'row', alignItems: 'center', gap: space.md }, expenseText: { flex: 1 },
+  expenseTitle: { ...typography.body, fontWeight: '600', color: colors.ink }, expenseAmount: { ...typography.body, fontWeight: '700', color: colors.ink },
+  draftLabel: { ...typography.caption, color: colors.warning }, savedLabel: { ...typography.caption, color: colors.inkSecondary },
+  actions: { flexDirection: 'row', gap: space.sm, marginTop: space.md }, error: { ...typography.caption, color: colors.danger, textAlign: 'center' },
 });

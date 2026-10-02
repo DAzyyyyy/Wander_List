@@ -103,13 +103,13 @@ async def test_retries_once_then_succeeds():
 
 @pytest.mark.asyncio
 async def test_persistent_failure_raises_provider_timeout():
-    from app.errors import APIError
+    from providers.errors import ProviderError
 
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectTimeout("boom", request=request)
 
     provider = GooglePlacesProvider("fake-key", client=_client_with_handler(handler))
-    with pytest.raises(APIError) as exc_info:
+    with pytest.raises(ProviderError) as exc_info:
         await provider.search("Tokyo", "attraction", None, 10)
     assert exc_info.value.code == "PROVIDER_TIMEOUT"
 

@@ -4,6 +4,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.trips import _generate_invite_code
 from app.auth import current_user
 from app.main import app
 from app.supabase_client import get_supabase
@@ -63,6 +64,17 @@ def _trip_payload():
         "party_size": 3,
         "currency": "CNY",
     }
+
+
+def test_invite_code_is_six_unambiguous_uppercase_characters():
+    ambiguous = set("0O1I")
+
+    for _ in range(500):
+        code = _generate_invite_code()
+        assert len(code) == 6
+        assert code.isalnum()
+        assert code == code.upper()
+        assert not ambiguous.intersection(code)
 
 
 def test_create_trip_success(client_for):
@@ -169,6 +181,95 @@ def test_join_trip_success(client_for):
     assert resp.status_code == 200
     assert resp.json() == {"trip_id": "trip-1"}
     assert scripted.calls[-1] == ("POST", "/rest/v1/trip_members")
+
+
+def test_join_trip_by_code_without_known_trip_id(client_for):
+    client, scripted = client_for(
+        [
+            _response(200, [{"id": "trip-1", "party_size": 3}]),
+            _response(200, []),
+            _response(201, [{"id": "tm-3"}]),
+        ]
+    )
+    resp = client.post(
+        "/api/trips/members/join",
+        json={"invite_code": "aaaa22"},
+        headers={"Authorization": "Bearer x"},
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {"trip_id": "trip-1"}
+    assert scripted.calls == [
+        ("GET", "/rest/v1/trips"),
+        ("GET", "/rest/v1/trip_members"),
+        ("POST", "/rest/v1/trip_members"),
+    ]
+
+
+def test_join_trip_rejects_code_for_different_path_trip(client_for):
+    client, scripted = client_for([_response(200, [{"id": "trip-2", "party_size": 3}])])
+    resp = client.post(
+        "/api/trips/trip-1/members/join",
+        json={"invite_code": "AAAA22"},
+        headers={"Authorization": "Bearer x"},
+    )
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "INVALID_CODE"
+    assert scripted.calls == [("GET", "/rest/v1/trips")]
+
+
+def test_list_trip_members(client_for):
+    members = [
+        {
+            "user_id": TEST_USER,
+            "role": "owner",
+            "joined_at": "2026-09-27T12:00:00Z",
+            "profile": {"display_name": "Dazy", "avatar_url": None, "payment_note": None},
+        }
+    ]
+    client, scripted = client_for([_response(200, [{"user_id": TEST_USER}]), _response(200, members)])
+    resp = client.get("/api/trips/trip-1/members", headers={"Authorization": "Bearer x"})
+    assert resp.status_code == 200
+    assert resp.json() == {"members": members}
+    assert scripted.calls == [("GET", "/rest/v1/trip_members"), ("GET", "/rest/v1/trip_members")]
+
+
+def test_leave_trip_rejects_owner(client_for):
+    client, scripted = client_for([_response(200, [{"role": "owner"}])])
+    resp = client.delete("/api/trips/trip-1/members/me", headers={"Authorization": "Bearer x"})
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "OWNER_CANNOT_LEAVE"
+    assert scripted.calls == [("GET", "/rest/v1/trip_members")]
+
+
+def test_leave_trip_rejects_unsettled_expenses(client_for):
+    client, scripted = client_for(
+        [
+            _response(200, [{"role": "member"}]),
+            _response(200, [{"id": "expense-1"}]),
+            _response(200, []),
+        ]
+    )
+    resp = client.delete("/api/trips/trip-1/members/me", headers={"Authorization": "Bearer x"})
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "UNSETTLED_EXPENSES"
+    assert scripted.calls == [
+        ("GET", "/rest/v1/trip_members"),
+        ("GET", "/rest/v1/expenses"),
+        ("GET", "/rest/v1/settlements"),
+    ]
+
+
+def test_leave_trip_without_expenses(client_for):
+    client, scripted = client_for(
+        [_response(200, [{"role": "member"}]), _response(200, []), _response(204, None)]
+    )
+    resp = client.delete("/api/trips/trip-1/members/me", headers={"Authorization": "Bearer x"})
+    assert resp.status_code == 204
+    assert scripted.calls == [
+        ("GET", "/rest/v1/trip_members"),
+        ("GET", "/rest/v1/expenses"),
+        ("DELETE", "/rest/v1/trip_members"),
+    ]
 
 
 def test_update_base_not_member(client_for):
