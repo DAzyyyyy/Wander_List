@@ -1,80 +1,227 @@
-// 生成中 —— 占位版，只为 2.12 提交后有地方落。
-// Task 2.13 做完整页面：轮询 GET /api/agent/runs/{runId} / 订阅 Realtime，展示当前节点的人话版本、失败态。
-import * as Clipboard from 'expo-clipboard';
+// 生成中（Task 2.13，screens.md 第 5 节）：展示 Agent 当前在干什么，不只放一个转圈。
+// 轮询 GET /api/agent/runs/{runId}；成功 → 预算预览，失败 → 按原因提示并可重新生成。
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, radius, space, typography, WLButton, WLCard } from '@/core/design-system';
+import { colors, radius, space, typography, WLButton } from '@/core/design-system';
+import { ApiError } from '@/core/network/apiClient';
+import { supabase } from '@/core/supabase/client';
+import type { RunStatus } from '@/features/generation/api';
+import { currentStep, progressRatio, STEPS } from '@/features/generation/progress';
+import { SLOW_AFTER_MS, useGenerationRun } from '@/features/generation/useGenerationRun';
+import { formatYuan } from '@/features/trips/budget';
+import { daysBetween } from '@/features/trips/dates';
+import { startGeneration } from '@/features/trips/generate';
+
+type TripSummary = { destination_city: string; start_date: string; end_date: string; party_size: number };
+
+/** 失败原因 → 给用户看的话。error_code 契约里还没有（已请 C 补），没有时走默认文案 */
+function failureCopy(run: RunStatus): { title: string; detail: string } {
+  switch (run.error_code) {
+    case 'BUDGET_INFEASIBLE':
+      return {
+        title: '预算有点紧，排不出行程',
+        detail: run.min_budget_cents
+          ? `按这次的人数和天数，至少需要约 ${formatYuan(Math.ceil(run.min_budget_cents / 100))}。可以新建一个预算高一点的行程。`
+          : '可以新建一个预算高一点的行程，或者少玩一天。',
+      };
+    case 'UNSUPPORTED_CITY':
+      return { title: '这个城市暂时还不支持', detail: '我们正在接入更多城市，先试试成都吧。' };
+    default:
+      return { title: '这次没生成出来', detail: '可能是网络或服务开小差了，再试一次通常就好。' };
+  }
+}
 
 export default function GeneratingScreen() {
   const router = useRouter();
   const { tripId, runId } = useLocalSearchParams<{ tripId: string; runId?: string }>();
+  const { state, resume } = useGenerationRun(runId);
+  const [trip, setTrip] = useState<TripSummary | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
+
+  useEffect(() => {
+    supabase
+      .from('trips')
+      .select('destination_city,start_date,end_date,party_size')
+      .eq('id', tripId)
+      .single()
+      .then(({ data, error }) => {
+        if (error) console.warn('load trip failed', error); // 只是副标题，读不到不影响生成
+        else setTrip(data as TripSummary);
+      });
+  }, [tripId]);
+
+  // 成功后停一下让用户看到「全部完成」，再进预算预览
+  useEffect(() => {
+    if (state.phase !== 'succeeded') return;
+    const itineraryId = state.run.itinerary_id ?? undefined;
+    const timer = setTimeout(() => {
+      router.replace({ pathname: '/trips/[tripId]/preview', params: { tripId, itineraryId } });
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [state, router, tripId]);
+
+  async function regenerate() {
+    setRetrying(true);
+    setRetryError(null);
+    try {
+      const run = await startGeneration(tripId, true);
+      router.setParams({ runId: run.run_id });
+    } catch (e) {
+      console.warn('regenerate failed', e);
+      setRetryError(e instanceof ApiError ? e.userMessage : '没能重新开始，稍后再试');
+    } finally {
+      setRetrying(false);
+    }
+  }
+
+  const succeeded = state.phase === 'succeeded';
+  const step = succeeded ? STEPS.length : currentStep(state.elapsedMs, state.run?.current_node);
+  const ratio = progressRatio(step, succeeded);
+  const subtitle = trip
+    ? `${trip.destination_city} · ${daysBetween(trip.start_date, trip.end_date) + 1} 天 · ${trip.party_size} 人`
+    : null;
+
+  if (state.phase === 'failed' || state.phase === 'unreachable') {
+    const copy =
+      state.phase === 'unreachable'
+        ? { title: '连不上服务器', detail: '行程可能还在后台生成，检查网络后再看看。' }
+        : failureCopy(state.run);
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <View style={styles.center}>
+          <View style={[styles.badge, styles.badgeDanger]}>
+            <Ionicons name={state.phase === 'unreachable' ? 'cloud-offline-outline' : 'alert'} size={32} color={colors.danger} />
+          </View>
+          <Text style={styles.title}>{copy.title}</Text>
+          <Text style={styles.detail}>{copy.detail}</Text>
+        </View>
+        <View style={styles.footer}>
+          {retryError ? <Text style={styles.error}>{retryError}</Text> : null}
+          {state.phase === 'unreachable' ? (
+            <WLButton label="再看看" onPress={resume} />
+          ) : (
+            <WLButton label={retrying ? '正在重新开始…' : '重新生成'} onPress={regenerate} disabled={retrying} />
+          )}
+          <WLButton label="回首页" variant="ghost" onPress={() => router.dismissTo('/')} />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <ScrollView contentContainerStyle={styles.content}>
-        <View style={styles.hero}>
-          <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.title}>正在为你规划行程…</Text>
-          <Text style={styles.hint}>一般 10–30 秒</Text>
+        <View style={styles.header}>
+          <Text style={styles.title}>{succeeded ? '行程排好了' : '正在为你规划行程'}</Text>
+          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
         </View>
-        <WLCard>
-          <CopyRow label="Trip ID（联调用）" value={tripId} />
-        </WLCard>
-        {runId ? (
-          <WLCard>
-            <CopyRow label="Run ID（联调用）" value={runId} />
-          </WLCard>
-        ) : null}
-        <WLButton label="回首页" variant="secondary" onPress={() => router.dismissTo('/')} />
+
+        <View style={styles.steps}>
+          {STEPS.map((s, i) => {
+            const status = i < step ? 'done' : i === step ? 'active' : 'pending';
+            return (
+              <View
+                key={s.key}
+                style={[styles.step, status === 'active' && styles.stepActive]}
+                accessibilityLabel={status === 'done' ? s.done : s.active}
+              >
+                <StepIcon status={status} />
+                <Text
+                  style={[
+                    styles.stepText,
+                    status === 'active' && styles.stepTextActive,
+                    status === 'pending' && styles.stepTextPending,
+                  ]}
+                >
+                  {status === 'done' ? s.done : s.active}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+
+        <View
+          style={styles.progress}
+          accessibilityRole="progressbar"
+          accessibilityValue={{ min: 0, max: 100, now: Math.round(ratio * 100) }}
+        >
+          <View style={styles.track}>
+            <View style={[styles.fill, { width: `${ratio * 100}%` }]} />
+          </View>
+          <Text style={styles.percent}>{Math.round(ratio * 100)}%</Text>
+        </View>
+
+        <Text style={styles.detail}>
+          {succeeded
+            ? '马上带你看预算'
+            : state.elapsedMs > SLOW_AFTER_MS
+              ? '比平时久一点，Agent 还在认真排，再等等'
+              : '一般 10–30 秒，离开这个页面也会继续生成'}
+        </Text>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function CopyRow({ label, value }: { label: string; value: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    await Clipboard.setStringAsync(value);
-    setCopied(true);
-  };
-  return (
-    <View style={styles.copyRow}>
-      <View style={styles.flexShrink}>
-        <Text style={styles.label}>{label}</Text>
-        <Text style={styles.value} selectable>
-          {value}
-        </Text>
+function StepIcon({ status }: { status: 'done' | 'active' | 'pending' }) {
+  if (status === 'done') {
+    return (
+      <View style={[styles.icon, styles.iconDone]}>
+        <Ionicons name="checkmark" size={14} color={colors.white} />
       </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`复制${label}`}
-        onPress={copy}
-        style={({ pressed }) => [styles.copyButton, pressed && styles.pressed]}
-      >
-        <Text style={styles.copyLabel}>{copied ? '已复制' : '复制'}</Text>
-      </Pressable>
+    );
+  }
+  if (status === 'active') {
+    return (
+      <View style={styles.icon}>
+        <ActivityIndicator size="small" color={colors.primary} />
+      </View>
+    );
+  }
+  return (
+    <View style={styles.icon}>
+      <View style={styles.dot} />
     </View>
   );
 }
 
+const ICON = 22;
+
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: space.md, gap: space.lg },
-  hero: { alignItems: 'center', gap: space.sm, paddingVertical: space.xxl },
-  title: { ...typography.heading, color: colors.ink },
-  hint: { ...typography.caption, color: colors.inkTertiary },
-  flexShrink: { flexShrink: 1, gap: space.xs },
-  label: { ...typography.caption, color: colors.inkSecondary },
-  value: { ...typography.caption, color: colors.ink },
-  copyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
-  copyButton: {
+  content: { flexGrow: 1, justifyContent: 'center', padding: space.lg, gap: space.xl },
+  header: { alignItems: 'center', gap: space.xs },
+  title: { ...typography.heading, color: colors.ink, textAlign: 'center' },
+  subtitle: { ...typography.caption, color: colors.inkSecondary },
+  steps: { gap: space.sm },
+  step: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
     paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    borderRadius: radius.pill,
-    backgroundColor: colors.primarySoft,
+    paddingVertical: 14,
+    borderRadius: radius.md,
+    backgroundColor: colors.bgMuted,
   },
-  pressed: { opacity: 0.7 },
-  copyLabel: { ...typography.caption, fontWeight: '600', color: colors.primary },
+  stepActive: { backgroundColor: colors.primarySoft },
+  stepText: { ...typography.body, color: colors.inkSecondary },
+  stepTextActive: { color: colors.primary, fontWeight: '600' },
+  stepTextPending: { color: colors.inkTertiary },
+  icon: { width: ICON, height: ICON, alignItems: 'center', justifyContent: 'center' },
+  iconDone: { borderRadius: ICON / 2, backgroundColor: colors.success },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.inkTertiary, opacity: 0.5 },
+  progress: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  track: { flex: 1, height: 6, borderRadius: radius.pill, backgroundColor: colors.border, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.primary },
+  percent: { ...typography.caption, color: colors.inkSecondary, minWidth: 36, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  detail: { ...typography.caption, color: colors.inkSecondary, textAlign: 'center' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.lg },
+  badge: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
+  badgeDanger: { backgroundColor: colors.dangerSoft },
+  footer: { gap: space.sm, padding: space.md },
+  error: { ...typography.caption, color: colors.danger, textAlign: 'center' },
 });
