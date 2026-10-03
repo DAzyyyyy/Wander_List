@@ -1,0 +1,260 @@
+{
+  "tag": "baseline-llm",
+  "git_sha": "7e89543",
+  "llm": true,
+  "summary": {
+    "cases": 10,
+    "success_rate": 1.0,
+    "hard_pass_rate": 1.0,
+    "avg_fill_rate": 1.0,
+    "missed_meals_per_day": 0.194,
+    "wait_min_per_day": 8.1,
+    "commute_min_per_day": 36.5,
+    "reason_llm_share": 0.761,
+    "reason_format_compliance": 0.761,
+    "latency_p50_ms": 20072,
+    "latency_p95_ms": 22451
+  },
+  "cases": [
+    {
+      "id": "cd-3d-balanced-mon",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 50,
+      "commute_min": 114,
+      "reasons_llm": 5,
+      "reasons_template": 4,
+      "reasons_over_limit": 4,
+      "llm_tier": "fallback",
+      "llm_model": "qwen-plus",
+      "failed_tiers": [
+        "primary:timeout"
+      ],
+      "timing_ms": {
+        "solve": 1,
+        "format": 20072,
+        "total": 20072
+      },
+      "wall_ms": 20072
+    },
+    {
+      "id": "cd-3d-balanced-sat",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 50,
+      "commute_min": 114,
+      "reasons_llm": 8,
+      "reasons_template": 1,
+      "reasons_over_limit": 1,
+      "llm_tier": "fallback",
+      "llm_model": "qwen-plus",
+      "failed_tiers": [
+        "primary:timeout"
+      ],
+      "timing_ms": {
+        "solve": 1,
+        "format": 20047,
+        "total": 20048
+      },
+      "wall_ms": 20048
+    },
+    {
+      "id": "cd-4d-balanced-thu",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 4,
+      "missed_meals": 1,
+      "wait_min": 50,
+      "commute_min": 132,
+      "reasons_llm": 11,
+      "reasons_template": 1,
+      "reasons_over_limit": 1,
+      "llm_tier": "fallback",
+      "llm_model": "qwen-plus",
+      "failed_tiers": [
+        "primary:timeout"
+      ],
+      "timing_ms": {
+        "solve": 5,
+        "format": 21295,
+        "total": 21301
+      },
+      "wall_ms": 21301
+    },
+    {
+      "id": "cd-2d-chill-sun",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 2,
+      "missed_meals": 1,
+      "wait_min": 0,
+      "commute_min": 66,
+      "reasons_llm": 4,
+      "reasons_template": 0,
+      "reasons_over_limit": 0,
+      "llm_tier": "fallback",
+      "llm_model": "qwen-plus",
+      "failed_tiers": [
+        "primary:timeout"
+      ],
+      "timing_ms": {
+        "solve": 0,
+        "format": 15916,
+        "total": 15917
+      },
+      "wall_ms": 15917
+    },
+    {
+      "id": "cd-3d-chill-mon",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 3,
+      "missed_meals": 1,
+      "wait_min": 0,
+      "commute_min": 86,
+      "reasons_llm": 6,
+      "reasons_template": 0,
+      "reasons_over_limit": 0,
+      "llm_tier": "fallback",
+      "llm_model": "qwen-plus",
+      "failed_tiers": [
+        "primary:timeout"
+      ],
+      "timing_ms": {
+        "solve": 0,
+        "format": 17427,
+        "total": 17427
+      },
+      "wall_ms": 17427
+    },
+    {
+      "id": "cd-3d-packed-tue",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 3,
+      "missed_meals": 2,
+      "wait_min": 0,
+      "commute_min": 161,
+      "reasons_llm": 11,
+      "reasons_template": 1,
+      "reasons_over_limit": 1,
+      "llm_tier": "fallback",
+      "llm_model": "qwen-plus",
+      "failed_tiers": [
+        "primary:timeout"
+      ],
+      "timing_ms": {
+        "solve": 6,
+        "format": 22445,
+        "total": 22451
+      },
+      "wall_ms": 22451
+    },
+    {
+      "id": "cd-2d-packed-mon",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 2,
+      "missed_meals": 0,
+      "wait_min": 0,
+      "commute_min": 107,
+      "reasons_llm": 8,
+      "reasons_template": 0,
+      "reasons_over_limit": 0,
+      "llm_tier": "fallback",
+      "llm_model": "qwen-plus",
+      "failed_tiers": [
+        "primary:timeout"
+      ],
+      "timing_ms": {
+        "solve": 2,
+        "format": 18564,
+        "total": 18566
+      },
+      "wall_ms": 18566
+    },
+    {
+      "id": "cd-5d-chill-wed",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 5,
+      "missed_meals": 1,
+      "wait_min": 50,
+      "commute_min": 117,
+      "reasons_llm": 3,
+      "reasons_template": 7,
+      "reasons_over_limit": 7,
+      "llm_tier": "fallback",
+      "llm_model": "qwen-plus",
+      "failed_tiers": [
+        "primary:timeout"
+      ],
+      "timing_ms": {
+        "solve": 4,
+        "format": 20901,
+        "total": 20905
+      },
+      "wall_ms": 20905
+    },
+    {
+      "id": "cd-3d-balanced-late-start",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 0,
+      "commute_min": 119,
+      "reasons_llm": 4,
+      "reasons_template": 5,
+      "reasons_over_limit": 5,
+      "llm_tier": "fallback",
+      "llm_model": "qwen-plus",
+      "failed_tiers": [
+        "primary:timeout"
+      ],
+      "timing_ms": {
+        "solve": 1,
+        "format": 20232,
+        "total": 20233
+      },
+      "wall_ms": 20233
+    },
+    {
+      "id": "cd-3d-balanced-early-end",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 50,
+      "commute_min": 114,
+      "reasons_llm": 7,
+      "reasons_template": 2,
+      "reasons_over_limit": 2,
+      "llm_tier": "fallback",
+      "llm_model": "qwen-plus",
+      "failed_tiers": [
+        "primary:timeout"
+      ],
+      "timing_ms": {
+        "solve": 1,
+        "format": 20183,
+        "total": 20184
+      },
+      "wall_ms": 20184
+    }
+  ]
+}
