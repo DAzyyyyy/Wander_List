@@ -1,0 +1,195 @@
+// 行程卡片页 v1（Task 2.15，screens.md 第 6 节）：Day tab + 左右滑动的卡片 + 角标，只做静态展示。
+// 一键修改、地图、导出日历、底部工具条留到 Phase 3。
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FlatList,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { colors, radius, space, typography, WLEmptyState, WLLoadingState } from '@/core/design-system';
+import type { ItineraryItem } from '@/core/models';
+import { loadItinerary, type LoadedItinerary } from '@/features/itinerary/api';
+import { dayDateLabel, groupByDay, nextStopHint } from '@/features/itinerary/format';
+import { ItineraryCard } from '@/features/itinerary/ItineraryCard';
+import { PageHeader } from '@/features/profile/PageHeader';
+
+const SIDE_PADDING = space.lg;
+const CARD_GAP = space.md;
+
+type LoadState =
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'ready'; data: LoadedItinerary };
+
+export default function ItineraryScreen() {
+  const router = useRouter();
+  const { tripId } = useLocalSearchParams<{ tripId: string }>();
+  const { width: windowWidth } = useWindowDimensions();
+  const [state, setState] = useState<LoadState>({ status: 'loading' });
+  const [dayIndex, setDayIndex] = useState<number | null>(null); // null = 用第一天
+  const [cardIndex, setCardIndex] = useState(0);
+  const listRef = useRef<FlatList<ItineraryItem>>(null);
+
+  const load = useCallback(async () => {
+    setState({ status: 'loading' });
+    try {
+      setState({ status: 'ready', data: await loadItinerary(tripId) });
+    } catch (e) {
+      console.warn('loadItinerary failed', e);
+      setState({ status: 'error' });
+    }
+  }, [tripId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const days = useMemo(() => (state.status === 'ready' ? groupByDay(state.data.items) : []), [state]);
+  const day = days.find((d) => d.dayIndex === dayIndex) ?? days[0];
+
+  const cardWidth = windowWidth - SIDE_PADDING * 2;
+  const snap = cardWidth + CARD_GAP;
+
+  function selectDay(index: number) {
+    setDayIndex(index);
+    setCardIndex(0);
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }
+
+  function onScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
+    const next = Math.round(e.nativeEvent.contentOffset.x / snap);
+    if (next !== cardIndex) setCardIndex(next);
+  }
+
+  const title = state.status === 'ready' ? state.data.trip.title : '行程';
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <PageHeader
+        title={title}
+        right={
+          // 成员 / 邀请码 / 记账入口在 D 的成员页
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="同行成员"
+            onPress={() => router.push(`/trips/${tripId}/members` as Href)}
+            hitSlop={12}
+          >
+            <Ionicons name="people-outline" size={24} color={colors.ink} />
+          </Pressable>
+        }
+      />
+
+      {state.status === 'loading' ? <WLLoadingState fill message="正在加载行程…" /> : null}
+
+      {state.status === 'error' ? (
+        <WLEmptyState fill emoji="📡" title="行程没加载出来" message="检查一下网络再试" actionLabel="重试" onAction={load} />
+      ) : null}
+
+      {state.status === 'ready' && !day ? (
+        <WLEmptyState
+          fill
+          emoji="🧳"
+          title="这个行程还没有安排"
+          message={state.data.itinerary ? '生成的行程里没有内容，回首页重新建一个试试' : '还没生成过行程'}
+          actionLabel="回首页"
+          onAction={() => router.dismissTo('/')}
+        />
+      ) : null}
+
+      {state.status === 'ready' && day ? (
+        <>
+          <View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+              {days.map((d) => {
+                const selected = d.dayIndex === day.dayIndex;
+                return (
+                  <Pressable
+                    key={d.dayIndex}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={`第 ${d.dayIndex} 天，${dayDateLabel(state.data.trip.start_date, d.dayIndex)}`}
+                    onPress={() => selectDay(d.dayIndex)}
+                    style={[styles.tab, selected && styles.tabSelected]}
+                  >
+                    <Text style={[styles.tabTitle, selected && styles.tabTitleSelected]}>Day {d.dayIndex}</Text>
+                    <Text style={[styles.tabDate, selected && styles.tabDateSelected]}>
+                      {dayDateLabel(state.data.trip.start_date, d.dayIndex)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+
+          <FlatList
+            ref={listRef}
+            data={day.items}
+            keyExtractor={(item) => item.id}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            snapToInterval={snap}
+            decelerationRate="fast"
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+            style={styles.list}
+            contentContainerStyle={styles.listContent}
+            ItemSeparatorComponent={CardGap}
+            renderItem={({ item, index }) => (
+              <ItineraryCard
+                item={item}
+                position={index + 1}
+                total={day.items.length}
+                nextStop={nextStopHint(day.items, index)}
+                width={cardWidth}
+              />
+            )}
+          />
+
+          <View style={styles.dots} accessibilityLabel={`第 ${cardIndex + 1} 张，共 ${day.items.length} 张`}>
+            {day.items.map((item, i) => (
+              <View key={item.id} style={[styles.dot, i === cardIndex && styles.dotActive]} />
+            ))}
+          </View>
+        </>
+      ) : null}
+    </SafeAreaView>
+  );
+}
+
+function CardGap() {
+  return <View style={styles.gap} />;
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.bg },
+  tabs: { paddingHorizontal: SIDE_PADDING, paddingVertical: space.sm, gap: space.sm },
+  tab: {
+    alignItems: 'center',
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.bgMuted,
+    minWidth: 72,
+  },
+  tabSelected: { backgroundColor: colors.primary },
+  tabTitle: { ...typography.body, fontWeight: '600', color: colors.ink },
+  tabTitleSelected: { color: colors.white },
+  tabDate: { ...typography.caption, color: colors.inkSecondary },
+  tabDateSelected: { color: colors.white },
+  list: { flex: 1 },
+  listContent: { paddingHorizontal: SIDE_PADDING, paddingVertical: space.md },
+  gap: { width: CARD_GAP },
+  dots: { flexDirection: 'row', justifyContent: 'center', gap: space.xs, paddingBottom: space.md },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.border },
+  dotActive: { width: 18, backgroundColor: colors.primary },
+});

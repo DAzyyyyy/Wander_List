@@ -7,7 +7,7 @@ import { colors, space, typography, WLButton } from '@/core/design-system';
 
 export default function PreviewScreen() {
   const router = useRouter();
-  const { itineraryId } = useLocalSearchParams<{ tripId: string; itineraryId?: string }>();
+  const { tripId, itineraryId } = useLocalSearchParams<{ tripId: string; itineraryId?: string }>();
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -21,7 +21,11 @@ export default function PreviewScreen() {
         ) : null}
       </View>
       <View style={styles.footer}>
-        <WLButton label="回首页" onPress={() => router.dismissTo('/')} />
+        <WLButton
+          label="查看详细行程"
+          onPress={() => router.replace({ pathname: '/trips/[tripId]/itinerary', params: { tripId } })}
+        />
+        <WLButton label="回首页" variant="ghost" onPress={() => router.dismissTo('/')} />
       </View>
     </SafeAreaView>
   );
@@ -32,5 +36,5 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.lg },
   title: { ...typography.heading, color: colors.ink },
   hint: { ...typography.caption, color: colors.inkTertiary, textAlign: 'center' },
-  footer: { padding: space.md },
+  footer: { padding: space.md, gap: space.sm },
 });

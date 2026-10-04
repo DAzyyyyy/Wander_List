@@ -1,10 +1,11 @@
-// push 进来的二级页（修改偏好、通用设置）的顶栏：返回 + 标题。
+// push 进来的二级页（修改偏好、通用设置、行程页）的顶栏：返回 + 标题 + 可选的右侧按钮。
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, space, typography } from '@/core/design-system';
 
-export function PageHeader({ title }: { title: string }) {
+export function PageHeader({ title, right }: { title: string; right?: ReactNode }) {
   const router = useRouter();
   return (
     <View style={styles.row}>
@@ -17,8 +18,10 @@ export function PageHeader({ title }: { title: string }) {
       >
         <Ionicons name="chevron-back" size={24} color={colors.ink} />
       </Pressable>
-      <Text style={styles.title}>{title}</Text>
-      <View style={styles.back} />
+      <Text style={styles.title} numberOfLines={1}>
+        {title}
+      </Text>
+      <View style={styles.back}>{right}</View>
     </View>
   );
 }

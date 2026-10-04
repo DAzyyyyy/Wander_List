@@ -1,0 +1,155 @@
+// 行程卡片 v1（Task 2.15）：静态展示。一键修改（⋯）、地图、翻转动画留到 Phase 3。
+// 封面：itinerary_items 里没有图片地址（图在 poi_cache，客户端读不到），先用按类型配色的占位封面。
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { StyleSheet, Text, View } from 'react-native';
+import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
+import type { ItineraryItem, ItineraryItemKind } from '@/core/models';
+import { formatDuration, formatTicketPrice, formatTimeRange } from './format';
+
+const KIND_STYLE: Record<ItineraryItemKind, { emoji: string; label: string; bg: string }> = {
+  poi: { emoji: '📍', label: '景点', bg: colors.primarySoft },
+  meal: { emoji: '🍜', label: '用餐', bg: '#FFF3E0' },
+  transit: { emoji: '🚇', label: '交通', bg: colors.bgMuted },
+  lodging: { emoji: '🏨', label: '住宿', bg: colors.successSoft },
+  free: { emoji: '☕', label: '自由活动', bg: colors.bgMuted },
+};
+
+type Props = {
+  item: ItineraryItem;
+  position: number; // 当天第几站（1 起）
+  total: number;
+  nextStop: { title: string; distance: string } | null;
+  width: number;
+};
+
+export function ItineraryCard({ item, position, total, nextStop, width }: Props) {
+  const kind = KIND_STYLE[item.kind];
+  const time = formatTimeRange(item.start_time, item.end_time);
+  const duration = formatDuration(item.duration_min);
+  const ticket = formatTicketPrice(item.ticket_price_cents);
+
+  return (
+    <View style={[styles.card, { width }]}>
+      <View style={[styles.cover, { backgroundColor: kind.bg }]}>
+        <Text style={styles.coverEmoji}>{kind.emoji}</Text>
+        <View style={styles.position}>
+          <Text style={styles.positionText}>
+            {kind.label} · {position}/{total}
+          </Text>
+        </View>
+        {/* 这两个角标是产品卖点，要显眼：红底白字 */}
+        <View style={styles.badges}>
+          {item.needs_ticket ? <Badge label="🎫 需提前购票" /> : null}
+          {item.needs_reservation ? <Badge label="📅 需提前预定" /> : null}
+        </View>
+      </View>
+
+      <View style={styles.body}>
+        <Text style={styles.title} numberOfLines={2}>
+          {item.title}
+        </Text>
+
+        {time ? (
+          <View style={styles.row}>
+            <Ionicons name="time-outline" size={18} color={colors.primary} />
+            <Text style={styles.time}>{time}</Text>
+            {duration ? <Text style={styles.meta}>{item.kind === 'poi' ? `建议游玩 ${duration}` : duration}</Text> : null}
+          </View>
+        ) : null}
+
+        {item.rating !== null || ticket ? (
+          <View style={styles.row}>
+            {item.rating !== null ? (
+              <>
+                <Ionicons name="star" size={16} color={colors.warning} />
+                <Text style={styles.metaStrong}>{Number(item.rating).toFixed(1)}</Text>
+              </>
+            ) : null}
+            {ticket ? <Text style={styles.meta}>门票 {ticket}</Text> : null}
+          </View>
+        ) : null}
+
+        {item.notes ? (
+          <View style={styles.notes}>
+            <Text style={styles.notesText} numberOfLines={3}>
+              {item.notes}
+            </Text>
+          </View>
+        ) : null}
+
+        <View style={styles.spacer} />
+
+        {nextStop ? (
+          <View style={styles.next}>
+            <Ionicons name="arrow-forward-circle-outline" size={18} color={colors.inkSecondary} />
+            <Text style={styles.nextText} numberOfLines={1}>
+              下一站 {nextStop.title} · 直线约 {nextStop.distance}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function Badge({ label }: { label: string }) {
+  return (
+    <View style={styles.badge}>
+      <Text style={styles.badgeText}>{label}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    backgroundColor: colors.bg,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...cardShadow,
+  },
+  cover: {
+    height: 180,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coverEmoji: { fontSize: 64 },
+  position: {
+    position: 'absolute',
+    right: space.md,
+    bottom: space.md,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
+    borderRadius: radius.pill,
+    backgroundColor: colors.white,
+  },
+  positionText: { ...typography.caption, color: colors.inkSecondary },
+  badges: { position: 'absolute', left: space.md, top: space.md, gap: space.xs, alignItems: 'flex-start' },
+  badge: {
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
+    borderRadius: radius.pill,
+    backgroundColor: colors.danger,
+  },
+  badgeText: { ...typography.caption, fontWeight: '600', color: colors.white },
+  body: { flex: 1, padding: space.md, gap: space.sm },
+  title: { ...typography.heading, color: colors.ink },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  time: { ...typography.body, fontWeight: '600', color: colors.ink, fontVariant: ['tabular-nums'] },
+  meta: { ...typography.caption, color: colors.inkSecondary },
+  metaStrong: { ...typography.body, fontWeight: '600', color: colors.ink },
+  notes: { backgroundColor: colors.bgMuted, borderRadius: radius.sm, padding: space.sm },
+  notesText: { ...typography.caption, color: colors.inkSecondary },
+  spacer: { flex: 1 },
+  next: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    paddingTop: space.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  nextText: { ...typography.caption, color: colors.inkSecondary, flexShrink: 1 },
+});
