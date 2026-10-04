@@ -49,3 +49,43 @@ export type Trip = {
   created_at: string;
   updated_at: string;
 };
+
+export type Itinerary = {
+  id: string;
+  trip_id: string;
+  version: number;
+  is_active: boolean;
+  generated_by: string | null;
+  agent_run_id: string | null;
+  est_total_cents: number | null;
+  est_breakdown: { transport?: number; lodging?: number; tickets?: number; food?: number } | null;
+  created_at: string;
+};
+
+export type ItineraryItemKind = 'poi' | 'meal' | 'transit' | 'lodging' | 'free';
+
+export type ItineraryItem = {
+  id: string;
+  itinerary_id: string;
+  day_index: number; // 从 1 开始
+  sort_order: number;
+  kind: ItineraryItemKind;
+  title: string;
+  poi_id: string | null;
+  lat: number | null;
+  lng: number | null;
+  start_time: string | null; // "09:00:00"
+  end_time: string | null;
+  duration_min: number | null;
+  needs_reservation: boolean;
+  needs_ticket: boolean;
+  opening_hours: Record<string, [string, string][]> | null;
+  ticket_price_cents: number | null;
+  est_cost_cents: number | null;
+  rating: number | null;
+  booking_url: string | null;
+  notes: string | null; // Agent 写的一句话推荐理由
+  locked: boolean;
+  created_at: string;
+  updated_at: string;
+};
