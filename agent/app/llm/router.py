@@ -18,6 +18,11 @@ log = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT_S = 8.0
 
+# TokenHub 上的混元（hy3 / hy4-preview）默认开深度思考，max_tokens 会全花在
+# reasoning_content 上、content 为空。我们的 LLM 节点只做短文本（理由、意图解析），
+# 不需要思考，显式关掉。这个字段只对 TokenHub 有效，所以只挂在混元那一层。
+HUNYUAN_EXTRA_BODY: dict = {"thinking": {"type": "disabled"}}
+
 
 class LLMUnavailable(Exception):
     """三层模型全部失败。"""
@@ -34,6 +39,8 @@ class Tier:
     base_url: str
     model: str
     api_key: str | None
+    # 厂商私有参数，原样合并进请求体（不能覆盖 model / messages 等标准字段）。
+    extra_body: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -57,10 +64,11 @@ def tiers_from_env() -> list[Tier]:
             name="primary",
             provider="hunyuan",
             base_url=os.getenv("HUNYUAN_BASE_URL", "https://tokenhub.tencentmaas.com/v1"),
-            # TODO(C): hy4-preview 是推理模型（实测 94% token 花在思考上），
-            # 不适合做主力。选定非推理正式版后改这里的默认值或设 HUNYUAN_MODEL。
-            model=os.getenv("HUNYUAN_MODEL", "hy4-preview"),
+            # hy3：TokenHub 上混元唯一的文本正式版。关思考后单句理由 ~2.7s，
+            # 同条件下 hy4-preview ~3.9s 且是 preview（2026-10-04 实测）。
+            model=os.getenv("HUNYUAN_MODEL", "hy3"),
             api_key=os.getenv("HUNYUAN_API_KEY"),
+            extra_body=HUNYUAN_EXTRA_BODY,
         ),
         Tier(
             name="fallback",
@@ -143,7 +151,9 @@ class LLMRouter:
         temperature: float,
         timeout_s: float,
     ) -> LLMResult:
+        # extra_body 先放，标准字段后写，保证厂商参数不会意外覆盖 model / messages。
         payload: dict = {
+            **tier.extra_body,
             "model": tier.model,
             "messages": messages,
             "max_tokens": max_tokens,
