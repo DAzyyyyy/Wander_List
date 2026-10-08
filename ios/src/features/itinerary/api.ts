@@ -2,7 +2,10 @@
 import type { Itinerary, ItineraryItem, Trip } from '@/core/models';
 import { supabase } from '@/core/supabase/client';
 
-export type TripHeader = Pick<Trip, 'title' | 'destination_city' | 'start_date' | 'end_date' | 'party_size'>;
+export type TripHeader = Pick<
+  Trip,
+  'title' | 'destination_city' | 'start_date' | 'end_date' | 'party_size' | 'budget_cents'
+>;
 
 export type LoadedItinerary = {
   trip: TripHeader;
@@ -13,7 +16,7 @@ export type LoadedItinerary = {
 /** 读 trip + 当前生效的行程（is_active）+ 全部 item */
 export async function loadItinerary(tripId: string): Promise<LoadedItinerary> {
   const [tripRes, itinRes] = await Promise.all([
-    supabase.from('trips').select('title,destination_city,start_date,end_date,party_size').eq('id', tripId).single(),
+    supabase.from('trips').select('title,destination_city,start_date,end_date,party_size,budget_cents').eq('id', tripId).single(),
     supabase
       .from('itineraries')
       .select('*')

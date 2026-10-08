@@ -21,7 +21,7 @@ export function PageHeader({ title, right }: { title: string; right?: ReactNode 
       <Text style={styles.title} numberOfLines={1}>
         {title}
       </Text>
-      <View style={styles.back}>{right}</View>
+      <View style={styles.right}>{right}</View>
     </View>
   );
 }
@@ -30,10 +30,13 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: space.sm,
     paddingVertical: space.sm,
   },
   back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   pressed: { opacity: 0.6 },
-  title: { ...typography.heading, color: colors.ink, flex: 1, textAlign: 'center' },
+  // 标题绝对居中，不受右侧按钮个数影响；两边各留出两个按钮的宽度
+  title: { ...typography.heading, color: colors.ink, position: 'absolute', left: 96, right: 96, textAlign: 'center' },
+  right: { minWidth: 40, height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space.md, paddingRight: space.sm },
 });

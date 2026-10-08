@@ -19,7 +19,9 @@ function monthDay(date: string): string {
 }
 
 /** 卡片副标题：成都 · 10月1日–10月4日 · 3 人 */
-export function tripSubtitle(trip: Trip): string {
+export function tripSubtitle(
+  trip: Pick<Trip, 'destination_city' | 'start_date' | 'end_date' | 'party_size'>,
+): string {
   const range =
     trip.start_date === trip.end_date
       ? monthDay(trip.start_date)

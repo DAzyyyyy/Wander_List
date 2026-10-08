@@ -77,15 +77,25 @@ export default function ItineraryScreen() {
       <PageHeader
         title={title}
         right={
-          // 成员 / 邀请码 / 记账入口在 D 的成员页
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="同行成员"
-            onPress={() => router.push(`/trips/${tripId}/members` as Href)}
-            hitSlop={12}
-          >
-            <Ionicons name="people-outline" size={24} color={colors.ink} />
-          </Pressable>
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="预算预览"
+              onPress={() => router.push({ pathname: '/trips/[tripId]/preview', params: { tripId, from: 'itinerary' } })}
+              hitSlop={8}
+            >
+              <Ionicons name="wallet-outline" size={24} color={colors.ink} />
+            </Pressable>
+            {/* 成员 / 邀请码 / 记账入口在 D 的成员页 */}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="同行成员"
+              onPress={() => router.push(`/trips/${tripId}/members` as Href)}
+              hitSlop={8}
+            >
+              <Ionicons name="people-outline" size={24} color={colors.ink} />
+            </Pressable>
+          </>
         }
       />
 
