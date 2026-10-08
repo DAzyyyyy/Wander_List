@@ -9,7 +9,14 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.wanderlist.app"
+      "bundleIdentifier": "com.wanderlist.app",
+      "infoPlist": {
+        "LSApplicationQueriesSchemes": [
+          "ctrip",
+          "taobaotravel",
+          "alipay"
+        ]
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -35,7 +42,8 @@
         }
       ],
       "expo-sqlite",
-      "expo-notifications"
+      "expo-notifications",
+      "./plugins/withExternalLinkSchemes"
     ],
     "experiments": {
       "typedRoutes": true,
