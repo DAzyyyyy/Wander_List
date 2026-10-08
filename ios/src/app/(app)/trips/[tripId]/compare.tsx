@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
+import * as Linking from 'expo-linking';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   colors, radius, space, typography, WLButton, WLCard, WLEmptyState, WLLoadingState, WLTag,
@@ -13,6 +14,7 @@ import {
 import {
   bestValueHotelIndex, cheapestPricedIndex, destinationIata, priceLabel, providerLabel,
 } from '@/features/price-compare/format';
+import { openQuoteLink, type QuoteLink } from '@/features/price-compare/openQuoteLink';
 import { PageHeader } from '@/features/profile/PageHeader';
 
 type CompareTab = 'flight' | 'train' | 'hotel';
@@ -42,6 +44,7 @@ export default function CompareScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [openingLink, setOpeningLink] = useState<string | null>(null);
 
   const loadTrip = useCallback(async () => {
     const result = await supabase.from('trips')
@@ -103,6 +106,18 @@ export default function CompareScreen() {
   function selectTab(next: CompareTab) {
     setTab(next);
     setError(null);
+  }
+
+  async function openBooking(quote: QuoteLink) {
+    const key = `${quote.deep_link}|${quote.web_fallback}`;
+    setOpeningLink(key);
+    try {
+      await openQuoteLink(quote, Linking, Platform.OS);
+    } catch {
+      Alert.alert('暂时无法打开', '第三方预订页面无法打开，请稍后重试');
+    } finally {
+      setOpeningLink(null);
+    }
   }
 
   return (
@@ -167,7 +182,13 @@ export default function CompareScreen() {
 
         {!loading && !error && tab === 'flight' ? (
           flights.length ? flights.map((quote, index) => (
-            <FlightCard key={`${quote.provider}-${quote.carrier}-${quote.depart}-${index}`} quote={quote} cheapest={index === cheapestFlight} />
+            <FlightCard
+              key={`${quote.provider}-${quote.carrier}-${quote.depart}-${index}`}
+              quote={quote}
+              cheapest={index === cheapestFlight}
+              opening={openingLink === `${quote.deep_link}|${quote.web_fallback}`}
+              onOpen={() => openBooking(quote)}
+            />
           )) : <WLEmptyState emoji="✈️" title="没有找到机票选项" message="换个机场代码再试试" />
         ) : null}
 
@@ -178,6 +199,8 @@ export default function CompareScreen() {
               quote={quote}
               cheapest={index === cheapestHotel}
               bestValue={index === bestHotel}
+              opening={openingLink === `${quote.deep_link}|${quote.web_fallback}`}
+              onOpen={() => openBooking(quote)}
             />
           )) : <WLEmptyState emoji="🏨" title="没有找到酒店选项" message="稍后再来看看" />
         ) : null}
@@ -190,7 +213,9 @@ export default function CompareScreen() {
   );
 }
 
-function FlightCard({ quote, cheapest }: { quote: FlightQuote; cheapest: boolean }) {
+function FlightCard({ quote, cheapest, opening, onOpen }: {
+  quote: FlightQuote; cheapest: boolean; opening: boolean; onOpen: () => void;
+}) {
   const provider = providerLabel(quote.provider);
   const fallback = quote.price_cents === null;
   return (
@@ -208,12 +233,18 @@ function FlightCard({ quote, cheapest }: { quote: FlightQuote; cheapest: boolean
           <Text style={[styles.price, fallback && styles.pendingPrice]}>{priceLabel(quote.price_cents, quote.currency)}</Text>
         </View>
       </View>
-      <WLButton label={fallback ? `去${provider}查价` : `去${provider}预订`} disabled />
+      <WLButton
+        label={opening ? '正在打开…' : fallback ? `去${provider}查价` : `去${provider}预订`}
+        disabled={opening}
+        onPress={onOpen}
+      />
     </WLCard>
   );
 }
 
-function HotelCard({ quote, cheapest, bestValue }: { quote: HotelQuote; cheapest: boolean; bestValue: boolean }) {
+function HotelCard({ quote, cheapest, bestValue, opening, onOpen }: {
+  quote: HotelQuote; cheapest: boolean; bestValue: boolean; opening: boolean; onOpen: () => void;
+}) {
   const provider = providerLabel(quote.provider);
   const fallback = quote.price_cents === null;
   return (
@@ -230,7 +261,11 @@ function HotelCard({ quote, cheapest, bestValue }: { quote: HotelQuote; cheapest
         </View>
         <Text style={[styles.price, fallback && styles.pendingPrice]}>{priceLabel(quote.price_cents, quote.currency)}</Text>
       </View>
-      <WLButton label={fallback ? `去${provider}查价` : `去${provider}预订`} disabled />
+      <WLButton
+        label={opening ? '正在打开…' : fallback ? `去${provider}查价` : `去${provider}预订`}
+        disabled={opening}
+        onPress={onOpen}
+      />
     </WLCard>
   );
 }
