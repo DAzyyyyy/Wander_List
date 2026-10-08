@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Platform, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -9,13 +9,15 @@ import {
 import { ApiError } from '@/core/network/apiClient';
 import { supabase } from '@/core/supabase/client';
 import {
-  searchFlights, searchHotels, type FlightQuote, type HotelQuote,
+  searchFlights, searchHotels, updateTripBaseHotel, type FlightQuote, type HotelQuote,
 } from '@/features/price-compare/api';
 import {
   bestValueHotelIndex, cheapestPricedIndex, destinationIata, priceLabel, providerLabel,
 } from '@/features/price-compare/format';
 import { openQuoteLink, type QuoteLink } from '@/features/price-compare/openQuoteLink';
+import { hotelBasePayload } from '@/features/price-compare/selection';
 import { PageHeader } from '@/features/profile/PageHeader';
+import { startGeneration } from '@/features/trips/generate';
 
 type CompareTab = 'flight' | 'train' | 'hotel';
 type TripSearch = {
@@ -34,6 +36,7 @@ const tabs: { value: CompareTab; label: string }[] = [
 ];
 
 export default function CompareScreen() {
+  const router = useRouter();
   const { tripId, tab: initialTab } = useLocalSearchParams<{ tripId: string; tab?: string }>();
   const [tab, setTab] = useState<CompareTab>(initialTab === 'hotel' ? 'hotel' : initialTab === 'train' ? 'train' : 'flight');
   const [trip, setTrip] = useState<TripSearch | null>(null);
@@ -45,6 +48,7 @@ export default function CompareScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openingLink, setOpeningLink] = useState<string | null>(null);
+  const [selectingHotel, setSelectingHotel] = useState<string | null>(null);
 
   const loadTrip = useCallback(async () => {
     const result = await supabase.from('trips')
@@ -117,6 +121,33 @@ export default function CompareScreen() {
       Alert.alert('暂时无法打开', '第三方预订页面无法打开，请稍后重试');
     } finally {
       setOpeningLink(null);
+    }
+  }
+
+  async function regenerateForHotel() {
+    try {
+      const run = await startGeneration(tripId, true);
+      router.push({ pathname: '/trips/[tripId]/generating', params: { tripId, runId: run.run_id } });
+    } catch (e) {
+      Alert.alert('住宿已更新', e instanceof ApiError ? e.userMessage : '重新规划启动失败，请稍后重试');
+    }
+  }
+
+  async function selectBaseHotel(quote: HotelQuote) {
+    const hotel = hotelBasePayload(quote);
+    if (!hotel) return;
+    const key = `${quote.provider}-${quote.title}`;
+    setSelectingHotel(key);
+    try {
+      await updateTripBaseHotel(tripId, hotel);
+      Alert.alert('住宿已更新', '要按新住宿重新规划路线吗？', [
+        { text: '稍后', style: 'cancel' },
+        { text: '重新规划', onPress: () => { void regenerateForHotel(); } },
+      ]);
+    } catch (e) {
+      Alert.alert('保存失败', e instanceof ApiError ? e.userMessage : '暂时无法更新住宿，请稍后重试');
+    } finally {
+      setSelectingHotel(null);
     }
   }
 
@@ -200,7 +231,9 @@ export default function CompareScreen() {
               cheapest={index === cheapestHotel}
               bestValue={index === bestHotel}
               opening={openingLink === `${quote.deep_link}|${quote.web_fallback}`}
+              selecting={selectingHotel === `${quote.provider}-${quote.title}`}
               onOpen={() => openBooking(quote)}
+              onSelect={() => selectBaseHotel(quote)}
             />
           )) : <WLEmptyState emoji="🏨" title="没有找到酒店选项" message="稍后再来看看" />
         ) : null}
@@ -242,8 +275,14 @@ function FlightCard({ quote, cheapest, opening, onOpen }: {
   );
 }
 
-function HotelCard({ quote, cheapest, bestValue, opening, onOpen }: {
-  quote: HotelQuote; cheapest: boolean; bestValue: boolean; opening: boolean; onOpen: () => void;
+function HotelCard({ quote, cheapest, bestValue, opening, selecting, onOpen, onSelect }: {
+  quote: HotelQuote;
+  cheapest: boolean;
+  bestValue: boolean;
+  opening: boolean;
+  selecting: boolean;
+  onOpen: () => void;
+  onSelect: () => void;
 }) {
   const provider = providerLabel(quote.provider);
   const fallback = quote.price_cents === null;
@@ -261,11 +300,24 @@ function HotelCard({ quote, cheapest, bestValue, opening, onOpen }: {
         </View>
         <Text style={[styles.price, fallback && styles.pendingPrice]}>{priceLabel(quote.price_cents, quote.currency)}</Text>
       </View>
-      <WLButton
-        label={opening ? '正在打开…' : fallback ? `去${provider}查价` : `去${provider}预订`}
-        disabled={opening}
-        onPress={onOpen}
-      />
+      <View style={styles.hotelActions}>
+        {quote.lat !== null && quote.lng !== null ? (
+          <WLButton
+            label={selecting ? '正在保存…' : '选为住宿'}
+            variant="secondary"
+            disabled={selecting || opening}
+            onPress={onSelect}
+            style={styles.actionButton}
+          />
+        ) : null}
+        <WLButton
+          label={opening ? '正在打开…' : fallback ? `去${provider}查价` : `去${provider}预订`}
+          disabled={opening || selecting}
+          onPress={onOpen}
+          style={styles.actionButton}
+        />
+      </View>
+      {quote.lat === null || quote.lng === null ? <Text style={styles.coordinateHint}>请先到供应商页面选择具体酒店</Text> : null}
     </WLCard>
   );
 }
@@ -296,4 +348,7 @@ const styles = StyleSheet.create({
   price: { fontSize: 24, lineHeight: 30, fontVariant: ['tabular-nums'], color: colors.ink, fontWeight: '700' },
   pendingPrice: { ...typography.body, color: colors.inkSecondary, fontWeight: '600' },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
+  hotelActions: { flexDirection: 'row', gap: space.sm },
+  actionButton: { flex: 1 },
+  coordinateHint: { ...typography.caption, color: colors.inkSecondary, marginTop: space.sm, textAlign: 'center' },
 });
