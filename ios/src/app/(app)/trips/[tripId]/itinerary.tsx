@@ -80,6 +80,14 @@ export default function ItineraryScreen() {
           <>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="机票和酒店比价"
+              onPress={() => router.push({ pathname: '/trips/[tripId]/compare', params: { tripId } })}
+              hitSlop={8}
+            >
+              <Ionicons name="pricetags-outline" size={24} color={colors.ink} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
               accessibilityLabel="预算预览"
               onPress={() => router.push({ pathname: '/trips/[tripId]/preview', params: { tripId, from: 'itinerary' } })}
               hitSlop={8}
