@@ -629,6 +629,16 @@ paths:
                     type: string
                     format: uuid
                     nullable: true
+                  error_code:
+                    type: string
+                    nullable: true
+                    description: >-
+                      status 为 failed 时的失败原因，running/succeeded 时为 null。
+                      不是 ErrorCode 那个枚举（那个是请求级错误）：这是 agent_runs.error_code
+                      存的生成管线内部失败码，目前有 TRIP_NOT_FOUND / UNSUPPORTED_CITY /
+                      CONSTRAINT_VIOLATION / NO_FEASIBLE_PLAN / INTERNAL / TIMEOUT，agent
+                      那边加新失败类型不需要改这个契约。
+                    example: CONSTRAINT_VIOLATION
 
 components:
   securitySchemes:

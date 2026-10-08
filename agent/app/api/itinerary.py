@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from app.db import AuthError, SupabaseConfig, SupabaseRepo, verify_user
 from app.graph.models import POI, load_fixture
 from app.graph.persist import (
+    RUNNING_MARKER,
     PlanningError,
     fixture_for_city,
     plan_to_item_rows,
@@ -121,7 +122,20 @@ async def get_run(
         itinerary_id = await repo.itinerary_for_run(run_id) if status == "succeeded" else None
     finally:
         await repo.aclose()
-    return {"run_id": run_id, "status": status, "itinerary_id": itinerary_id}
+
+    error_code = None
+    if status == "failed":
+        # error_code 在"运行中"阶段借用 RUNNING_MARKER 当哨兵值（见 persist.py），
+        # 轮询超时判定为 failed 时这个字段可能还是那个哨兵值，不能原样透出去。
+        stored_code = run.get("error_code")
+        error_code = stored_code if stored_code and stored_code != RUNNING_MARKER else "TIMEOUT"
+
+    return {
+        "run_id": run_id,
+        "status": status,
+        "itinerary_id": itinerary_id,
+        "error_code": error_code,
+    }
 
 
 # ---- 后台任务 -------------------------------------------------------------------

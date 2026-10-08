@@ -159,7 +159,46 @@ def test_unsupported_city_marks_run_failed(env):
     r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
     run = client.get(f"/api/agent/runs/{r.json()['run_id']}").json()
     assert run["status"] == "failed"
+    assert run["error_code"] == "UNSUPPORTED_CITY"  # iOS 靠这个字段区分失败原因，不能只存库不返回
     assert db["runs"][r.json()["run_id"]]["error_code"] == "UNSUPPORTED_CITY"
+
+
+def test_succeeded_run_has_no_error_code(env):
+    client, _, _ = env
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    run = client.get(f"/api/agent/runs/{r.json()['run_id']}").json()
+    assert run["status"] == "succeeded"
+    assert run["error_code"] is None
+
+
+def test_running_status_does_not_leak_sentinel_as_error_code(env):
+    client, db, _ = env
+    run_id = "00000000-0000-0000-0000-000000000099"
+    db["runs"][run_id] = {
+        "id": run_id,
+        "trip_id": TRIP_ID,
+        "success": False,
+        "error_code": "running",  # RUNNING_MARKER 哨兵值，还没真正失败
+        "created_at": "2099-01-01T00:00:00+00:00",  # 远未来，不会被判定超时
+    }
+    run = client.get(f"/api/agent/runs/{run_id}").json()
+    assert run["status"] == "running"
+    assert run["error_code"] is None  # 不能把内部哨兵值 "running" 当错误码透出去
+
+
+def test_stale_run_reports_timeout_error_code(env):
+    client, db, _ = env
+    run_id = "00000000-0000-0000-0000-000000000098"
+    db["runs"][run_id] = {
+        "id": run_id,
+        "trip_id": TRIP_ID,
+        "success": False,
+        "error_code": "running",  # 容器卡死/被杀，从没走到 _mark_failed
+        "created_at": "2020-01-01T00:00:00+00:00",  # 远超 STALE_RUN_AFTER
+    }
+    run = client.get(f"/api/agent/runs/{run_id}").json()
+    assert run["status"] == "failed"
+    assert run["error_code"] == "TIMEOUT"
 
 
 def test_bad_uuid_rejected(env):
