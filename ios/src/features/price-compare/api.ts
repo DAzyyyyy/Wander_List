@@ -25,6 +25,12 @@ export type HotelQuote = {
   web_fallback: string;
 };
 
+export type TripBaseHotel = {
+  base_hotel_name: string;
+  base_lat: number;
+  base_lng: number;
+};
+
 type OptionsResponse<T> = { options: T[] };
 
 export async function searchFlights(input: {
@@ -52,4 +58,8 @@ export async function searchHotels(input: {
     signal,
   });
   return result.options;
+}
+
+export async function updateTripBaseHotel(tripId: string, hotel: TripBaseHotel): Promise<void> {
+  await api.patch(`/api/trips/${tripId}/base`, hotel);
 }
