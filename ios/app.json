@@ -35,7 +35,13 @@
         }
       ],
       "expo-sqlite",
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Wander List 需要访问日历，才能把行程导出为独立日历，并在你想删除时一键清除。"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
