@@ -31,6 +31,8 @@ curl http://localhost:8000/health   # {"status":"ok","version":"0.1.0"}
 
 `app/api/search.py` 的 `GET /api/search/flights` / `GET /api/search/hotels` 是 Task 4.3：按 `price_cents` 升序排（没价格的兜底结果排最后，不参与排序意义），把 `Quote.detail` 摊平成 `openapi.yaml` 的 `FlightQuote`/`HotelQuote` 形状。**"标最便宜/性价比最高"这部分没做在后端**——`openapi.yaml` 的这两个 schema 本来就没有 label 字段，契约文件改动按规矩要 @ 全组，我没有单方面加字段，先按"结果已经按价格排好序"交付，"最便宜"就是第一条，"性价比最高"这种需要主观权重的标签留给 D 的 Task 4.4 UI 层决定怎么算。另外，写 `price_quotes` 表不是 `poi_cache` 那种读写对称的缓存（这两个 Provider 本来就是本地拼 deep link，没有真实付费 API 调用要省），只是给后续挑选动作留 30 分钟有效期的记录，只记有真实价格的报价（`price_cents` 是 `NOT NULL`），写失败不会拖垮搜索请求本身。
 
+`app/api/photos.py` 的 `GET /api/photos/{provider}/{poiId}` 是 Phase 3 联调时 A 提的缺口：封面图没法显示，因为 `photo_url` 对 Google 故意留空。这个接口查 `poi_cache` 拿到当时存的 raw 响应，高德直接透传公开的 `photo_url`；Google 的话拿 `GOOGLE_PLACES_KEY` 问一次官方 media 接口要到实际图片地址（Google 默认就是 302 到一个不需要 key 的 CDN URL），把**那个地址**转发给客户端——我们自己的 key 只在服务端用一次，不会出现在任何返回内容里。**已知限制**：依赖 `poi_cache` 里有这条记录，只有走过 `CachingPOIProvider.search()` 的 POI 才会被缓存（`nearby()` 不缓存、TTL 7 天过期也不行），要补全这条链路得等 Agent 生成行程时把选中的 POI 也写一份 `poi_cache`，这不是这个接口单独能解决的。同样没拿真实 `GOOGLE_PLACES_KEY` 联调过，Google 的 photo media 接口默认返回 302 重定向这个行为是按公开文档写的，没有真机验证。
+
 > `providers/` 现在被 `agent/providers/` 同步了一份（`scripts/sync_providers.sh`，agent 是独立部署的服务，构建时拿不到 backend 目录）。**改完 `backend/providers/` 下任何文件，必须跑一次这个脚本**，不然 `agent/tests/test_providers_in_sync.py` 会挂。这个环境没装 `rsync`，脚本本身用的是 rsync，跑不了的话手动把 `backend/providers/*.py` 复制到 `agent/providers/` 也行，效果一样。
 
 ## Mock server（Cloud Run）
