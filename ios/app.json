@@ -9,7 +9,14 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.wanderlist.app"
+      "bundleIdentifier": "com.wanderlist.app",
+      "infoPlist": {
+        "LSApplicationQueriesSchemes": [
+          "ctrip",
+          "taobaotravel",
+          "alipay"
+        ]
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -41,7 +48,8 @@
         {
           "calendarPermission": "Wander List 需要访问日历，才能把行程导出为独立日历，并在你想删除时一键清除。"
         }
-      ]
+      ],
+      "./plugins/withExternalLinkSchemes"
     ],
     "experiments": {
       "typedRoutes": true,
