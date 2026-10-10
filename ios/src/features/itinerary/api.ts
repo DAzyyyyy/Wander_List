@@ -1,6 +1,8 @@
 // 读行程：直接走 Supabase SDK（读操作不经过 FastAPI，见 docs/design/backend/api.md），RLS 保证只有成员能读。
 import type { Itinerary, ItineraryItem, Trip } from '@/core/models';
 import { supabase } from '@/core/supabase/client';
+import { cacheStorage } from './cacheStorage';
+import { loadWithCache, type LoadResult } from './offlineCache';
 
 export type TripHeader = Pick<
   Trip,
@@ -13,8 +15,12 @@ export type LoadedItinerary = {
   items: ItineraryItem[];
 };
 
-/** 读 trip + 当前生效的行程（is_active）+ 全部 item */
-export async function loadItinerary(tripId: string): Promise<LoadedItinerary> {
+/** 读 trip + 当前生效的行程（is_active）+ 全部 item；网络失败时回退到上次缓存（Task 3.9） */
+export function loadItinerary(tripId: string): Promise<LoadResult> {
+  return loadWithCache(cacheStorage, tripId, () => fetchItinerary(tripId));
+}
+
+async function fetchItinerary(tripId: string): Promise<LoadedItinerary> {
   const [tripRes, itinRes] = await Promise.all([
     supabase.from('trips').select('title,destination_city,start_date,end_date,party_size,budget_cents').eq('id', tripId).single(),
     supabase

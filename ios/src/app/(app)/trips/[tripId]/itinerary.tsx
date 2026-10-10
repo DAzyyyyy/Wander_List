@@ -17,9 +17,10 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, space, typography, WLEmptyState, WLLoadingState } from '@/core/design-system';
 import type { ItineraryItem } from '@/core/models';
-import { loadItinerary, type LoadedItinerary } from '@/features/itinerary/api';
+import { loadItinerary } from '@/features/itinerary/api';
 import { dayDateLabel, groupByDay, nextStopHint } from '@/features/itinerary/format';
 import { ItineraryCard } from '@/features/itinerary/ItineraryCard';
+import { formatCachedAgo, type LoadResult } from '@/features/itinerary/offlineCache';
 import { PageHeader } from '@/features/profile/PageHeader';
 
 const SIDE_PADDING = space.lg;
@@ -28,7 +29,7 @@ const CARD_GAP = space.md;
 type LoadState =
   | { status: 'loading' }
   | { status: 'error' }
-  | { status: 'ready'; data: LoadedItinerary };
+  | { status: 'ready'; data: LoadResult };
 
 export default function ItineraryScreen() {
   const router = useRouter();
@@ -98,6 +99,16 @@ export default function ItineraryScreen() {
           </>
         }
       />
+
+      {state.status === 'ready' && state.data.fromCache && state.data.cachedAt ? (
+        <View style={styles.offline} accessibilityRole="alert">
+          <Ionicons name="cloud-offline-outline" size={16} color={colors.ink} />
+          <Text style={styles.offlineText}>离线模式 · 显示 {formatCachedAgo(state.data.cachedAt)} 的行程</Text>
+          <Pressable accessibilityRole="button" onPress={load} hitSlop={8}>
+            <Text style={styles.offlineRetry}>重试</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {state.status === 'loading' ? <WLLoadingState fill message="正在加载行程…" /> : null}
 
@@ -182,6 +193,18 @@ function CardGap() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
+  offline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    marginHorizontal: SIDE_PADDING,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.bgMuted,
+  },
+  offlineText: { ...typography.caption, color: colors.ink, flex: 1 },
+  offlineRetry: { ...typography.caption, color: colors.primary, fontWeight: '600' },
   tabs: { paddingHorizontal: SIDE_PADDING, paddingVertical: space.sm, gap: space.sm },
   tab: {
     alignItems: 'center',
