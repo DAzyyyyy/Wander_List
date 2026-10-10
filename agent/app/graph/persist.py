@@ -135,7 +135,9 @@ def plan_to_item_rows(plan: Plan, itinerary_id: str) -> list[dict]:
             rows.append(
                 {
                     "itinerary_id": itinerary_id,
-                    "day_index": dp.day_index,
+                    # 排期内部 day_index 从 0 开始（start_date + day_index）；
+                    # 表里约定从 1 开始（docs/design/database/schema.md），只在写库这一处换算
+                    "day_index": dp.day_index + 1,
                     "sort_order": sort_order,
                     **ITEM_DEFAULTS,
                     **row,

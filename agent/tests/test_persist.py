@@ -83,7 +83,9 @@ def test_item_rows_match_schema():
     assert all(r["kind"] in {"poi", "meal"} for r in rows)
     assert sum(r["kind"] == "poi" for r in rows) == 9
 
-    for day in range(3):
+    # itinerary_items.day_index 从 1 开始（schema.md），A 的行程页按 dayIndex - 1 算日期
+    assert {r["day_index"] for r in rows} == {1, 2, 3}
+    for day in (1, 2, 3):
         day_rows = [r for r in rows if r["day_index"] == day]
         assert [r["sort_order"] for r in day_rows] == list(range(len(day_rows)))
         starts = [r["start_time"] for r in day_rows]
