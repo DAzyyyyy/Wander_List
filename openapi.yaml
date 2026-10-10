@@ -463,6 +463,42 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/POI" }
 
+  /api/photos/{provider}/{poiId}:
+    get:
+      tags: [Search]
+      summary: POI 封面图代理
+      description: >-
+        302 重定向到实际图片地址，不直接返回图片二进制。Google 的 photo_url 故意不在
+        POI 里直接给（Places Photo 媒体接口要把 API key 拼进 URL 才能取图，直接给客户端
+        会暴露共用 key），这个接口在服务端换好实际图片地址再转发，key 不会出现在任何
+        返回给客户端的内容里。高德的 photo_url 本来就是公开链接，直接透传。
+        依赖 poi_cache 里有这个 POI 的记录（TTL 7 天），查不到就 404——不是所有查询路径
+        都会写 poi_cache（见 providers/cache.py），这是已知限制。
+      operationId: getPoiPhoto
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema: { type: string, enum: [amap, google] }
+        - name: poiId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: w
+          in: query
+          required: false
+          description: 期望的最大图片宽度（像素）
+          schema: { type: integer, default: 480, example: 480 }
+      responses:
+        "302":
+          description: 重定向到实际图片地址
+        "404":
+          description: 没有这个 POI 的缓存记录，或者这个 POI 没有封面图
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "504": { $ref: "#/components/responses/ProviderTimeout" }
+
   /api/expenses:
     post:
       tags: [Expenses]
