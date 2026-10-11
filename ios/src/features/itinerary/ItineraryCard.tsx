@@ -1,10 +1,12 @@
 // 行程卡片 v1（Task 2.15）：静态展示。一键修改（⋯）、地图、翻转动画留到 Phase 3。
 // 封面：itinerary_items 里没有图片地址（图在 poi_cache，客户端读不到），先用按类型配色的占位封面。
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
 import type { ItineraryItem, ItineraryItemKind } from '@/core/models';
 import { formatDuration, formatTicketPrice, formatTimeRange } from './format';
+import type { PhotoSource } from './photo';
 
 const KIND_STYLE: Record<ItineraryItemKind, { emoji: string; label: string; bg: string }> = {
   poi: { emoji: '📍', label: '景点', bg: colors.primarySoft },
@@ -20,9 +22,11 @@ type Props = {
   total: number;
   nextStop: { title: string; distance: string } | null;
   width: number;
+  photo?: PhotoSource | null; // 有就盖在占位封面上；加载失败（404 / 离线）自动退回占位
 };
 
-export function ItineraryCard({ item, position, total, nextStop, width }: Props) {
+export function ItineraryCard({ item, position, total, nextStop, width, photo }: Props) {
+  const [photoFailed, setPhotoFailed] = useState(false);
   const kind = KIND_STYLE[item.kind];
   const time = formatTimeRange(item.start_time, item.end_time);
   const duration = formatDuration(item.duration_min);
@@ -32,6 +36,15 @@ export function ItineraryCard({ item, position, total, nextStop, width }: Props)
     <View style={[styles.card, { width }]}>
       <View style={[styles.cover, { backgroundColor: kind.bg }]}>
         <Text style={styles.coverEmoji}>{kind.emoji}</Text>
+        {photo && !photoFailed ? (
+          <Image
+            source={{ uri: photo.uri, headers: photo.headers }}
+            style={styles.coverImage}
+            resizeMode="cover"
+            onError={() => setPhotoFailed(true)}
+            accessibilityIgnoresInvertColors
+          />
+        ) : null}
         <View style={styles.position}>
           <Text style={styles.positionText}>
             {kind.label} · {position}/{total}
@@ -114,7 +127,9 @@ const styles = StyleSheet.create({
     borderTopRightRadius: radius.lg,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
+  coverImage: { ...StyleSheet.absoluteFill },
   coverEmoji: { fontSize: 64 },
   position: {
     position: 'absolute',

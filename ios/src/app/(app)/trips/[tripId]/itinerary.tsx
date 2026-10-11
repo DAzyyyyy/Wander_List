@@ -19,8 +19,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, space, typography, WLEmptyState, WLLoadingState } from '@/core/design-system';
 import type { ItineraryItem } from '@/core/models';
 import { loadItinerary } from '@/features/itinerary/api';
+import { config } from '@/core/config';
+import { supabase } from '@/core/supabase/client';
 import { dayDateLabel, groupByDay, nextStopHint } from '@/features/itinerary/format';
 import { ItineraryCard } from '@/features/itinerary/ItineraryCard';
+import { poiPhotoSource } from '@/features/itinerary/photo';
 import { useDayTransition } from '@/features/itinerary/useDayTransition';
 import { formatCachedAgo, type LoadResult } from '@/features/itinerary/offlineCache';
 import { PageHeader } from '@/features/profile/PageHeader';
@@ -42,6 +45,7 @@ export default function ItineraryScreen() {
   const [cardIndex, setCardIndex] = useState(0);
   const listRef = useRef<FlatList<ItineraryItem>>(null);
   const transition = useDayTransition();
+  const [token, setToken] = useState<string | undefined>();
 
   const load = useCallback(async () => {
     setState({ status: 'loading' });
@@ -56,6 +60,11 @@ export default function ItineraryScreen() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // 封面图走带登录态的后端接口，Image 的 header 要手动带 token
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setToken(data.session?.access_token));
+  }, []);
 
   const days = useMemo(() => (state.status === 'ready' ? groupByDay(state.data.items) : []), [state]);
   const day = days.find((d) => d.dayIndex === dayIndex) ?? days[0];
@@ -188,6 +197,7 @@ export default function ItineraryScreen() {
                 total={day.items.length}
                 nextStop={nextStopHint(day.items, index)}
                 width={cardWidth}
+                photo={poiPhotoSource(item, state.data.trip.market, token, config.apiBaseUrl)}
               />
             )}
           />
