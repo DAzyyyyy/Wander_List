@@ -4,6 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   FlatList,
   Pressable,
   ScrollView,
@@ -20,6 +21,7 @@ import type { ItineraryItem } from '@/core/models';
 import { loadItinerary } from '@/features/itinerary/api';
 import { dayDateLabel, groupByDay, nextStopHint } from '@/features/itinerary/format';
 import { ItineraryCard } from '@/features/itinerary/ItineraryCard';
+import { useDayTransition } from '@/features/itinerary/useDayTransition';
 import { formatCachedAgo, type LoadResult } from '@/features/itinerary/offlineCache';
 import { PageHeader } from '@/features/profile/PageHeader';
 
@@ -39,6 +41,7 @@ export default function ItineraryScreen() {
   const [dayIndex, setDayIndex] = useState<number | null>(null); // null = 用第一天
   const [cardIndex, setCardIndex] = useState(0);
   const listRef = useRef<FlatList<ItineraryItem>>(null);
+  const transition = useDayTransition();
 
   const load = useCallback(async () => {
     setState({ status: 'loading' });
@@ -61,9 +64,13 @@ export default function ItineraryScreen() {
   const snap = cardWidth + CARD_GAP;
 
   function selectDay(index: number) {
-    setDayIndex(index);
-    setCardIndex(0);
-    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    const current = day?.dayIndex ?? index;
+    if (index === current) return;
+    transition.run(current, index, () => {
+      setDayIndex(index);
+      setCardIndex(0);
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    });
   }
 
   function onScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
@@ -160,6 +167,7 @@ export default function ItineraryScreen() {
             </ScrollView>
           </View>
 
+          <Animated.View style={[styles.swap, transition.style]}>
           <FlatList
             ref={listRef}
             data={day.items}
@@ -189,6 +197,7 @@ export default function ItineraryScreen() {
               <View key={item.id} style={[styles.dot, i === cardIndex && styles.dotActive]} />
             ))}
           </View>
+          </Animated.View>
         </>
       ) : null}
     </SafeAreaView>
@@ -227,6 +236,7 @@ const styles = StyleSheet.create({
   tabTitleSelected: { color: colors.white },
   tabDate: { ...typography.caption, color: colors.inkSecondary },
   tabDateSelected: { color: colors.white },
+  swap: { flex: 1 },
   list: { flex: 1 },
   listContent: { paddingHorizontal: SIDE_PADDING, paddingVertical: space.md },
   gap: { width: CARD_GAP },
