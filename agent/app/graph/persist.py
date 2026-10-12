@@ -51,16 +51,34 @@ def _hhmm(value: str | None, default: str) -> str:
     return value[:5] if value else default
 
 
-def trip_to_ctx(trip: dict, profile: dict | None, fixture_meta: dict) -> TripContext:
-    """trips 行 + 行程发起人的 profiles 行 → TripContext。"""
+def trip_base(trip: dict, fixture_meta: dict | None = None) -> tuple[float, float] | None:
+    """出发点优先级：用户选的酒店（D 的 #46 写 base_lat/lng）> 目的地坐标 > fixture 默认值。"""
+    for lat_key, lng_key in (("base_lat", "base_lng"), ("dest_lat", "dest_lng")):
+        if trip.get(lat_key) is not None and trip.get(lng_key) is not None:
+            return float(trip[lat_key]), float(trip[lng_key])
+    base = (fixture_meta or {}).get("default_base") or {}
+    if base.get("lat") is not None and base.get("lng") is not None:
+        return float(base["lat"]), float(base["lng"])
+    return None
+
+
+def trip_to_ctx(
+    trip: dict,
+    profile: dict | None,
+    fixture_meta: dict | None = None,
+    *,
+    fallback_base: tuple[float, float] | None = None,
+) -> TripContext:
+    """trips 行 + 行程发起人的 profiles 行 → TripContext。
+
+    fallback_base：trip 自己没有坐标时用（真实城市传候选景点的中心点）。
+    """
     start = date.fromisoformat(trip["start_date"])
     end = date.fromisoformat(trip["end_date"])
     profile = profile or {}
 
-    base = fixture_meta.get("default_base", {})
-    base_lat = trip.get("base_lat") or trip.get("dest_lat") or base.get("lat")
-    base_lng = trip.get("base_lng") or trip.get("dest_lng") or base.get("lng")
-    if base_lat is None or base_lng is None:
+    base = trip_base(trip, fixture_meta) or fallback_base
+    if base is None:
         raise PlanningError("NO_BASE_LOCATION", "trip 没有住宿或目的地坐标")
 
     return TripContext(
@@ -69,12 +87,17 @@ def trip_to_ctx(trip: dict, profile: dict | None, fixture_meta: dict) -> TripCon
         start_date=start,
         days=(end - start).days + 1,
         pace=profile.get("pace") or "balanced",
-        base_lat=float(base_lat),
-        base_lng=float(base_lng),
+        base_lat=base[0],
+        base_lng=base[1],
         interests=list(profile.get("interests") or []),
         daily_start=_hhmm(profile.get("daily_start"), "09:00"),
         daily_end=_hhmm(profile.get("daily_end"), "21:00"),
     )
+
+
+def fixture_key(city: str) -> str | None:
+    """有手写 fixture 的城市（Provider 挂了时的兜底），没有返回 None。"""
+    return SUPPORTED_FIXTURE_CITIES.get(city)
 
 
 def fixture_for_city(city: str) -> str:
@@ -166,6 +189,7 @@ def run_success_update(plan: Plan) -> dict:
             "reasons": plan.meta.get("reasons"),
             "replan_attempts": plan.meta.get("replan_attempts"),
             "violations": len(plan.violations),
+            "candidates": plan.meta.get("candidates"),  # 来源 provider / fixture，排查用
         },
     }
 

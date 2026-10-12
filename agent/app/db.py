@@ -78,6 +78,11 @@ class SupabaseRepo:
     async def aclose(self) -> None:
         await self._client.aclose()
 
+    @property
+    def rest(self) -> httpx.AsyncClient:
+        """PostgREST 客户端（base_url 已是 /rest/v1，带 service_role），给 B 的 CachingPOIProvider 用。"""
+        return self._client
+
     async def _get(self, path: str, params: dict) -> list[dict]:
         resp = await self._client.get(path, params=params)
         _check(resp)
@@ -162,6 +167,17 @@ class SupabaseRepo:
             },
         )
         return rows[0]["id"]
+
+    async def cache_pois(self, rows: list[dict]) -> None:
+        """只插入 poi_cache 里还没有的 POI，已有的不覆盖（见 candidates.poi_cache_rows）。"""
+        if not rows:
+            return
+        resp = await self._client.post(
+            "/poi_cache",
+            json=rows,
+            headers={"Prefer": "resolution=ignore-duplicates,return=minimal"},
+        )
+        _check(resp)
 
     async def update_run(self, run_id: str, values: dict) -> None:
         await self._update("agent_runs", {"id": f"eq.{run_id}"}, values)

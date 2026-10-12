@@ -58,9 +58,17 @@ def travel_min(lat1: float, lng1: float, lat2: float, lng2: float) -> int:
 
 
 def priority(poi: POI, interests: list[str]) -> float:
-    """优先级 = 评分 × 兴趣匹配。Phase 1 兴趣匹配先按 category 粗匹配。"""
-    match = 1.2 if interests and poi.category in interests else 1.0
-    return poi.effective_rating * match
+    """优先级 = 评分 × 兴趣匹配。
+
+    兴趣匹配看两处：按兴趣搜出来时打的 tags（nature/history/...），
+    以及 category（兼容 shopping 这种两套词恰好重合的情况）。
+    LLM 推荐并经地图核实的景点（tag "recommended"）再加成：补位搜索里的社区公园
+    评分也可能很高，不加成会把名胜挤出行程。fixture 没有 tags，不受影响。
+    """
+    wanted = set(interests)
+    matched = bool(wanted) and (poi.category in wanted or bool(wanted & set(poi.tags)))
+    boost = (1.2 if matched else 1.0) * (1.25 if "recommended" in poi.tags else 1.0)
+    return poi.effective_rating * boost
 
 
 # ---- 1. cluster_by_geo ---------------------------------------------------------

@@ -7,6 +7,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api import itinerary as api
+from providers import ProviderError
+from providers.models import POI as ProviderPOI
 
 TRIP_ID = "0789ee4f-058b-41c8-8b91-167f0e083cb6"
 OWNER = "6c5ae630-f3b1-462c-9f94-77851288a1cc"
@@ -63,6 +65,13 @@ class FakeRepo:
     async def update_run(self, run_id, values):
         self.db["runs"][run_id].update(values)
 
+    @property
+    def rest(self):
+        return None
+
+    async def cache_pois(self, rows):
+        self.db["poi_cache"].extend(rows)
+
     async def save_itinerary(self, trip_id, run_id, generated_by, item_rows_for):
         for i in self.db["itineraries"]:
             if i["trip_id"] == trip_id:
@@ -98,7 +107,38 @@ BASE_DB = {
     "runs": {},
     "itineraries": [],
     "items": [],
+    "poi_cache": [],
 }
+
+
+def no_provider(trip, repo):
+    """默认没有真实 Provider（也防止开发机上 export 了 key 时测试去打真实接口）。"""
+    raise ProviderError("PROVIDER_UNAVAILABLE", "测试里不接真实 Provider", status_code=503)
+
+
+class FakeTokyoProvider:
+    """东京 12 个景点，排成一圈，全天开放。"""
+
+    def __init__(self):
+        self.calls = []
+
+    async def search(self, city, category, keyword, limit):
+        self.calls.append((city, category, keyword))
+        if keyword:
+            return []
+        return [
+            ProviderPOI(
+                provider="google",
+                poi_id=f"tokyo-{i}",
+                name=f"东京景点{i}",
+                category="attraction",
+                lat=35.68 + 0.01 * (i % 4),
+                lng=139.76 + 0.01 * (i // 4),
+                rating=4.0 + i / 100,
+                raw={"photos": [{"name": f"places/tokyo-{i}/photos/x"}]},
+            )
+            for i in range(12)
+        ][:limit]
 
 
 @pytest.fixture
@@ -110,7 +150,11 @@ def env():
     app.dependency_overrides[api.current_user] = lambda: who["user"]
     app.dependency_overrides[api.get_repo_factory] = lambda: lambda: FakeRepo(db)
     app.dependency_overrides[api.get_llm] = lambda: None  # 不打真实 LLM，走模板
-    return TestClient(app), db, who
+    provider = {"factory": no_provider}
+    app.dependency_overrides[api.get_poi_provider_factory] = lambda: provider["factory"]
+    client = TestClient(app)
+    client.provider = provider
+    return client, db, who
 
 
 def test_generate_then_poll_succeeds(env):
@@ -153,14 +197,48 @@ def test_non_member_gets_404(env):
     assert r.json()["detail"]["code"] == "TRIP_NOT_FOUND"
 
 
-def test_unsupported_city_marks_run_failed(env):
+def test_city_without_provider_or_fixture_marks_run_failed(env):
     client, db, _ = env
     db["trips"][TRIP_ID]["destination_city"] = "东京"
     r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
     run = client.get(f"/api/agent/runs/{r.json()['run_id']}").json()
     assert run["status"] == "failed"
-    assert run["error_code"] == "UNSUPPORTED_CITY"  # iOS 靠这个字段区分失败原因，不能只存库不返回
-    assert db["runs"][r.json()["run_id"]]["error_code"] == "UNSUPPORTED_CITY"
+    assert run["error_code"] == "PROVIDER_UNAVAILABLE"  # iOS 靠这个字段区分失败原因
+    assert db["runs"][r.json()["run_id"]]["error_code"] == "PROVIDER_UNAVAILABLE"
+
+
+def test_chengdu_falls_back_to_fixture_when_provider_down(env):
+    client, db, _ = env
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    run = client.get(f"/api/agent/runs/{r.json()['run_id']}").json()
+    assert run["status"] == "succeeded"
+    stored = db["runs"][r.json()["run_id"]]
+    assert stored["node_timings"]["candidates"]["source"] == "fixture"
+    assert db["poi_cache"] == []  # fixture 的 poi_id 是假的，不能写进缓存
+
+
+def test_real_provider_city_generates_and_caches_selected_pois(env):
+    client, db, _ = env
+    fake = FakeTokyoProvider()
+    client.provider["factory"] = lambda trip, repo: fake
+    db["trips"][TRIP_ID].update(
+        {"destination_city": "东京", "market": "overseas", "destination_country": "JP"}
+    )
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    run = client.get(f"/api/agent/runs/{r.json()['run_id']}").json()
+    assert run["status"] == "succeeded", db["runs"]
+
+    pois = [i for i in db["items"] if i["kind"] == "poi"]
+    assert len(pois) == 9
+    assert all(i["poi_id"].startswith("tokyo-") for i in pois)
+    assert {i["day_index"] for i in db["items"]} == {1, 2, 3}
+
+    # 选中的 9 个都进了 poi_cache，category 留空，不污染 B 的分类缓存
+    cached = {row["poi_id"]: row for row in db["poi_cache"]}
+    assert set(cached) == {i["poi_id"] for i in pois}
+    assert all(row["category"] is None and row["provider"] == "google" for row in cached.values())
+    assert all("tags" not in row["payload"] for row in cached.values())
+    assert all(row["payload"]["raw"]["photos"] for row in cached.values())  # 封面图代理从 raw 取图
 
 
 def test_succeeded_run_has_no_error_code(env):
@@ -214,6 +292,7 @@ def test_auth_header_required_and_verified(monkeypatch):
         lambda: FakeRepo(copy.deepcopy(BASE_DB))
     )
     app.dependency_overrides[api.get_llm] = lambda: None
+    app.dependency_overrides[api.get_poi_provider_factory] = lambda: no_provider
     client = TestClient(app)
 
     r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
