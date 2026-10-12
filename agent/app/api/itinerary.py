@@ -14,10 +14,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, Header
 from pydantic import BaseModel
 
 from app.db import AuthError, SupabaseConfig, SupabaseRepo, verify_user
+from app.errors import AgentError
 from app.graph.candidates import (
     build_raw_provider,
     candidate_center,
@@ -82,9 +83,9 @@ async def current_user(
         raise _err(401, "UNAUTHENTICATED", "JWT 无效或已过期") from e
 
 
-def _err(status: int, code: str, message: str) -> HTTPException:
-    # TODO(C): 和 backend/app/errors.py 的错误体格式对齐（A 的 errorCodes.ts 按 code 分支）
-    return HTTPException(status_code=status, detail={"code": code, "message": message})
+def _err(status: int, code: str, message: str, *, retriable: bool = False) -> AgentError:
+    # 错误体格式见 app/errors.py：{"error": {code, message, retriable}}，和 backend / openapi 一致
+    return AgentError(status, code, message, retriable=retriable)
 
 
 def _valid_uuid(value: str) -> None:

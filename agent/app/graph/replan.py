@@ -1,0 +1,283 @@
+"""Task 3.1 replan：只改一天，其余不动。纯函数，不碰网络，方便单测。
+
+四种 action（契约见 openapi.yaml /api/itinerary/replan）：
+- replace：同一位置换成附近一个同类景点，后面的时间顺延
+- remove：删掉，后面的时间前移
+- shift_time：把这一站固定到指定开始时间，其他站围绕它重排时间
+- insert：把一个新 POI 插进某一天，位置选「当天总通勤增加最少」的
+
+共同规则：
+- 只动目标那一天；locked=true 的 item 时间不变（排期里当作固定时间）
+- 用餐（午餐 / 晚餐）由排期重新算，和生成时同一套逻辑
+- 不调 LLM：P50 要 < 3 秒；新景点的理由用模板
+- 返回要写库的增删改，和受影响的 item id（前端只刷新这些卡片）
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import timedelta
+
+from app.graph.format_output import template_reason
+from app.graph.models import POI, PlannedItem, TripContext, to_hhmm, to_min
+from app.graph.nodes import _simulate, priority, travel_min
+from app.graph.persist import MEAL_TITLE
+
+MEAL_KIND_BY_TITLE = {v: k for k, v in MEAL_TITLE.items()}
+REPLACE_TRIES = 10  # 最多试 10 个候选，控制在 P50 < 3s 内
+
+
+class ReplanError(Exception):
+    def __init__(self, status: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+Sim = tuple[list[PlannedItem], list[tuple[str, int, int]], int]
+
+
+@dataclass
+class Changes:
+    updates: list[tuple[str, dict]] = field(default_factory=list)  # (item_id, 改动的列)
+    inserts: list[dict] = field(default_factory=list)
+    deletes: list[str] = field(default_factory=list)
+    hidden_ids: set[str] = field(default_factory=set)  # locked 行：只改 sort_order，不进 affected
+    target_row_id: str | None = None  # 返回给前端的那个 item（replace / shift_time 原地更新）
+    target_poi_id: str | None = None  # insert 的新行写库后才有 id，靠 poi_id 找回
+
+
+# ---- 行 ↔ POI ------------------------------------------------------------------
+
+
+def _hhmm(v: str | None) -> str | None:
+    return v[:5] if v else None
+
+
+def row_to_poi(row: dict, provider: str) -> POI:
+    """itinerary_items 的 poi 行 → 排期用的 POI。游玩时长用行里的实际时长。"""
+    return POI.from_dict(
+        {
+            "provider": provider,
+            "poi_id": row["poi_id"],
+            "name": row["title"],
+            "category": "attraction",
+            "lat": row["lat"],
+            "lng": row["lng"],
+            "rating": float(row["rating"]) if row.get("rating") is not None else None,
+            "opening_hours": row.get("opening_hours"),
+            "ticket_price_cents": row.get("ticket_price_cents"),
+            "needs_reservation": row.get("needs_reservation", False),
+            "needs_ticket": row.get("needs_ticket", False),
+            "avg_duration_min": row.get("duration_min"),
+            "deep_link": row.get("booking_url"),
+        }
+    )
+
+
+def poi_values(p: POI, reason: str | None) -> dict:
+    """新景点 / 替换后的景点写进 itinerary_items 的列（和 persist.plan_to_item_rows 一致）。"""
+    return {
+        "kind": "poi",
+        "title": p.name,
+        "poi_id": p.poi_id,
+        "lat": p.lat,
+        "lng": p.lng,
+        "needs_reservation": p.needs_reservation,
+        "needs_ticket": p.needs_ticket,
+        "opening_hours": p.opening_hours,
+        "ticket_price_cents": p.ticket_price_cents,
+        "rating": round(p.rating, 1) if p.rating is not None else None,
+        "booking_url": p.deep_link,
+        "notes": reason,
+    }
+
+
+def day_rows(rows: list[dict], day_index: int) -> list[dict]:
+    return sorted((r for r in rows if r["day_index"] == day_index), key=lambda r: r["sort_order"])
+
+
+def poi_rows(rows: list[dict]) -> list[dict]:
+    return [r for r in rows if r["kind"] == "poi" and r.get("poi_id")]
+
+
+def locked_pins(rows: list[dict]) -> dict[str, tuple[int, int]]:
+    return {
+        r["poi_id"]: (to_min(_hhmm(r["start_time"])), to_min(_hhmm(r["end_time"])))
+        for r in poi_rows(rows)
+        if r.get("locked") and r.get("start_time") and r.get("end_time")
+    }
+
+
+def _sim(pois: list[POI], ctx: TripContext, day0: int, pins: dict) -> Sim | None:
+    return _simulate(tuple(pois), ctx, day0, pinned=pins or None)
+
+
+# ---- 四种 action -----------------------------------------------------------------
+
+
+def plan_remove(rows: list[dict], target: dict, ctx: TripContext, day0: int, provider: str) -> Sim:
+    pois = [row_to_poi(r, provider) for r in poi_rows(rows) if r["id"] != target["id"]]
+    sim = _sim(pois, ctx, day0, locked_pins(rows))
+    if sim is None:  # 删掉一站一般只会更宽松；真排不下说明锁定的站和别的站冲突
+        raise ReplanError(409, "DAY_FULL", "删掉之后这一天的时间排不开了")
+    return sim
+
+
+def plan_replace(
+    rows: list[dict],
+    target: dict,
+    candidates: list[POI],
+    ctx: TripContext,
+    day0: int,
+    provider: str,
+) -> tuple[POI, Sim]:
+    """同一位置换成候选里第一个排得下的（候选已按优先级、距离排好序）。"""
+    current = poi_rows(rows)
+    idx = next(i for i, r in enumerate(current) if r["id"] == target["id"])
+    base = [row_to_poi(r, provider) for r in current]
+    pins = locked_pins(rows)
+    for cand in candidates[:REPLACE_TRIES]:
+        sim = _sim([*base[:idx], cand, *base[idx + 1 :]], ctx, day0, pins)
+        if sim is not None:
+            return cand, sim
+    raise ReplanError(409, "NO_ALTERNATIVE", "附近没有能排进这个时段的同类景点")
+
+
+def plan_insert(rows: list[dict], new_poi: POI, ctx: TripContext, day0: int, provider: str) -> Sim:
+    """试每个插入位置，选当天总通勤最短的；平局选结束最早的。"""
+    base = [row_to_poi(r, provider) for r in poi_rows(rows)]
+    pins = locked_pins(rows)
+    best, best_key = None, None
+    for i in range(len(base) + 1):
+        sim = _sim([*base[:i], new_poi, *base[i:]], ctx, day0, pins)
+        if sim is None:
+            continue
+        items, _, travel = sim
+        key = (travel, items[-1].end_min)
+        if best_key is None or key < best_key:
+            best, best_key = sim, key
+    if best is None:
+        raise ReplanError(409, "DAY_FULL", "这一天排不下了，换一天试试")
+    return best
+
+
+def plan_shift(
+    rows: list[dict], target: dict, start_hhmm: str, ctx: TripContext, day0: int, provider: str
+) -> Sim:
+    """顺序不变，把这一站固定在新的开始时间，其他站围绕它重排。"""
+    poi = row_to_poi(target, provider)
+    start = to_min(start_hhmm)
+    end = start + poi.duration_min
+    d = ctx.start_date + timedelta(days=day0)
+    if not any(o <= start and end <= c for o, c in poi.windows_on(d)):
+        raise ReplanError(409, "DAY_FULL", f"{start_hhmm} 不在这个景点的开放时间内")
+    if start < to_min(ctx.daily_start) or end > to_min(ctx.daily_end):
+        raise ReplanError(409, "DAY_FULL", f"{start_hhmm} 超出了每天的出行时间")
+    pins = {**locked_pins(rows), poi.poi_id: (start, end)}
+    pois = [row_to_poi(r, provider) for r in poi_rows(rows)]
+    sim = _sim(pois, ctx, day0, pins)
+    if sim is None:
+        raise ReplanError(409, "DAY_FULL", "改到这个时间后，前后的景点赶不上了")
+    return sim
+
+
+def rank_replacements(
+    found: list[POI], target: dict, exclude_ids: set[str], ctx: TripContext
+) -> list[POI]:
+    """附近搜到的候选：去掉行程里已有的，按「优先级高、离原景点近」排序。"""
+    lat, lng = target["lat"], target["lng"]
+    pool = [p for p in found if p.poi_id not in exclude_ids]
+    return sorted(
+        pool,
+        key=lambda p: (
+            -priority(p, ctx.interests),
+            travel_min(lat, lng, p.lat, p.lng),
+            p.poi_id,
+        ),
+    )
+
+
+# ---- 结果 → 写库的改动 ------------------------------------------------------------
+
+
+def diff_day(
+    rows: list[dict],
+    sim: Sim,
+    itinerary_id: str,
+    day_index: int,
+    *,
+    replaced: tuple[str, POI] | None = None,
+    removed_id: str | None = None,
+) -> Changes:
+    """对比当天的旧行和新排期，算出最少的增删改。
+
+    replaced=(原行 id, 新 POI)：原地更新那一行（id 不变，前端卡片直接翻转）。
+    排期里出现、但当天没有对应行的 POI → 新插入（insert）。
+    """
+    items, meals, _ = sim
+    ch = Changes()
+    by_poi = {r["poi_id"]: r for r in poi_rows(rows)}
+    row_by_id = {r["id"]: r for r in rows}
+    if replaced:
+        by_poi[replaced[1].poi_id] = row_by_id[replaced[0]]
+        ch.target_row_id = replaced[0]
+    if removed_id:
+        ch.deletes.append(removed_id)
+
+    timeline: list[tuple[int, str, dict | None, dict]] = []  # (开始分钟, 类别, 旧行, 新值)
+    for it in items:
+        old = by_poi.get(it.poi.poi_id)
+        values = {
+            "start_time": it.start,
+            "end_time": it.end,
+            "duration_min": it.end_min - it.start_min,
+        }
+        if old is None or (replaced and old["id"] == replaced[0]):
+            values.update(poi_values(it.poi, template_reason(it)))
+            if old is None:
+                ch.target_poi_id = it.poi.poi_id
+        timeline.append((it.start_min, "poi", old, values))
+
+    old_meals = [r for r in rows if r["kind"] == "meal"]
+    for kind, s, e in meals:
+        title = MEAL_TITLE.get(kind, "用餐")
+        old = next((r for r in old_meals if r["title"] == title), None)
+        if old is not None:
+            old_meals.remove(old)
+        values = {"start_time": to_hhmm(s), "end_time": to_hhmm(e), "duration_min": e - s}
+        if old is None:
+            values.update({"kind": "meal", "title": title})
+        timeline.append((s, "meal", old, values))
+    ch.deletes.extend(r["id"] for r in old_meals)  # 这次排期里没有这顿饭了
+
+    # 交通 / 住宿 / 自由活动这些行排期不管，按原时间留在时间线里
+    for r in rows:
+        if r["kind"] not in ("poi", "meal"):
+            t = to_min(_hhmm(r["start_time"])) if r.get("start_time") else 24 * 60
+            timeline.append((t, "other", r, {}))
+
+    timeline.sort(key=lambda x: (x[0], x[1] != "meal"))
+    for sort_order, (_, _, old, values) in enumerate(timeline):
+        values = {**values, "sort_order": sort_order}
+        if old is None:
+            ch.inserts.append(
+                {"itinerary_id": itinerary_id, "day_index": day_index, "locked": False, **values}
+            )
+            continue
+        changed = {k: v for k, v in values.items() if _norm(old.get(k)) != _norm(v)}
+        if not changed:
+            continue
+        ch.updates.append((old["id"], changed))
+        if old.get("locked"):
+            ch.hidden_ids.add(old["id"])
+    return ch
+
+
+def _norm(v):
+    if isinstance(v, str) and len(v) == 8 and v[2] == ":" and v[5] == ":":
+        return v[:5]  # Postgres time "09:00:00" vs 我们写的 "09:00"
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    return v
