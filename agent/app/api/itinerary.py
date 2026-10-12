@@ -11,17 +11,26 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException
 from pydantic import BaseModel
 
 from app.db import AuthError, SupabaseConfig, SupabaseRepo, verify_user
-from app.graph.models import POI, load_fixture
+from app.graph.candidates import (
+    build_raw_provider,
+    candidate_center,
+    fetch_candidates,
+    poi_cache_rows,
+    provider_name_for_trip,
+    within_radius,
+)
+from app.graph.models import POI, Plan, load_fixture
 from app.graph.persist import (
     RUNNING_MARKER,
     PlanningError,
-    fixture_for_city,
+    fixture_key,
     plan_to_item_rows,
     run_status,
     run_success_update,
@@ -29,6 +38,7 @@ from app.graph.persist import (
 )
 from app.graph.pipeline import generate
 from app.llm.router import LLMRouter
+from providers import CachingPOIProvider, POIProvider, ProviderError
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -48,6 +58,16 @@ def get_repo_factory():
 
 def get_llm() -> LLMRouter | None:
     return LLMRouter()
+
+
+def build_poi_provider(trip: dict, repo: SupabaseRepo) -> POIProvider:
+    """真实 Provider，外面包一层 poi_cache 缓存。缺 key 抛 ProviderError。"""
+    return CachingPOIProvider(build_raw_provider(provider_name_for_trip(trip)), repo.rest)
+
+
+def get_poi_provider_factory():
+    """返回 (trip, repo) -> POIProvider 的工厂；测试里替换成假的。"""
+    return build_poi_provider
 
 
 async def current_user(
@@ -89,6 +109,7 @@ async def generate_itinerary(
     user_id: Annotated[str, Depends(current_user)],
     repo_factory: Annotated[object, Depends(get_repo_factory)],
     llm: Annotated[LLMRouter | None, Depends(get_llm)],
+    poi_provider_factory: Annotated[object, Depends(get_poi_provider_factory)],
 ) -> dict:
     _valid_uuid(body.trip_id)
     repo = repo_factory()
@@ -102,7 +123,9 @@ async def generate_itinerary(
     finally:
         await repo.aclose()
 
-    background.add_task(run_generation, run_id, body.trip_id, repo_factory, llm)
+    background.add_task(
+        run_generation, run_id, body.trip_id, repo_factory, llm, poi_provider_factory
+    )
     return {"run_id": run_id, "status": "running"}
 
 
@@ -141,17 +164,36 @@ async def get_run(
 # ---- 后台任务 -------------------------------------------------------------------
 
 
-async def run_generation(run_id: str, trip_id: str, repo_factory, llm: LLMRouter | None) -> None:
+async def run_generation(
+    run_id: str,
+    trip_id: str,
+    repo_factory,
+    llm: LLMRouter | None,
+    poi_provider_factory=build_poi_provider,
+) -> None:
     repo = repo_factory()
     try:
         trip = await repo.get_trip(trip_id)
         if trip is None:
             raise PlanningError("TRIP_NOT_FOUND", "trip 已被删除")
-        pois, meta = load_fixture(fixture_for_city(trip["destination_city"]))
         profile = await repo.get_profile(trip["owner_id"])
-        ctx = trip_to_ctx(trip, profile, meta)
 
-        plan = await generate(ctx, _candidates(pois), llm)
+        candidates, fixture_meta, cand_meta = await _load_candidates(
+            trip, profile, repo, poi_provider_factory, llm
+        )
+        source = cand_meta["source"]
+        ctx = trip_to_ctx(
+            trip,
+            profile,
+            fixture_meta,
+            fallback_base=candidate_center(candidates, _top_n(trip, profile)),
+        )
+        if source == "provider":
+            candidates = within_radius(candidates, (ctx.base_lat, ctx.base_lng))
+            cand_meta["within_radius"] = len(candidates)
+
+        plan = await generate(ctx, candidates, llm)
+        plan.meta["candidates"] = cand_meta
         if plan.violations:
             raise PlanningError("CONSTRAINT_VIOLATION", f"{len(plan.violations)} violations")
         if not any(dp.items for dp in plan.days):
@@ -165,6 +207,8 @@ async def run_generation(run_id: str, trip_id: str, repo_factory, llm: LLMRouter
             item_rows_for=lambda itinerary_id: plan_to_item_rows(plan, itinerary_id),
         )
         await repo.update_run(run_id, update)
+        if source == "provider":
+            await _cache_selected_pois(repo, plan)
     except PlanningError as e:
         log.warning("generation_failed: run=%s code=%s %s", run_id, e.code, e)
         await _mark_failed(repo, run_id, e.code)
@@ -175,9 +219,47 @@ async def run_generation(run_id: str, trip_id: str, repo_factory, llm: LLMRouter
         await repo.aclose()
 
 
-def _candidates(pois: list[POI]) -> list[POI]:
-    # Phase 1 候选直接来自 fixture；Phase 2 换成 B 的 POIProvider
-    return list(pois)
+async def _load_candidates(
+    trip: dict, profile: dict | None, repo, poi_provider_factory, llm: LLMRouter | None
+) -> tuple[list[POI], dict | None, dict]:
+    """返回 (候选, fixture_meta, 候选 meta)。meta["source"] 是 provider 或 fixture。
+
+    Provider 不可用（缺 key / 超时 / 一个候选都没有）时：有 fixture 的城市（成都）
+    回退 fixture，保证现场断网也能演示；其他城市失败，错误码 PROVIDER_UNAVAILABLE。
+    """
+    # 拉候选只用到 city / days / pace / interests，出发点这时还不知道，先放个占位
+    ctx = trip_to_ctx(trip, profile, fallback_base=(0.0, 0.0))
+    try:
+        provider = poi_provider_factory(trip, repo)
+        candidates, meta = await fetch_candidates(provider, provider_name_for_trip(trip), ctx, llm)
+        if candidates:
+            return candidates, None, {"source": "provider", **meta}
+        reason = "no_candidates"
+    except ProviderError as e:
+        reason = e.code
+        log.warning("provider_unavailable: city=%s code=%s %s", ctx.city, e.code, e.message)
+
+    key = fixture_key(trip["destination_city"])
+    if key is None:
+        raise PlanningError("PROVIDER_UNAVAILABLE", f"拿不到 {ctx.city} 的景点数据（{reason}）")
+    log.warning("candidates_fallback_to_fixture: city=%s reason=%s", ctx.city, reason)
+    pois, meta = load_fixture(key)
+    return list(pois), meta, {"source": "fixture", "reason": reason}
+
+
+def _top_n(trip: dict, profile: dict | None) -> int:
+    ctx = trip_to_ctx(trip, profile, fallback_base=(0.0, 0.0))
+    return ctx.days * ctx.items_per_day
+
+
+async def _cache_selected_pois(repo, plan: Plan) -> None:
+    """把行程选中的 POI 写进 poi_cache，封面图代理才查得到。失败不影响已生成的行程。"""
+    pois = {(it.poi.provider, it.poi.poi_id): it.poi for dp in plan.days for it in dp.items}
+    expires_at = (datetime.now(UTC) + timedelta(days=7)).isoformat()
+    try:
+        await repo.cache_pois(poi_cache_rows(list(pois.values()), plan.ctx.city, expires_at))
+    except Exception:
+        log.exception("cache_selected_pois_failed")
 
 
 async def _mark_failed(repo: SupabaseRepo, run_id: str, code: str) -> None:

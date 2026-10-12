@@ -7,7 +7,7 @@ agent 和 backend 是两个 Python 包，这里先复制一份；B 的 Provider 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import MISSING, dataclass, field, fields
 from datetime import date
 from pathlib import Path
 
@@ -44,10 +44,24 @@ class POI:
     photo_url: str | None
     deep_link: str | None
     raw: dict = field(default_factory=dict)
+    # agent 自己加的字段（B 的 POI 没有）：这个 POI 是按哪些兴趣搜出来的，
+    # 用于 priority() 的兴趣加权。interests 的取值（nature/history/...）和
+    # category（attraction/shopping/...）是两套词，不能直接比。
+    tags: list[str] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, d: dict) -> POI:
-        return cls(**{k: d.get(k) for k in cls.__dataclass_fields__})
+        kwargs = {}
+        for f in fields(cls):
+            if f.name in d and d[f.name] is not None:
+                kwargs[f.name] = d[f.name]
+            elif f.default is not MISSING:
+                kwargs[f.name] = f.default
+            elif f.default_factory is not MISSING:
+                kwargs[f.name] = f.default_factory()
+            else:
+                kwargs[f.name] = None
+        return cls(**kwargs)
 
     @property
     def duration_min(self) -> int:
