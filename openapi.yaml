@@ -261,6 +261,19 @@ paths:
     post:
       tags: [Itinerary]
       summary: "一键修改单个景点：只改一个 item，其余不动"
+      description: >-
+        【B 提案，C 已同意按此实现，见 Phase 3 对齐讨论】action 加了 insert，给 Task
+        3.8 榜单页「加入行程」用。insert 跟另外三种语义不一样：没有现成 item_id 可改，
+        改成需要 provider + poi_id（poi_cache 的主键是 (provider, poi_id)，只传 poi_id
+        不能保证唯一，榜单接口返回的 POI 本来就带 provider，直传即可）+ day_index
+        （插入到第几天）。
+
+        insert 行为约定：
+        - 插到当天哪个位置由服务端决定（选让当天总通勤增加最少的位置），客户端不传 position
+        - `locked = true` 的 item 不移动；受影响的后续 item 时间顺延
+        - `affected_item_ids` 包含新插入的 item 本身和所有被顺延的 item
+        - 顺延后超过 `daily_end`，或者撞上目标 POI 的开放时间，返回 409 `DAY_FULL`，
+          iOS 提示用户「换一天」
       operationId: replanItineraryItem
       requestBody:
         required: true
@@ -268,17 +281,41 @@ paths:
           application/json:
             schema:
               type: object
-              required: [itinerary_id, item_id, action]
+              required: [itinerary_id, action]
               properties:
                 itinerary_id: { type: string, format: uuid }
-                item_id: { type: string, format: uuid }
-                action: { type: string, enum: [replace, remove, shift_time] }
+                item_id:
+                  type: string
+                  format: uuid
+                  nullable: true
+                  description: "replace / remove / shift_time 必填；insert 时不填"
+                action: { type: string, enum: [replace, remove, shift_time, insert] }
+                provider:
+                  type: string
+                  nullable: true
+                  description: "仅 insert：要加入行程的 POI 的 provider（amap / google），来自 GET /api/rankings"
+                poi_id:
+                  type: string
+                  nullable: true
+                  description: "仅 insert：要加入行程的 POI id，来自 GET /api/rankings"
+                day_index:
+                  type: integer
+                  nullable: true
+                  description: "仅 insert：插入到第几天，1-based，对齐 itinerary_items.day_index"
                 reason: { type: string, example: "太远了 / 不想去 / 换个类型" }
                 constraints:
                   type: object
                   properties:
                     keep_day: { type: boolean }
                     category: { type: string, example: attraction }
+            examples:
+              chengdu_replan:
+                summary: "成都行程：换掉一个景点（mock 用，具名示例保证 affected_item_ids 可预期）"
+                value:
+                  itinerary_id: "a1a1a1a1-0000-4000-8000-000000000001"
+                  item_id: "b2b2b2b2-0000-4000-8000-000000000002"
+                  action: replace
+                  reason: "太远了"
       responses:
         "200":
           description: |
@@ -293,6 +330,25 @@ paths:
                   affected_item_ids:
                     type: array
                     items: { type: string, format: uuid }
+              examples:
+                chengdu_replan:
+                  summary: "跟请求体的 chengdu_replan 配对，id 是写死的占位值"
+                  value:
+                    item:
+                      id: "c3c3c3c3-0000-4000-8000-000000000003"
+                      day_index: 1
+                      title: "锦里古街"
+                    affected_item_ids:
+                      - "b2b2b2b2-0000-4000-8000-000000000002"
+                      - "c3c3c3c3-0000-4000-8000-000000000003"
+        "409":
+          description: "仅 insert：当天排不下了（顺延后超过 daily_end，或撞上开放时间）"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              examples:
+                day_full:
+                  value: { error: { code: DAY_FULL, message: "这一天排不下了，换一天试试", retriable: false } }
 
   /api/itinerary/{itineraryId}/estimate:
     get:
@@ -723,6 +779,7 @@ components:
         - PROVIDER_TIMEOUT
         - LLM_UNAVAILABLE
         - BUDGET_INFEASIBLE
+        - DAY_FULL
 
     Error:
       type: object
