@@ -27,6 +27,7 @@ import { loadItinerary } from '@/features/itinerary/api';
 import { config } from '@/core/config';
 import { supabase } from '@/core/supabase/client';
 import { dayDateLabel, groupByDay, nextStopHint } from '@/features/itinerary/format';
+import { HeaderMenu } from '@/features/itinerary/HeaderMenu';
 import { FlipCard } from '@/features/itinerary/FlipCard';
 import { replanItem } from '@/features/itinerary/replanApi';
 import { mergeReplan, type ReplanAction } from '@/features/itinerary/replanState';
@@ -176,41 +177,15 @@ export default function ItineraryScreen() {
       <PageHeader
         title={title}
         right={
-          <>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="机票和酒店比价"
-              onPress={() => router.push({ pathname: '/trips/[tripId]/compare', params: { tripId } })}
-              hitSlop={8}
-            >
-              <Ionicons name="pricetags-outline" size={24} color={colors.ink} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="预算预览"
-              onPress={() => router.push({ pathname: '/trips/[tripId]/preview', params: { tripId, from: 'itinerary' } })}
-              hitSlop={8}
-            >
-              <Ionicons name="wallet-outline" size={24} color={colors.ink} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="查看地图"
-              onPress={() => router.push(`/trips/${tripId}/map?day=${day?.dayIndex ?? 1}` as Href)}
-              hitSlop={8}
-            >
-              <Ionicons name="map-outline" size={24} color={colors.ink} />
-            </Pressable>
-            {/* 成员 / 邀请码 / 记账入口在 D 的成员页 */}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="同行成员"
-              onPress={() => router.push(`/trips/${tripId}/members` as Href)}
-              hitSlop={8}
-            >
-              <Ionicons name="people-outline" size={24} color={colors.ink} />
-            </Pressable>
-          </>
+          <HeaderMenu
+            items={[
+              { icon: 'pricetags-outline', label: '机票酒店比价', onPress: () => router.push({ pathname: '/trips/[tripId]/compare', params: { tripId } }) },
+              { icon: 'wallet-outline', label: '预算预览', onPress: () => router.push({ pathname: '/trips/[tripId]/preview', params: { tripId, from: 'itinerary' } }) },
+              { icon: 'map-outline', label: '查看地图', onPress: () => router.push(`/trips/${tripId}/map?day=${day?.dayIndex ?? 1}` as Href) },
+              // 成员 / 邀请码 / 记账入口在 D 的成员页
+              { icon: 'people-outline', label: '同行成员', onPress: () => router.push(`/trips/${tripId}/members` as Href) },
+            ]}
+          />
         }
       />
 
