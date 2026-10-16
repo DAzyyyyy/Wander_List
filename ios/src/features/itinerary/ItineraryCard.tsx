@@ -2,7 +2,7 @@
 // 封面：itinerary_items 里没有图片地址（图在 poi_cache，客户端读不到），先用按类型配色的占位封面。
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
 import type { ItineraryItem, ItineraryItemKind } from '@/core/models';
 import { formatDuration, formatTicketPrice, formatTimeRange } from './format';
@@ -16,16 +16,18 @@ const KIND_STYLE: Record<ItineraryItemKind, { emoji: string; label: string; bg: 
   free: { emoji: '☕', label: '自由活动', bg: colors.bgMuted },
 };
 
-type Props = {
+export type ItineraryCardProps = {
   item: ItineraryItem;
   position: number; // 当天第几站（1 起）
   total: number;
   nextStop: { title: string; distance: string } | null;
   width: number;
+  pending?: boolean; // 一键修改进行中：卡片置灰转圈，等结果回来再翻转
+  onMenu?: () => void; // 不传 = 不显示 ⋯（locked 的 item、离线时）
   photo?: PhotoSource | null; // 有就盖在占位封面上；加载失败（404 / 离线）自动退回占位
 };
 
-export function ItineraryCard({ item, position, total, nextStop, width, photo }: Props) {
+export function ItineraryCard({ item, position, total, nextStop, width, photo, pending, onMenu }: ItineraryCardProps) {
   const [photoFailed, setPhotoFailed] = useState(false);
   const kind = KIND_STYLE[item.kind];
   const time = formatTimeRange(item.start_time, item.end_time);
@@ -51,6 +53,18 @@ export function ItineraryCard({ item, position, total, nextStop, width, photo }:
           </Text>
         </View>
         {/* 这两个角标是产品卖点，要显眼：红底白字 */}
+        {onMenu ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`修改「${item.title}」`}
+            onPress={onMenu}
+            disabled={pending}
+            hitSlop={8}
+            style={styles.menu}
+          >
+            <Ionicons name="ellipsis-horizontal" size={20} color={colors.ink} />
+          </Pressable>
+        ) : null}
         <View style={styles.badges}>
           {item.needs_ticket ? <Badge label="🎫 需提前购票" /> : null}
           {item.needs_reservation ? <Badge label="📅 需提前预定" /> : null}
@@ -101,6 +115,12 @@ export function ItineraryCard({ item, position, total, nextStop, width, photo }:
           </View>
         ) : null}
       </View>
+      {pending ? (
+        <View style={styles.pending} accessibilityLabel="正在修改">
+          <ActivityIndicator color={colors.primary} />
+          <Text style={styles.pendingText}>正在重新安排…</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -115,6 +135,7 @@ function Badge({ label }: { label: string }) {
 
 const styles = StyleSheet.create({
   card: {
+    flex: 1, // 填满 FlipCard 包装层的高度
     backgroundColor: colors.bg,
     borderRadius: radius.lg,
     borderWidth: 1,
@@ -141,6 +162,26 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
   },
   positionText: { ...typography.caption, color: colors.inkSecondary },
+  menu: {
+    position: 'absolute',
+    right: space.md,
+    top: space.md,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.white,
+  },
+  pending: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: radius.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.sm,
+    backgroundColor: 'rgba(244,247,254,0.82)',
+  },
+  pendingText: { ...typography.caption, color: colors.inkSecondary },
   badges: { position: 'absolute', left: space.md, top: space.md, gap: space.xs, alignItems: 'flex-start' },
   badge: {
     paddingHorizontal: space.sm,

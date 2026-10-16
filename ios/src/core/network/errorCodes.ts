@@ -14,6 +14,7 @@ export const ERROR_CODES = [
   'PROVIDER_TIMEOUT',
   'LLM_UNAVAILABLE',
   'BUDGET_INFEASIBLE',
+  'DAY_FULL',
   'INTERNAL_ERROR',
 ] as const;
 
@@ -35,6 +36,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   PROVIDER_TIMEOUT: '数据源响应太慢，稍后重试',
   LLM_UNAVAILABLE: '行程助手暂时不可用，先展示缓存结果',
   BUDGET_INFEASIBLE: '预算太低，排不出行程',
+  DAY_FULL: '这一天排不下了，换一天试试',
   INTERNAL_ERROR: '服务器出错了，稍后再试',
   NETWORK_ERROR: '网络连接失败，检查网络后重试',
   UNKNOWN: '出了点问题，稍后再试',

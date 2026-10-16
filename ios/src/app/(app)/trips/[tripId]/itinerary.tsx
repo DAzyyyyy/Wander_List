@@ -4,8 +4,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActionSheetIOS,
+  Alert,
   Animated,
   FlatList,
+  LayoutAnimation,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,13 +20,16 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, radius, space, typography, WLEmptyState, WLLoadingState } from '@/core/design-system';
+import { colors, radius, space, typography, useToast, WLEmptyState, WLLoadingState } from '@/core/design-system';
 import type { ItineraryItem } from '@/core/models';
+import { ApiError } from '@/core/network/apiClient';
 import { loadItinerary } from '@/features/itinerary/api';
 import { config } from '@/core/config';
 import { supabase } from '@/core/supabase/client';
 import { dayDateLabel, groupByDay, nextStopHint } from '@/features/itinerary/format';
-import { ItineraryCard } from '@/features/itinerary/ItineraryCard';
+import { FlipCard } from '@/features/itinerary/FlipCard';
+import { replanItem } from '@/features/itinerary/replanApi';
+import { mergeReplan, type ReplanAction } from '@/features/itinerary/replanState';
 import { poiPhotoSource } from '@/features/itinerary/photo';
 import { useDayTransition } from '@/features/itinerary/useDayTransition';
 import { formatCachedAgo, type LoadResult } from '@/features/itinerary/offlineCache';
@@ -46,6 +53,9 @@ export default function ItineraryScreen() {
   const listRef = useRef<FlatList<ItineraryItem>>(null);
   const transition = useDayTransition();
   const [token, setToken] = useState<string | undefined>();
+  const [pendingId, setPendingId] = useState<string | null>(null); // 正在一键修改的 item；同一时间只允许一个，避免同日时间互相踩
+  const slots = useRef<Record<string, string>>({}); // 换掉的新 item 沿用旧 item 的 key，列表里才是「原地翻转」而不是销毁重建
+  const toast = useToast();
 
   const load = useCallback(async () => {
     setState({ status: 'loading' });
@@ -85,6 +95,67 @@ export default function ItineraryScreen() {
   function onScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
     const next = Math.round(e.nativeEvent.contentOffset.x / snap);
     if (next !== cardIndex) setCardIndex(next);
+  }
+
+  // 删掉最后一张后，分页指示别指向不存在的卡片
+  useEffect(() => {
+    if (day && cardIndex >= day.items.length) setCardIndex(Math.max(0, day.items.length - 1));
+  }, [day, cardIndex]);
+
+  function openMenu(item: ItineraryItem) {
+    const run = (action: ReplanAction) => void runReplan(item, action);
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        { title: item.title, options: ['换一个', '删掉', '取消'], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
+        (i) => {
+          if (i === 0) run('replace');
+          if (i === 1) run('remove');
+        },
+      );
+    } else {
+      Alert.alert(item.title, undefined, [
+        { text: '换一个', onPress: () => run('replace') },
+        { text: '删掉', style: 'destructive', onPress: () => run('remove') },
+        { text: '取消', style: 'cancel' },
+      ]);
+    }
+  }
+
+  // 乐观更新：先把卡片置灰转圈，成功后只合并 affected_item_ids 对应的卡片；失败什么都没改过，清掉转圈 + toast 就是回滚
+  async function runReplan(item: ItineraryItem, action: ReplanAction) {
+    if (state.status !== 'ready' || !state.data.itinerary || pendingId) return;
+    setPendingId(item.id);
+    try {
+      const result = await replanItem(
+        { itineraryId: state.data.itinerary.id, itemId: item.id, action },
+        state.data.items,
+      );
+      if (action === 'remove') LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      if (result.newItemId && result.newItemId !== item.id) slots.current[result.newItemId] = slots.current[item.id] ?? item.id;
+      setState((prev) =>
+        prev.status === 'ready'
+          ? {
+              ...prev,
+              data: {
+                ...prev.data,
+                items: mergeReplan({
+                  items: prev.data.items,
+                  targetId: item.id,
+                  action,
+                  newItemId: result.newItemId,
+                  affectedIds: result.affectedIds,
+                  fetched: result.fetched,
+                }),
+              },
+            }
+          : prev,
+      );
+    } catch (e) {
+      console.warn('replan failed', e);
+      toast.show(e instanceof ApiError ? e.userMessage : '修改失败，请重试');
+    } finally {
+      setPendingId(null);
+    }
   }
 
   const title = state.status === 'ready' ? state.data.trip.title : '行程';
@@ -180,7 +251,7 @@ export default function ItineraryScreen() {
           <FlatList
             ref={listRef}
             data={day.items}
-            keyExtractor={(item) => item.id}
+            keyExtractor={(item) => slots.current[item.id] ?? item.id}
             horizontal
             showsHorizontalScrollIndicator={false}
             snapToInterval={snap}
@@ -191,8 +262,10 @@ export default function ItineraryScreen() {
             contentContainerStyle={styles.listContent}
             ItemSeparatorComponent={CardGap}
             renderItem={({ item, index }) => (
-              <ItineraryCard
+              <FlipCard
                 item={item}
+                pending={pendingId === item.id}
+                onMenu={item.locked || state.data.fromCache || state.data.itinerary === null || (pendingId !== null && pendingId !== item.id) ? undefined : () => openMenu(item)}
                 position={index + 1}
                 total={day.items.length}
                 nextStop={nextStopHint(day.items, index)}
@@ -210,6 +283,7 @@ export default function ItineraryScreen() {
           </Animated.View>
         </>
       ) : null}
+      {toast.node}
     </SafeAreaView>
   );
 }
