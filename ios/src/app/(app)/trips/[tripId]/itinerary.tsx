@@ -45,10 +45,10 @@ type LoadState =
 
 export default function ItineraryScreen() {
   const router = useRouter();
-  const { tripId } = useLocalSearchParams<{ tripId: string }>();
+  const { tripId, day: dayParam, item: itemParam } = useLocalSearchParams<{ tripId: string; day?: string; item?: string }>();
   const { width: windowWidth } = useWindowDimensions();
   const [state, setState] = useState<LoadState>({ status: 'loading' });
-  const [dayIndex, setDayIndex] = useState<number | null>(null); // null = 用第一天
+  const [dayIndex, setDayIndex] = useState<number | null>(dayParam ? Number(dayParam) : null); // null = 用第一天；地图页点「查看卡片」会带 day / item
   const [cardIndex, setCardIndex] = useState(0);
   const listRef = useRef<FlatList<ItineraryItem>>(null);
   const transition = useDayTransition();
@@ -96,6 +96,17 @@ export default function ItineraryScreen() {
     const next = Math.round(e.nativeEvent.contentOffset.x / snap);
     if (next !== cardIndex) setCardIndex(next);
   }
+
+  // 从地图页点「查看卡片」进来：滚到对应那张（只做一次）
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (jumped.current || !itemParam || !day) return;
+    const index = day.items.findIndex((it) => it.id === itemParam);
+    if (index < 0) return;
+    jumped.current = true;
+    setCardIndex(index);
+    setTimeout(() => listRef.current?.scrollToOffset({ offset: index * snap, animated: false }), 0);
+  }, [day, itemParam, snap]);
 
   // 删掉最后一张后，分页指示别指向不存在的卡片
   useEffect(() => {
@@ -181,6 +192,14 @@ export default function ItineraryScreen() {
               hitSlop={8}
             >
               <Ionicons name="wallet-outline" size={24} color={colors.ink} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="查看地图"
+              onPress={() => router.push(`/trips/${tripId}/map?day=${day?.dayIndex ?? 1}` as Href)}
+              hitSlop={8}
+            >
+              <Ionicons name="map-outline" size={24} color={colors.ink} />
             </Pressable>
             {/* 成员 / 邀请码 / 记账入口在 D 的成员页 */}
             <Pressable
