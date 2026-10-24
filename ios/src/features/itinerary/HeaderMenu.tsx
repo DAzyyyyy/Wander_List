@@ -1,0 +1,133 @@
+// 行程页顶栏的菜单：一个按钮，点开后在按钮正下方竖直排开几个小圆按钮（左边带文字标签）。
+// 用透明 Modal 做遮罩 + 按按钮的屏幕位置定位，所以不会被页面布局挤，也不是系统居中的弹窗。
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
+
+export type HeaderMenuItem = {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  onPress: () => void;
+};
+
+const CIRCLE = 44;
+const GAP = 12;
+const STAGGER_MS = 45;
+
+export function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
+  const { width: windowWidth } = useWindowDimensions();
+  const buttonRef = useRef<View>(null);
+  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
+  const [visible, setVisible] = useState(false);
+  const progress = useRef(items.map(() => new Animated.Value(0))).current;
+  const reduceMotion = useRef(false);
+
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled().then((v) => {
+      reduceMotion.current = v;
+    });
+  }, []);
+
+  function open() {
+    buttonRef.current?.measureInWindow((x, y, w, h) => {
+      setAnchor({ top: y + h + 8, right: windowWidth - (x + w) });
+      progress.forEach((p) => p.setValue(reduceMotion.current ? 1 : 0));
+      setVisible(true);
+      if (reduceMotion.current) return;
+      Animated.stagger(
+        STAGGER_MS,
+        progress.map((p) => Animated.timing(p, { toValue: 1, duration: 220, easing: Easing.out(Easing.back(1.4)), useNativeDriver: true })),
+      ).start();
+    });
+  }
+
+  function close(then?: () => void) {
+    if (reduceMotion.current) {
+      setVisible(false);
+      then?.();
+      return;
+    }
+    Animated.parallel(progress.map((p) => Animated.timing(p, { toValue: 0, duration: 120, useNativeDriver: true }))).start(() => {
+      setVisible(false);
+      then?.();
+    });
+  }
+
+  return (
+    <>
+      <Pressable
+        ref={buttonRef}
+        accessibilityRole="button"
+        accessibilityLabel="更多"
+        accessibilityState={{ expanded: visible }}
+        onPress={open}
+        hitSlop={8}
+        style={styles.button}
+      >
+        <Ionicons name="menu" size={26} color={colors.ink} />
+      </Pressable>
+
+      <Modal visible={visible} transparent animationType="none" onRequestClose={() => close()} statusBarTranslucent>
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => close()} accessibilityLabel="关闭菜单" />
+        {anchor ? (
+          <View style={[styles.column, { top: anchor.top, right: anchor.right }]} pointerEvents="box-none">
+            {items.map((item, i) => {
+              const p = progress[i];
+              return (
+                <Animated.View
+                  key={item.label}
+                  style={[
+                    styles.row,
+                    {
+                      opacity: p,
+                      transform: [
+                        { translateY: p.interpolate({ inputRange: [0, 1], outputRange: [-12, 0] }) },
+                        { scale: p.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) },
+                      ],
+                    },
+                  ]}
+                >
+                  <View style={styles.label}>
+                    <Text style={styles.labelText}>{item.label}</Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={item.label}
+                    onPress={() => close(item.onPress)}
+                    style={({ pressed }) => [styles.circle, pressed && styles.circlePressed]}
+                  >
+                    <Ionicons name={item.icon} size={22} color={colors.primary} />
+                  </Pressable>
+                </Animated.View>
+              );
+            })}
+          </View>
+        ) : null}
+      </Modal>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  button: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  column: { position: 'absolute', alignItems: 'flex-end', gap: GAP },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  circle: {
+    width: CIRCLE,
+    height: CIRCLE,
+    borderRadius: CIRCLE / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.white,
+    ...cardShadow,
+  },
+  circlePressed: { backgroundColor: colors.primarySoft },
+  label: {
+    paddingHorizontal: space.sm + 2,
+    paddingVertical: space.xs + 1,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(26,26,46,0.78)',
+  },
+  labelText: { ...typography.caption, color: colors.white },
+});
