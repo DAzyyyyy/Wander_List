@@ -1,20 +1,31 @@
 """GET /api/rankings（Task 3.3）：景点 / 餐厅榜单，给 A 的 3.8 榜单页用。
 
-返回的 POI 都已在 poi_cache 里（provider, poi_id），所以「加入行程」可以直接调
-replan 的 insert，封面图代理（/api/photos）也查得到。
+返回的 POI 都会写进 poi_cache（provider, poi_id），「加入行程」直接调 replan 的 insert，
+封面图代理（/api/photos）也查得到。
 
-数据：走 B 的 CachingPOIProvider.search(city, type, keyword=None)，和生成行程时的通用补位
-搜索是同一个缓存键 (city, category)，生成过的城市基本都直接命中，不回源。
-缓存 TTL 用 B 的默认 7 天（计划写的 24 小时）：评分一周内变化不大，而且同一个缓存键
-生成行程那边已经按 7 天写，这里单独改短也只会让两边不一致。
+怎么搜（2026-10-24 用真实数据诊断后定的，见 PR 描述）：
+- 高德：不带关键词搜「风景名胜」拿到的是乡镇寺庙和小广场，带「热门景点」「5A景区」才是
+  大熊猫基地、锦里、青城山这些；餐厅不带关键词会混进酒店，用「美食」。
+  高德不给评论数，排序先看景点等级（typecode：世界遗产 / 国家级 > 其他风景名胜 > 公园广场），
+  同级再看评分。
+- Google：中文城市名「东京」只搜到 1 个结果，换成英文城市名（ENGLISH_CITY）。
+  按 rating × ln(1 + review_count) 排，评论少的高分店不会排到最前。
+- 分类：B 的高德 Provider 把所有 POI 的 category 都判成 attraction（v5 的 type 字段是中文
+  文本，不是编码），这里改用 raw.typecode 的第一个编码判断；Google 已经按 includedType
+  搜过，不再按 category 过滤（东京塔会被标成 shopping）。
 
-排序：rating × ln(1 + review_count)，评论少的高分店不会排到最前。高德不返回评论数，
-统一按 DEFAULT_REVIEWS 算，等价于只按评分排；没有评分的排最后，同分保持 Provider 原顺序。
+缓存：带关键词的搜索 B 的 CachingPOIProvider 不读也不写缓存，所以这里自己做两件事：
+1. 进程内缓存排好的榜单 24 小时（计划要求的 24 小时）；
+2. 结果写进 poi_cache（category=NULL、ignore-duplicates，和生成行程时的写法一致）。
 """
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import math
+import time
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 import httpx
@@ -22,14 +33,44 @@ from fastapi import APIRouter, Depends, Query
 
 from app.api.itinerary import current_user, get_poi_provider_factory, get_repo_factory
 from app.errors import AgentError
-from app.graph.candidates import GENERAL_LIMIT, is_sight, provider_name_for_trip
+from app.graph.candidates import (
+    GENERAL_LIMIT,
+    english_city,
+    is_sight,
+    poi_cache_rows,
+    provider_name_for_trip,
+)
 from providers import ProviderError
 from providers.models import POI as ProviderPOI
 
+log = logging.getLogger(__name__)
 router = APIRouter()
 
 DEFAULT_REVIEWS = 100  # 高德没有评论数时的假定值；同一次请求只有一家 Provider，不影响相对顺序
-MAX_LIMIT = 25  # 两家单次搜索的上限是 25 / 20，再大也拿不到更多
+MAX_LIMIT = 25
+CACHE_TTL_S = 24 * 3600
+
+# 高德每个 tab 搜哪些关键词（并发搜、按顺序合并去重）；Google 用 None = includedType 自带的查询
+AMAP_KEYWORDS = {"attraction": ("热门景点", "5A景区"), "restaurant": ("美食",)}
+AMAP_TYPE_PREFIX = {"attraction": "11", "restaurant": "05"}
+TOP_SCENIC = {"110201", "110202"}  # 世界遗产、国家级景点
+
+# (provider, city, type) -> (写入时间, 排好序的完整列表)
+_cache: dict[tuple[str, str, str], tuple[float, list[ProviderPOI]]] = {}
+
+
+def amap_typecode(p: ProviderPOI) -> str:
+    """高德的 typecode 可能是「100103|050000」这种多值，第一个是主分类。"""
+    return str((p.raw or {}).get("typecode") or "").split("|")[0]
+
+
+def tier(p: ProviderPOI) -> int:
+    if p.provider != "amap":
+        return 0
+    code = amap_typecode(p)
+    if code in TOP_SCENIC:
+        return 2
+    return 1 if code.startswith("1102") else 0  # 其他风景名胜 > 公园广场 / 未细分
 
 
 def rank_score(p: ProviderPOI) -> float:
@@ -40,11 +81,13 @@ def rank_score(p: ProviderPOI) -> float:
 
 
 def _listable(p: ProviderPOI, category: str) -> bool:
-    """分类要对；名字黑名单（停车场、售票处、暂停开放……、以「站」结尾）餐厅也适用。"""
-    return p.category == category and is_sight(p.model_copy(update={"category": "attraction"}))
+    if p.provider == "amap" and not amap_typecode(p).startswith(AMAP_TYPE_PREFIX[category]):
+        return False
+    # 名字黑名单（停车场、售票处、暂停开放……、以「站」结尾）餐厅也适用
+    return is_sight(p.model_copy(update={"category": "attraction"}))
 
 
-def rank(pois: list[ProviderPOI], category: str, limit: int) -> list[ProviderPOI]:
+def rank(pois: list[ProviderPOI], category: str) -> list[ProviderPOI]:
     seen: set[tuple[str, str]] = set()
     unique = []
     for p in pois:
@@ -52,7 +95,27 @@ def rank(pois: list[ProviderPOI], category: str, limit: int) -> list[ProviderPOI
         if key not in seen and _listable(p, category):
             seen.add(key)
             unique.append(p)
-    return sorted(unique, key=rank_score, reverse=True)[:limit]  # sorted 是稳定排序
+    # sorted 是稳定排序：同级同分保持 Provider 返回的顺序（高德「热门景点」本身按热度）
+    return sorted(unique, key=lambda p: (tier(p), rank_score(p)), reverse=True)
+
+
+async def _search(provider, provider_name: str, city: str, category: str) -> list[ProviderPOI]:
+    limit = GENERAL_LIMIT[provider_name]
+    if provider_name == "amap":
+        keywords = AMAP_KEYWORDS[category]
+        results = await asyncio.gather(
+            *(provider.search(city, category, kw, limit) for kw in keywords)
+        )
+        return [p for r in results for p in r]
+    return await provider.search(english_city(city), category, None, limit)
+
+
+async def _write_poi_cache(repo, pois: list[ProviderPOI], city: str) -> None:
+    try:
+        expires_at = (datetime.now(UTC) + timedelta(days=7)).isoformat()
+        await repo.cache_pois(poi_cache_rows(pois, city, expires_at))
+    except Exception as e:  # noqa: BLE001 — 写失败不影响榜单本身，只是加入行程会 404
+        log.warning("rankings_cache_write_failed city=%s: %r", city, e)
 
 
 @router.get("/rankings")
@@ -68,18 +131,35 @@ async def rankings(
     # domestic → 高德，overseas → Google；不传按国内（和 provider_name_for_trip 的默认一致）
     trip_like = {"market": market}
     provider_name = provider_name_for_trip(trip_like)
-    repo = repo_factory()
-    try:
-        provider = poi_provider_factory(trip_like, repo)
-        found = await provider.search(city.strip(), type, None, GENERAL_LIMIT[provider_name])
-    except ProviderError as e:
-        raise AgentError(
-            504, "PROVIDER_TIMEOUT", "地图服务暂时不可用，稍后再试", retriable=True
-        ) from e
-    except httpx.HTTPError as e:  # poi_cache 读写失败（B 的缓存层直接 raise_for_status）
-        raise AgentError(504, "PROVIDER_TIMEOUT", "榜单暂时拿不到，稍后再试", retriable=True) from e
-    finally:
-        await repo.aclose()
+    city = city.strip()
+    key = (provider_name, city, type)
+
+    hit = _cache.get(key)
+    if hit and time.monotonic() - hit[0] < CACHE_TTL_S:
+        ranked = hit[1]
+    else:
+        repo = repo_factory()
+        try:
+            provider = poi_provider_factory(trip_like, repo)
+            ranked = rank(await _search(provider, provider_name, city, type), type)
+            await _write_poi_cache(repo, ranked, city)
+        except (ProviderError, httpx.HTTPError) as e:
+            # 之前这里只返回 504，线上看不到原因；把异常和它的 cause 都打出来
+            log.warning(
+                "rankings_failed provider=%s city=%s type=%s: %r (cause: %r)",
+                provider_name,
+                city,
+                type,
+                e,
+                e.__cause__,
+            )
+            raise AgentError(
+                504, "PROVIDER_TIMEOUT", "地图服务暂时不可用，稍后再试", retriable=True
+            ) from e
+        finally:
+            await repo.aclose()
+        if ranked:  # 空结果不缓存，下次重试
+            _cache[key] = (time.monotonic(), ranked)
 
     # raw 是 Provider 原始响应，只留档不给前端（见 providers/models.py）
-    return {"items": [p.model_dump(mode="json", exclude={"raw"}) for p in rank(found, type, limit)]}
+    return {"items": [p.model_dump(mode="json", exclude={"raw"}) for p in ranked[:limit]]}

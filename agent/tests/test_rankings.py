@@ -1,4 +1,7 @@
-"""Task 3.3 榜单：排序、过滤、按 market 选 Provider、错误格式。"""
+"""Task 3.3 榜单：搜索方式、排序、过滤、poi_cache 写入、进程内缓存、错误格式。
+
+数据形状参照 2026-10-24 对成都 / 东京的真实诊断（高德 typecode、Google 中文城市名只回 1 条）。
+"""
 
 import httpx
 import pytest
@@ -12,14 +15,28 @@ from providers import ProviderError
 from providers.models import POI
 
 
-def poi(poi_id, rating=4.5, reviews=None, category="attraction", name=None, provider="amap"):
+def amap(poi_id, rating=4.5, typecode="110200", name=None):
+    # B 的高德 Provider 把 category 一律判成 attraction（真实数据就是这样），只有 typecode 可信
     return POI(
-        provider=provider,
+        provider="amap",
         poi_id=poi_id,
         name=name or poi_id,
-        category=category,
+        category="attraction",
         lat=30.66,
         lng=104.06,
+        rating=rating,
+        raw={"typecode": typecode},
+    )
+
+
+def google(poi_id, rating=4.5, reviews=1000, category="attraction"):
+    return POI(
+        provider="google",
+        poi_id=poi_id,
+        name=poi_id,
+        category=category,
+        lat=35.68,
+        lng=139.76,
         rating=rating,
         review_count=reviews,
         raw={"secret": "x"},
@@ -27,38 +44,44 @@ def poi(poi_id, rating=4.5, reviews=None, category="attraction", name=None, prov
 
 
 class FakeSearch:
-    def __init__(self, pois=(), error=None):
-        self.pois, self.error, self.calls = list(pois), error, []
+    def __init__(self, by_keyword=None, error=None):
+        self.by_keyword, self.error, self.calls = by_keyword or {}, error, []
 
     async def search(self, city, category, keyword, limit):
         self.calls.append((city, category, keyword, limit))
         if self.error:
             raise self.error
-        return self.pois
+        return self.by_keyword.get(keyword, [])
 
 
 class FakeRepo:
-    closed = False
+    def __init__(self, state):
+        self.state = state
+
+    async def cache_pois(self, rows):
+        self.state["cached"].extend(rows)
 
     async def aclose(self):
-        FakeRepo.closed = True
+        self.state["closed"] += 1
 
 
 @pytest.fixture
 def env():
-    state = {"provider": FakeSearch(), "trips": []}
+    rankings_api._cache.clear()
+    state = {"provider": FakeSearch(), "trips": [], "cached": [], "closed": 0}
     app = FastAPI()
     install_error_handlers(app)
     app.include_router(rankings_api.router, prefix="/api")
     app.dependency_overrides[api.current_user] = lambda: "u1"
-    app.dependency_overrides[api.get_repo_factory] = lambda: FakeRepo
+    app.dependency_overrides[api.get_repo_factory] = lambda: lambda: FakeRepo(state)
 
     def factory(trip, repo):
         state["trips"].append(trip)
         return state["provider"]
 
     app.dependency_overrides[api.get_poi_provider_factory] = lambda: factory
-    return TestClient(app), state
+    yield TestClient(app), state
+    rankings_api._cache.clear()
 
 
 def get(client, **params):
@@ -69,61 +92,118 @@ def ids(r):
     return [p["poi_id"] for p in r.json()["items"]]
 
 
-def test_google_sorts_by_rating_times_log_reviews(env):
-    client, state = env
-    state["provider"] = FakeSearch(
-        [
-            poi("few-reviews", rating=5.0, reviews=3, provider="google"),
-            poi("popular", rating=4.6, reviews=50000, provider="google"),
-            poi("solid", rating=4.4, reviews=8000, provider="google"),
-        ]
-    )
-    r = get(client, city="东京", market="overseas")
-    assert r.status_code == 200, r.json()
-    assert ids(r) == ["popular", "solid", "few-reviews"]  # 3 条评论的 5 分排最后
-    assert state["trips"] == [{"market": "overseas"}]
-    assert state["provider"].calls == [("东京", "attraction", None, 20)]  # Google 单次上限 20
+# ---- 高德 ---------------------------------------------------------------------------
 
 
-def test_amap_without_reviews_sorts_by_rating_and_unrated_last(env):
+def test_amap_attractions_use_hot_keywords_and_rank_by_scenic_level(env):
     client, state = env
     state["provider"] = FakeSearch(
-        [poi("no-rating", rating=None), poi("mid", 4.2), poi("top", 4.8), poi("mid2", 4.2)]
+        {
+            "热门景点": [
+                amap("wenshu", 4.8, "110205", "文殊院"),
+                amap("panda", 4.8, "110202", "成都大熊猫繁育研究基地"),
+                amap("park", 4.9, "110101", "交子公园"),
+                amap("jinli", 4.8, "110200", "锦里古街"),
+            ],
+            "5A景区": [
+                amap("qingcheng", 4.7, "110201", "青城山景区"),
+                amap("panda", 4.8, "110202"),
+            ],
+        }
     )
     r = get(client)
-    assert ids(r) == ["top", "mid", "mid2", "no-rating"]  # 同分保持 Provider 原顺序
+    assert r.status_code == 200, r.json()
+    # 世界遗产 / 国家级 > 其他风景名胜 > 公园；同级按评分，再同分保持热门顺序；panda 去重
+    assert ids(r) == ["panda", "qingcheng", "wenshu", "jinli", "park"]
     assert state["trips"] == [{"market": None}]  # 不传 market 按国内 → 高德
-    assert state["provider"].calls[0][3] == 25  # 高德单次上限 25
+    assert sorted(c[2] for c in state["provider"].calls) == ["5A景区", "热门景点"]
+    assert all(c[0] == "成都" and c[3] == 25 for c in state["provider"].calls)
 
 
-def test_filters_wrong_category_blocklist_stations_and_duplicates(env):
+def test_amap_restaurants_filtered_by_typecode_not_category(env):
     client, state = env
     state["provider"] = FakeSearch(
-        [
-            poi("ok", 4.5),
-            poi("ok", 4.5),  # 重复
-            poi("park", 4.9, name="宽窄巷子停车场"),
-            poi("closed", 4.9, name="某博物馆(暂停开放)"),
-            poi("metro", 4.9, name="金沙博物馆站"),
-            poi("noodle", 4.9, category="restaurant"),
-        ]
+        {
+            "美食": [
+                amap("hotpot", 4.5, "050117", "蛮涮自助小火锅"),
+                amap("hotel", 4.8, "100103|050000", "凤凰湖天泉酒店"),  # 主分类是酒店
+                amap("chuan", 4.7, "050102", "悦百味·品质川菜"),
+            ]
+        }
+    )
+    r = get(client, type="restaurant")
+    assert ids(r) == ["chuan", "hotpot"]
+    assert [c[2] for c in state["provider"].calls] == ["美食"]
+
+
+def test_filters_blocklist_stations_and_non_scenic(env):
+    client, state = env
+    state["provider"] = FakeSearch(
+        {
+            "热门景点": [
+                amap("ok", 4.5),
+                amap("lot", 4.9, name="宽窄巷子停车场"),
+                amap("closed", 4.9, name="某博物馆(暂停开放)"),
+                amap("metro", 4.9, name="金沙博物馆站"),
+                amap("noodle", 4.9, "050100"),
+            ]
+        }
     )
     assert ids(get(client)) == ["ok"]
 
 
-def test_restaurant_tab_and_limit(env):
+# ---- Google -------------------------------------------------------------------------
+
+
+def test_google_uses_english_city_and_weights_reviews(env):
     client, state = env
     state["provider"] = FakeSearch(
-        [poi(f"r{i}", rating=4.0 + i / 10, category="restaurant") for i in range(6)]
+        {
+            None: [
+                google("few-reviews", rating=5.0, reviews=3),
+                google(
+                    "tower", rating=4.5, reviews=90000, category="shopping"
+                ),  # 东京塔真实就是这样
+                google("sensoji", rating=4.6, reviews=80000),
+            ]
+        }
     )
-    r = get(client, type="restaurant", limit=3)
-    assert ids(r) == ["r5", "r4", "r3"]
-    assert state["provider"].calls[0][1] == "restaurant"
+    r = get(client, city="东京", market="overseas")
+    assert r.status_code == 200, r.json()
+    assert ids(r) == ["sensoji", "tower", "few-reviews"]
+    assert state["provider"].calls == [("Tokyo", "attraction", None, 20)]
+    assert state["trips"] == [{"market": "overseas"}]
+
+
+# ---- 缓存与返回格式 -------------------------------------------------------------------
+
+
+def test_results_written_to_poi_cache_and_cached_in_process(env):
+    client, state = env
+    state["provider"] = FakeSearch({"热门景点": [amap("a", 4.8), amap("b", 4.6)]})
+    first = get(client, limit=1)
+    assert ids(first) == ["a"]
+    # 全部排好的结果都写进 poi_cache，加入行程 / 封面图才查得到
+    assert [(r["provider"], r["poi_id"], r["category"]) for r in state["cached"]] == [
+        ("amap", "a", None),
+        ("amap", "b", None),
+    ]
+    n_calls = len(state["provider"].calls)
+    second = get(client, limit=5)  # 命中进程内缓存：不再搜，limit 照常生效
+    assert ids(second) == ["a", "b"]
+    assert len(state["provider"].calls) == n_calls
+
+
+def test_empty_result_is_not_cached(env):
+    client, state = env
+    assert ids(get(client)) == []
+    state["provider"] = FakeSearch({"热门景点": [amap("a")]})
+    assert ids(get(client)) == ["a"]
 
 
 def test_items_match_poi_schema_without_raw(env):
     client, state = env
-    state["provider"] = FakeSearch([poi("ok", 4.5)])
+    state["provider"] = FakeSearch({"热门景点": [amap("ok")]})
     item = get(client).json()["items"][0]
     assert "raw" not in item
     assert {"provider", "poi_id", "name", "category", "lat", "lng", "rating"} <= item.keys()
@@ -148,15 +228,18 @@ def test_validation_errors_use_agent_error_format(env):
         httpx.ConnectError("supabase down"),
     ],
 )
-def test_provider_or_cache_failure_is_retriable_504(env, error):
+def test_provider_failure_is_logged_and_retriable_504(env, error, caplog):
     client, state = env
     state["provider"] = FakeSearch(error=error)
-    FakeRepo.closed = False
     r = get(client)
     assert r.status_code == 504
-    assert r.json()["error"]["code"] == "PROVIDER_TIMEOUT"
-    assert r.json()["error"]["retriable"] is True
-    assert FakeRepo.closed
+    assert r.json()["error"] == {
+        "code": "PROVIDER_TIMEOUT",
+        "message": "地图服务暂时不可用，稍后再试",
+        "retriable": True,
+    }
+    assert state["closed"] == 1
+    assert "rankings_failed provider=amap city=成都" in caplog.text
 
 
 def test_requires_auth():

@@ -508,12 +508,13 @@ paths:
       summary: 景点/餐厅榜单
       description: >-
         【C 实现，部署在 Agent 服务，客户端用 EXPO_PUBLIC_AGENT_BASE_URL】Task 3.3，给 Task 3.8
-        榜单页用。按 rating × ln(1 + review_count) 降序；高德不返回评论数，等价于按评分排，
-        没有评分的排最后。已过滤停车场、售票处、暂停开放、地铁站等非景点。
+        榜单页用。国内（高德）用「热门景点」「5A景区」/「美食」关键词搜，先按景点等级
+        （世界遗产、国家级 > 其他风景名胜 > 公园广场）再按评分排；海外（Google）用英文城市名搜，
+        按 rating × ln(1 + review_count) 排。已过滤停车场、售票处、暂停开放、地铁站等非景点。
 
         返回的每个 POI 都已写进 poi_cache，所以「加入行程」直接把 provider + poi_id 传给
         POST /api/itinerary/replan 的 insert，封面图也能走 /api/photos/{provider}/{poiId}。
-        数据和生成行程共用 poi_cache 的 (city, category) 缓存（7 天）。
+        同一城市同一 tab 的榜单在服务端缓存 24 小时。
       operationId: getRankings
       parameters:
         - name: city

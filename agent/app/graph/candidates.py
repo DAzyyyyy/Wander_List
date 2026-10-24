@@ -79,6 +79,30 @@ PICK_TIMEOUT_S = 10.0
 MAX_RADIUS_KM = 40.0
 
 
+# Google 用中文城市名搜不准：「tourist attraction in 东京」只返回 1 个结果，「art museum in 东京」
+# 会搜到纽约。覆盖 eval 和 demo 会用到的海外城市；查不到就原样用。
+_ENGLISH_CITY = {
+    "东京": "Tokyo",
+    "大阪": "Osaka",
+    "京都": "Kyoto",
+    "首尔": "Seoul",
+    "釜山": "Busan",
+    "曼谷": "Bangkok",
+    "新加坡": "Singapore",
+    "巴黎": "Paris",
+    "伦敦": "London",
+    "罗马": "Rome",
+    "巴塞罗那": "Barcelona",
+    "纽约": "New York",
+    "洛杉矶": "Los Angeles",
+    "悉尼": "Sydney",
+}
+
+
+def english_city(city: str) -> str:
+    return _ENGLISH_CITY.get(city.strip(), city.strip())
+
+
 def provider_name_for_trip(trip: dict) -> str:
     """和 A 的封面图逻辑（ios/src/features/itinerary/photo.ts）一致：domestic → 高德，overseas → Google。"""
     if trip.get("market") == "overseas":
@@ -268,7 +292,8 @@ async def fetch_candidates(
     target = candidate_target(ctx)
     meta: dict = {"provider": provider_name}
     merged: dict[tuple[str, str], tuple[ProviderPOI, list[str]]] = {}
-    search_city = ctx.city
+    # Google 先用英文城市名；LLM 给了 city_query 时再用它覆盖
+    search_city = english_city(ctx.city) if provider_name == "google" else ctx.city
 
     def add(p: ProviderPOI, tags: list[str]) -> None:
         key = (p.provider, p.poi_id)
