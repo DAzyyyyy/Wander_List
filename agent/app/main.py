@@ -1,10 +1,20 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from app.api.itinerary import router as itinerary_router
 from app.api.replan import router as replan_router
 from app.errors import install_error_handlers
+from app.http_clients import close_all
 
-app = FastAPI(title="Wander List Agent")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    yield
+    await close_all()  # 共享连接池（Supabase / 高德 / Google）在实例退出时统一关闭
+
+
+app = FastAPI(title="Wander List Agent", lifespan=lifespan)
 install_error_handlers(app)
 
 app.include_router(itinerary_router, prefix="/api")

@@ -3,19 +3,26 @@
 契约见 openapi.yaml（B 的 #50 加了 insert、provider、day_index、409 DAY_FULL）。
 排期逻辑在 app/graph/replan.py；这里负责鉴权、读库、调 Provider、写库。
 
-性能：P50 < 3 秒，不调 LLM。replace 要一次 Provider.nearby（~0.5s），其余只读写库。
+性能：P50 < 3 秒，不调 LLM。往返次数（Task 3.1 上线时 → 现在）：
+- 读库：5 次串行 → 2 轮（itinerary + items 并发；member / trip→profile / run 并发）
+- 写库：删、逐条插、改、再查一次 → 删 / 改 / 批量插 / poi_cache 一轮并发，
+  目标行用 PATCH 的 return=representation 直接带回
+- 连接：共享连接池（app/http_clients.py），不再每个请求重新握手
+每段耗时写进响应头 Server-Timing 和一条 replan_timing 结构化日志。
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 
 from app.api.itinerary import current_user, get_poi_provider_factory, get_repo_factory
@@ -74,41 +81,125 @@ def _uuid(value: str | None, name: str) -> str:
         raise _bad(f"{name} 不是合法的 uuid") from e
 
 
+class _Timer:
+    """按阶段记耗时（毫秒）：mark(name) 记下从上一个 mark 到现在的时间。"""
+
+    def __init__(self) -> None:
+        self.start = self._last = time.perf_counter()
+        self.stages: dict[str, float] = {}
+
+    def mark(self, name: str) -> None:
+        now = time.perf_counter()
+        self.stages[name] = (now - self._last) * 1000
+        self._last = now
+
+    def total(self) -> float:
+        return (time.perf_counter() - self.start) * 1000
+
+
 @router.post("/itinerary/replan")
 async def replan(
     body: ReplanRequest,
+    request: Request,
+    response: Response,
     user_id: Annotated[str, Depends(current_user)],
     repo_factory: Annotated[object, Depends(get_repo_factory)],
     poi_provider_factory: Annotated[object, Depends(get_poi_provider_factory)],
 ) -> dict:
     itinerary_id = _uuid(body.itinerary_id, "itinerary_id")
+    timer = _Timer()
+    auth_ms = getattr(request.state, "auth_ms", None)  # current_user 记的；测试里被替换就没有
     repo = repo_factory()
+    status = "error"  # 意外异常（RepoError 等）也要在日志里看得出来
     try:
-        itin = await repo.get_itinerary(itinerary_id)
-        if not itin or not await repo.is_member(itin["trip_id"], user_id):
+        # 第 1 轮：两个都只需要 itinerary_id
+        itin, rows = await asyncio.gather(
+            repo.get_itinerary(itinerary_id), repo.list_items(itinerary_id)
+        )
+        if not itin:
             raise AgentError(404, "NOT_FOUND", "行程不存在或你不是成员")
-        trip = await repo.get_trip(itin["trip_id"])
-        profile = await repo.get_profile(trip["owner_id"])
-        rows = await repo.list_items(itinerary_id)
-        run = await repo.get_run(itin["agent_run_id"]) if itin.get("agent_run_id") else None
+
+        # 第 2 轮：都只需要 trip_id / agent_run_id；profile 依赖 trip.owner_id，串在 trip 后面
+        async def trip_and_profile():
+            trip = await repo.get_trip(itin["trip_id"])
+            profile = await repo.get_profile(trip["owner_id"]) if trip else None
+            return trip, profile
+
+        run_id = itin.get("agent_run_id")
+        is_member, (trip, profile), run = await asyncio.gather(
+            repo.is_member(itin["trip_id"], user_id),
+            trip_and_profile(),
+            repo.get_run(run_id) if run_id else _none(),
+        )
+        # 并发读到的数据在鉴权通过前不会用到、也不会返回
+        if not is_member or not trip:
+            raise AgentError(404, "NOT_FOUND", "行程不存在或你不是成员")
+        timer.mark("read")
+
         ctx = trip_to_ctx(trip, profile, fallback_base=_base(run, trip, rows))
         provider_name = provider_name_for_trip(trip)
 
         try:
             changes, new_poi = await _plan(
-                body, itinerary_id, rows, ctx, provider_name, trip, repo, poi_provider_factory
+                body,
+                itinerary_id,
+                rows,
+                ctx,
+                provider_name,
+                trip,
+                repo,
+                poi_provider_factory,
+                timer,
             )
         except ReplanError as e:
             raise AgentError(e.status, e.code, e.message) from e
+        timer.mark("plan")
 
-        item, affected = await _apply(repo, changes)
-        if new_poi is not None:
-            await _cache_poi(repo, new_poi, ctx.city)
+        item, affected = await _apply(repo, changes, rows, new_poi, ctx.city)
+        timer.mark("write")
+        status = "ok"
         return {"item": item, "affected_item_ids": affected}
     except PlanningError as e:
+        status = e.code
         raise AgentError(409, e.code, str(e)) from e
+    except AgentError as e:
+        status = e.code
+        raise
     finally:
         await repo.aclose()
+        _report(timer, auth_ms, body.action, status, response)
+
+
+async def _none() -> None:
+    return None
+
+
+def _report(timer: _Timer, auth_ms: float | None, action: str, status: str, response: Response):
+    """Server-Timing 头（curl -D - 能看到）+ 一条 JSON 日志（Cloud Run 解析成 jsonPayload）。
+
+    错误响应由 app/errors.py 的 handler 重新生成，拿不到这里的 response 头，只有日志。
+    """
+    stages = {k: round(v, 1) for k, v in timer.stages.items()}
+    total = round(timer.total(), 1)
+    parts = [f"{k};dur={v}" for k, v in stages.items()] + [f"app;dur={total}"]
+    if auth_ms is not None:
+        parts.insert(0, f"auth;dur={auth_ms:.1f}")
+    response.headers["Server-Timing"] = ", ".join(parts)
+    print(
+        json.dumps(
+            {
+                "severity": "INFO",
+                "message": "replan_timing",
+                "action": action,
+                "status": status,
+                "auth_ms": round(auth_ms, 1) if auth_ms is not None else None,
+                "app_ms": total,
+                **{f"{k}_ms": v for k, v in stages.items()},
+            },
+            ensure_ascii=False,
+        ),
+        flush=True,
+    )
 
 
 def _base(run: dict | None, trip: dict, rows: list[dict]) -> tuple[float, float]:
@@ -126,7 +217,9 @@ def _base(run: dict | None, trip: dict, rows: list[dict]) -> tuple[float, float]
     return lats[len(lats) // 2], lngs[len(lngs) // 2]
 
 
-async def _plan(body, itinerary_id, rows, ctx, provider_name, trip, repo, poi_provider_factory):
+async def _plan(
+    body, itinerary_id, rows, ctx, provider_name, trip, repo, poi_provider_factory, timer
+):
     if body.action == "insert":
         if not body.provider or not body.poi_id or body.day_index is None:
             raise _bad("insert 需要 provider、poi_id、day_index")
@@ -168,6 +261,7 @@ async def _plan(body, itinerary_id, rows, ctx, provider_name, trip, repo, poi_pr
 
     # replace
     category = (body.constraints.category if body.constraints else None) or "attraction"
+    timer.mark("validate")
     try:
         provider = poi_provider_factory(trip, repo)
         found = await provider.nearby(
@@ -177,6 +271,8 @@ async def _plan(body, itinerary_id, rows, ctx, provider_name, trip, repo, poi_pr
         raise AgentError(
             504, "PROVIDER_TIMEOUT", "地图服务暂时不可用，稍后再试", retriable=True
         ) from e
+    finally:
+        timer.mark("nearby")
     pool = [to_agent_poi(p, []) for p in found if p.category == category and _usable(p)]
     exclude = {r["poi_id"] for r in rows if r.get("poi_id")}
     ranked = rank_replacements(pool, target, exclude, ctx)
@@ -190,20 +286,32 @@ def _usable(p: ProviderPOI) -> bool:
     return is_sight(p.model_copy(update={"category": "attraction"}))
 
 
-async def _apply(repo, ch: Changes) -> tuple[dict | None, list[str]]:
-    """写库：先删、再并发改、最后插入。PostgREST 没有事务，单天最多七八行，失败概率很低。"""
-    for item_id in ch.deletes:
-        await repo.delete_item(item_id)
-    await asyncio.gather(*(repo.update_item(i, v) for i, v in ch.updates))
-    inserted = [await repo.insert_item(row) for row in ch.inserts]
+async def _apply(repo, ch: Changes, rows: list[dict], new_poi: POI | None, city: str):
+    """写库：删 / 改 / 批量插 / 写 poi_cache 一轮并发。
+
+    itinerary_items 上没有 (day_index, sort_order) 唯一约束，删改插之间没有先后依赖。
+    PostgREST 没有事务，单天最多七八行，中途失败的概率很低（和之前一样）。
+    返回的 item：原地更新（replace / shift_time）用 PATCH 带回的整行，insert 用插入返回的行，
+    都是数据库里的真实值（含触发器更新的 updated_at），不再回读一次。
+    目标行没有任何变化（比如 shift_time 到原来的时间）时不会发 PATCH，直接返回读到的旧行。
+    """
+    target = ch.target_row_id
+    results = await asyncio.gather(
+        repo.delete_items(list(ch.deletes)),
+        asyncio.gather(*(repo.update_item(i, v, returning=(i == target)) for i, v in ch.updates)),
+        repo.insert_items(ch.inserts),
+        _cache_poi(repo, new_poi, city) if new_poi is not None else _none(),
+    )
+    updated, inserted = results[1], results[2]
 
     affected = [i for i, _ in ch.updates if i not in ch.hidden_ids]
     affected += [r["id"] for r in inserted] + list(ch.deletes)
 
     item = None
-    if ch.target_row_id:
-        rows = await repo.list_items_by_ids([ch.target_row_id])
-        item = rows[0] if rows else None
+    if target:
+        item = next((row for (i, _), row in zip(ch.updates, updated) if i == target), None)
+        if item is None:
+            item = next((r for r in rows if r["id"] == target), None)
     elif ch.target_poi_id:
         item = next((r for r in inserted if r.get("poi_id") == ch.target_poi_id), None)
     return item, list(dict.fromkeys(affected))

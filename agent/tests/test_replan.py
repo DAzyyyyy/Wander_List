@@ -4,6 +4,7 @@
 locked 的站不动；排不下返回 409 + 约定的错误码。
 """
 
+import asyncio
 import copy
 import uuid
 from datetime import date
@@ -98,9 +99,6 @@ class FakeRepo:
         rows = [r for r in self.db["items"] if r["itinerary_id"] == itinerary_id]
         return copy.deepcopy(sorted(rows, key=lambda r: (r["day_index"], r["sort_order"])))
 
-    async def list_items_by_ids(self, ids):
-        return [copy.deepcopy(r) for r in self.db["items"] if r["id"] in ids]
-
     async def get_cached_poi(self, provider, poi_id):
         return next(
             (
@@ -111,16 +109,18 @@ class FakeRepo:
             None,
         )
 
-    async def update_item(self, item_id, values):
-        next(r for r in self.db["items"] if r["id"] == item_id).update(values)
+    async def update_item(self, item_id, values, *, returning=False):
+        row = next(r for r in self.db["items"] if r["id"] == item_id)
+        row.update(values, updated_at="by-trigger")  # 模拟 updated_at 触发器
+        return copy.deepcopy(row) if returning else None
 
-    async def insert_item(self, row):
-        new = {**row, "id": str(uuid.uuid4())}
-        self.db["items"].append(new)
+    async def insert_items(self, rows):
+        new = [{**row, "id": str(uuid.uuid4())} for row in rows]
+        self.db["items"].extend(new)
         return copy.deepcopy(new)
 
-    async def delete_item(self, item_id):
-        self.db["items"] = [r for r in self.db["items"] if r["id"] != item_id]
+    async def delete_items(self, item_ids):
+        self.db["items"] = [r for r in self.db["items"] if r["id"] not in item_ids]
 
     async def cache_pois(self, rows):
         self.db["poi_cache"].extend(rows)
@@ -373,3 +373,68 @@ def test_meal_rows_cannot_be_replanned(env):
     meal = next(r for r in db["items"] if r["kind"] == "meal")
     r = post(client, action="remove", item_id=meal["id"])
     assert r.status_code == 422
+
+
+# ---- 性能相关（Task 3.1 提速） -----------------------------------------------------
+
+
+def test_replace_returns_row_from_db_not_a_reread(env):
+    """返回的 item 来自 PATCH return=representation：带触发器写的 updated_at，且不需要再查一次。"""
+    client, db, _, nearby = env
+    target = day_pois(db, 1)[1]
+    nearby["provider"] = FakeNearby(
+        [ppoi("new-sight", lat=target["lat"] + 0.002, lng=target["lng"])]
+    )
+    r = post(client, action="replace", item_id=target["id"])
+    assert r.status_code == 200, r.json()
+    assert r.json()["item"]["updated_at"] == "by-trigger"
+    assert r.json()["item"] == next(x for x in db["items"] if x["id"] == target["id"])
+
+
+def test_server_timing_header_has_each_stage(env):
+    client, db, _, nearby = env
+    target = day_pois(db, 1)[1]
+    nearby["provider"] = FakeNearby(
+        [ppoi("new-sight", lat=target["lat"] + 0.002, lng=target["lng"])]
+    )
+    r = post(client, action="replace", item_id=target["id"])
+    names = [part.split(";")[0] for part in r.headers["Server-Timing"].split(", ")]
+    assert names == ["read", "validate", "nearby", "plan", "write", "app"]
+
+
+def test_reads_run_concurrently(env):
+    """读库不能退回成一个接一个：同时在途的读请求至少 2 个。"""
+    client, db, _, _ = env
+    state = {"inflight": 0, "peak": 0}
+
+    class SlowRepo(FakeRepo):
+        pass
+
+    for name in ("get_itinerary", "list_items", "is_member", "get_trip", "get_run"):
+        original = getattr(FakeRepo, name)
+
+        async def slow(self, *a, _orig=original, **kw):
+            state["inflight"] += 1
+            state["peak"] = max(state["peak"], state["inflight"])
+            await asyncio.sleep(0.01)
+            try:
+                return await _orig(self, *a, **kw)
+            finally:
+                state["inflight"] -= 1
+
+        setattr(SlowRepo, name, slow)
+
+    client.app.dependency_overrides[api.get_repo_factory] = lambda: lambda: SlowRepo(db)
+    target = day_pois(db, 2)[-1]
+    r = post(client, action="remove", item_id=target["id"])
+    assert r.status_code == 200, r.json()
+    assert state["peak"] >= 3  # 第 2 轮：is_member / get_trip / get_run 同时在途
+
+
+def test_shift_time_to_same_time_still_returns_item(env):
+    """目标行没变化时不发 PATCH，item 用读到的旧行，不能是 null。"""
+    client, db, _, _ = env
+    last = day_pois(db, 3)[-1]
+    r = post(client, action="shift_time", item_id=last["id"], start_time=last["start_time"][:5])
+    assert r.status_code == 200, r.json()
+    assert r.json()["item"]["id"] == last["id"]

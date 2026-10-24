@@ -310,7 +310,7 @@ def test_auth_header_required_and_verified(monkeypatch):
     r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
     assert r.status_code == 401
 
-    async def fake_verify(token, cfg):
+    async def fake_verify(token, cfg, client=None):
         if token != "good":
             raise api.AuthError("bad")
         return OWNER
