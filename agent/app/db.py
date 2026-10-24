@@ -153,7 +153,50 @@ class SupabaseRepo:
         rows = await self._get("/itineraries", {"agent_run_id": f"eq.{run_id}", "select": "id"})
         return rows[0]["id"] if rows else None
 
+    async def get_itinerary(self, itinerary_id: str) -> dict | None:
+        rows = await self._get(
+            "/itineraries",
+            {"id": f"eq.{itinerary_id}", "select": "id,trip_id,is_active,agent_run_id"},
+        )
+        return rows[0] if rows else None
+
+    async def list_items(self, itinerary_id: str) -> list[dict]:
+        return await self._get(
+            "/itinerary_items",
+            {
+                "itinerary_id": f"eq.{itinerary_id}",
+                "select": "*",
+                "order": "day_index.asc,sort_order.asc",
+            },
+        )
+
+    async def list_items_by_ids(self, item_ids: list[str]) -> list[dict]:
+        return await self._get(
+            "/itinerary_items", {"id": f"in.({','.join(item_ids)})", "select": "*"}
+        )
+
+    async def get_cached_poi(self, provider: str, poi_id: str) -> dict | None:
+        rows = await self._get(
+            "/poi_cache",
+            {
+                "provider": f"eq.{provider}",
+                "poi_id": f"eq.{poi_id}",
+                "select": "payload",
+                "limit": "1",
+            },
+        )
+        return rows[0]["payload"] if rows else None
+
     # ---- 写 ----
+    async def update_item(self, item_id: str, values: dict) -> None:
+        await self._update("itinerary_items", {"id": f"eq.{item_id}"}, values)
+
+    async def insert_item(self, row: dict) -> dict:
+        return (await self._insert("itinerary_items", row))[0]
+
+    async def delete_item(self, item_id: str) -> None:
+        await self._delete("itinerary_items", {"id": f"eq.{item_id}"})
+
     async def create_run(self, trip_id: str, kind: str = "generate") -> str:
         rows = await self._insert(
             "agent_runs",

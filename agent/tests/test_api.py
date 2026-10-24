@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api import itinerary as api
+from app.errors import install_error_handlers
 from providers import ProviderError
 from providers.models import POI as ProviderPOI
 
@@ -146,6 +147,7 @@ def env():
     db = copy.deepcopy(BASE_DB)
     who = {"user": OWNER}
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(api.router, prefix="/api")
     app.dependency_overrides[api.current_user] = lambda: who["user"]
     app.dependency_overrides[api.get_repo_factory] = lambda: lambda: FakeRepo(db)
@@ -194,7 +196,7 @@ def test_non_member_gets_404(env):
     who["user"] = STRANGER
     r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
     assert r.status_code == 404
-    assert r.json()["detail"]["code"] == "TRIP_NOT_FOUND"
+    assert r.json()["error"]["code"] == "TRIP_NOT_FOUND"  # 和 backend 同一种错误格式
 
 
 def test_city_without_provider_or_fixture_marks_run_failed(env):
@@ -283,10 +285,20 @@ def test_bad_uuid_rejected(env):
     client, _, _ = env
     r = client.post("/api/itinerary/generate", json={"trip_id": "not-a-uuid"})
     assert r.status_code == 422
+    assert r.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_body_validation_uses_error_envelope(env):
+    client, _, _ = env
+    r = client.post("/api/itinerary/generate", json={})
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert "trip_id" in r.json()["error"]["message"]
 
 
 def test_auth_header_required_and_verified(monkeypatch):
     app = FastAPI()
+    install_error_handlers(app)
     app.include_router(api.router, prefix="/api")
     app.dependency_overrides[api.get_repo_factory] = lambda: (
         lambda: FakeRepo(copy.deepcopy(BASE_DB))

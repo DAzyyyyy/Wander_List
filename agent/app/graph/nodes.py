@@ -114,12 +114,18 @@ def cluster_by_geo(candidates: list[POI], ctx: TripContext) -> tuple[list[list[P
 
 
 def _simulate(
-    order: tuple[POI, ...], ctx: TripContext, day_index: int
+    order: tuple[POI, ...],
+    ctx: TripContext,
+    day_index: int,
+    pinned: dict[str, tuple[int, int]] | None = None,
 ) -> tuple[list[PlannedItem], list[tuple[str, int, int]], int] | None:
     """按给定顺序模拟一天。任何硬约束不满足返回 None。
 
     arrive = prev_end + travel；start = max(arrive, 开门时间)；end = start + 游玩时长。
     end 超过关门或超过当天结束时间 → 这个顺序不可行。
+
+    pinned（replan 用）：poi_id → (start, end)，时间固定不动（用户锁定的、或被指定了
+    新时间的那一站）。赶不上固定的开始时间 → 不可行。生成行程时不传，行为不变。
     """
     d = ctx.start_date + timedelta(days=day_index)
     t = to_min(ctx.daily_start)
@@ -144,12 +150,16 @@ def _simulate(
         tm = travel_min(lat, lng, poi.lat, poi.lng)
         arrive = t + tm
         placed = None
-        for open_m, close_m in poi.windows_on(d):
-            start = max(arrive, open_m)
-            end = start + poi.duration_min
-            if end <= close_m and end <= day_end:
-                placed = (start, end)
-                break
+        if pinned and poi.poi_id in pinned:
+            if arrive <= pinned[poi.poi_id][0]:
+                placed = pinned[poi.poi_id]
+        else:
+            for open_m, close_m in poi.windows_on(d):
+                start = max(arrive, open_m)
+                end = start + poi.duration_min
+                if end <= close_m and end <= day_end:
+                    placed = (start, end)
+                    break
         if placed is None:
             return None
 

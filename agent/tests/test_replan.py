@@ -1,0 +1,375 @@
+"""Task 3.1 replan：用成都 fixture 先生成一份真实行程写进假库，再对它做四种修改。
+
+核心不变量：只动目标那一天；没被波及的站时间不变、也不出现在 affected_item_ids；
+locked 的站不动；排不下返回 409 + 约定的错误码。
+"""
+
+import copy
+import uuid
+from datetime import date
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.api import itinerary as api
+from app.api import replan as replan_api
+from app.errors import install_error_handlers
+from app.graph.persist import plan_to_item_rows
+from app.graph.pipeline import chengdu_demo_ctx, plan_itinerary
+from providers.models import POI as ProviderPOI
+
+TRIP_ID = "0789ee4f-058b-41c8-8b91-167f0e083cb6"
+ITIN_ID = "11111111-1111-4111-8111-111111111111"
+RUN_ID = "22222222-2222-4222-8222-222222222222"
+OWNER = "6c5ae630-f3b1-462c-9f94-77851288a1cc"
+STRANGER = "84148146-5bc9-456a-801a-f20326b32944"
+
+
+def _seed():
+    from app.graph.models import load_fixture
+
+    pois, _ = load_fixture("chengdu")
+    ctx = chengdu_demo_ctx(date(2026, 10, 6), trip_id=TRIP_ID)  # 周二，博物馆都开门
+    plan = plan_itinerary(ctx, pois)
+    rows = plan_to_item_rows(plan, ITIN_ID)
+    for i, r in enumerate(rows):
+        r["id"] = str(uuid.UUID(int=i + 1))
+        r["locked"] = False
+        r["start_time"] = r["start_time"] + ":00"  # 模拟 Postgres time 列的返回格式
+        r["end_time"] = r["end_time"] + ":00"
+    return {
+        "trips": {
+            TRIP_ID: {
+                "id": TRIP_ID,
+                "owner_id": OWNER,
+                "destination_city": "成都",
+                "market": "domestic",
+                "start_date": "2026-10-06",
+                "end_date": "2026-10-08",
+                "base_lat": None,
+                "base_lng": None,
+                "dest_lat": None,
+                "dest_lng": None,
+            }
+        },
+        "members": {(TRIP_ID, OWNER)},
+        "itineraries": {
+            ITIN_ID: {"id": ITIN_ID, "trip_id": TRIP_ID, "is_active": True, "agent_run_id": RUN_ID}
+        },
+        "runs": {RUN_ID: {"id": RUN_ID, "node_timings": {"base": [ctx.base_lat, ctx.base_lng]}}},
+        "items": rows,
+        "poi_cache": [],
+        "fixture_pois": pois,
+    }
+
+
+SEED = _seed()
+
+
+class FakeRepo:
+    def __init__(self, db):
+        self.db = db
+
+    async def aclose(self):
+        pass
+
+    async def is_member(self, trip_id, user_id):
+        return (trip_id, user_id) in self.db["members"]
+
+    async def get_trip(self, trip_id):
+        return self.db["trips"].get(trip_id)
+
+    async def get_profile(self, user_id):
+        return {
+            "pace": "balanced",
+            "interests": [],
+            "daily_start": "09:00:00",
+            "daily_end": "21:00:00",
+        }
+
+    async def get_itinerary(self, itinerary_id):
+        return self.db["itineraries"].get(itinerary_id)
+
+    async def get_run(self, run_id):
+        return self.db["runs"].get(run_id)
+
+    async def list_items(self, itinerary_id):
+        rows = [r for r in self.db["items"] if r["itinerary_id"] == itinerary_id]
+        return copy.deepcopy(sorted(rows, key=lambda r: (r["day_index"], r["sort_order"])))
+
+    async def list_items_by_ids(self, ids):
+        return [copy.deepcopy(r) for r in self.db["items"] if r["id"] in ids]
+
+    async def get_cached_poi(self, provider, poi_id):
+        return next(
+            (
+                row["payload"]
+                for row in self.db["poi_cache"]
+                if row["provider"] == provider and row["poi_id"] == poi_id
+            ),
+            None,
+        )
+
+    async def update_item(self, item_id, values):
+        next(r for r in self.db["items"] if r["id"] == item_id).update(values)
+
+    async def insert_item(self, row):
+        new = {**row, "id": str(uuid.uuid4())}
+        self.db["items"].append(new)
+        return copy.deepcopy(new)
+
+    async def delete_item(self, item_id):
+        self.db["items"] = [r for r in self.db["items"] if r["id"] != item_id]
+
+    async def cache_pois(self, rows):
+        self.db["poi_cache"].extend(rows)
+
+
+class FakeNearby:
+    def __init__(self, pois):
+        self.pois = pois
+        self.calls = []
+
+    async def nearby(self, lat, lng, radius_m, category, min_rating):
+        self.calls.append((radius_m, category, min_rating))
+        return self.pois
+
+
+def ppoi(poi_id, lat=30.66, lng=104.06, rating=4.6, category="attraction", name=None):
+    return ProviderPOI(
+        provider="amap",
+        poi_id=poi_id,
+        name=name or poi_id,
+        category=category,
+        lat=lat,
+        lng=lng,
+        rating=rating,
+    )
+
+
+@pytest.fixture
+def env():
+    db = copy.deepcopy(SEED)
+    who = {"user": OWNER}
+    nearby = {"provider": FakeNearby([])}
+    app = FastAPI()
+    install_error_handlers(app)
+    app.include_router(replan_api.router, prefix="/api")
+    app.dependency_overrides[api.current_user] = lambda: who["user"]
+    app.dependency_overrides[api.get_repo_factory] = lambda: lambda: FakeRepo(db)
+    app.dependency_overrides[api.get_poi_provider_factory] = lambda: (
+        lambda trip, repo: nearby["provider"]
+    )
+    return TestClient(app), db, who, nearby
+
+
+def day_pois(db, day):
+    return [
+        r
+        for r in sorted(db["items"], key=lambda r: r["sort_order"])
+        if r["day_index"] == day and r["kind"] == "poi"
+    ]
+
+
+def snapshot(db):
+    return {r["id"]: (r["day_index"], r["start_time"][:5], r["end_time"][:5]) for r in db["items"]}
+
+
+def post(client, **body):
+    return client.post("/api/itinerary/replan", json={"itinerary_id": ITIN_ID, **body})
+
+
+# ---- remove ---------------------------------------------------------------------
+
+
+def test_remove_last_stop_only_touches_that_day(env):
+    client, db, _, _ = env
+    before = snapshot(db)
+    target = day_pois(db, 2)[-1]
+    r = post(client, action="remove", item_id=target["id"])
+    assert r.status_code == 200, r.json()
+    body = r.json()
+    assert body["item"] is None
+    assert target["id"] in body["affected_item_ids"]
+    assert all(row["id"] != target["id"] for row in db["items"])
+    after = snapshot(db)
+    for item_id, (day, start, end) in before.items():
+        if day != 2:
+            assert after[item_id] == (day, start, end)  # 别的天一点不动
+    # 前面的站时间不变，也不出现在 affected 里
+    for row in day_pois(db, 2):
+        assert before[row["id"]] == after[row["id"]]
+        assert row["id"] not in body["affected_item_ids"]
+
+
+def test_remove_first_stop_pulls_later_stops_earlier(env):
+    client, db, _, _ = env
+    first, *rest = day_pois(db, 1)
+    before = {r["id"]: r["start_time"][:5] for r in rest}
+    r = post(client, action="remove", item_id=first["id"])
+    assert r.status_code == 200, r.json()
+    for row in day_pois(db, 1):
+        assert row["start_time"][:5] <= before[row["id"]]
+    orders = [row["sort_order"] for row in db["items"] if row["day_index"] == 1]
+    assert sorted(orders) == list(range(len(orders)))  # sort_order 重新连续
+
+
+# ---- replace --------------------------------------------------------------------
+
+
+def test_replace_updates_same_row_with_nearby_poi(env):
+    client, db, _, nearby = env
+    target = day_pois(db, 1)[1]
+    existing = target["poi_id"]
+    nearby["provider"] = FakeNearby(
+        [
+            ppoi(existing, lat=target["lat"], lng=target["lng"]),  # 原景点本身，必须排除
+            ppoi("closed-one", name="某景点(暂停开放)", lat=target["lat"], lng=target["lng"]),
+            ppoi("noodle", category="restaurant", lat=target["lat"], lng=target["lng"]),
+            ppoi("new-sight", lat=target["lat"] + 0.002, lng=target["lng"], rating=4.7),
+        ]
+    )
+    r = post(client, action="replace", item_id=target["id"], reason="太远了")
+    assert r.status_code == 200, r.json()
+    body = r.json()
+    assert body["item"]["id"] == target["id"]  # 原地更新，卡片直接翻转
+    assert body["item"]["poi_id"] == "new-sight"
+    assert body["item"]["notes"]  # 模板理由，不调 LLM
+    assert target["id"] in body["affected_item_ids"]
+    assert nearby["provider"].calls == [(3000, "attraction", 4.0)]
+    assert any(row["poi_id"] == "new-sight" for row in db["poi_cache"])  # 封面图要用
+
+
+def test_replace_without_candidates_is_409(env):
+    client, db, _, _ = env
+    target = day_pois(db, 1)[0]
+    r = post(client, action="replace", item_id=target["id"])
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "NO_ALTERNATIVE"
+
+
+# ---- shift_time -----------------------------------------------------------------
+
+
+def test_shift_time_pins_target_and_reflows(env):
+    client, db, _, _ = env
+    first, *_, last = day_pois(db, 3)  # 第 3 天周四：人民公园 … 杜甫草堂（9:00-18:00，90 分钟）
+    before_first = first["start_time"][:5]
+    r = post(client, action="shift_time", item_id=last["id"], start_time="16:00")
+    assert r.status_code == 200, r.json()
+    assert r.json()["item"]["start_time"][:5] == "16:00"
+    assert r.json()["item"]["end_time"][:5] == "17:30"
+    assert last["id"] in r.json()["affected_item_ids"]
+    assert first["id"] not in r.json()["affected_item_ids"]
+    assert next(x for x in db["items"] if x["id"] == first["id"])["start_time"][:5] == before_first
+
+
+def test_shift_time_that_previous_stops_cannot_reach_is_409(env):
+    client, db, _, _ = env
+    second = day_pois(db, 3)[1]  # 武侯祠排在人民公园（到 10:08）后面，9:30 赶不上
+    r = post(client, action="shift_time", item_id=second["id"], start_time="09:30")
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "DAY_FULL"
+
+
+def test_shift_time_outside_day_is_409(env):
+    client, db, _, _ = env
+    target = day_pois(db, 1)[0]
+    r = post(client, action="shift_time", item_id=target["id"], start_time="23:00")
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "DAY_FULL"
+
+
+def test_shift_time_requires_hhmm(env):
+    client, db, _, _ = env
+    target = day_pois(db, 1)[0]
+    r = post(client, action="shift_time", item_id=target["id"], start_time="7pm")
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+# ---- insert ---------------------------------------------------------------------
+
+
+def _cache(db, p: ProviderPOI):
+    db["poi_cache"].append(
+        {"provider": p.provider, "poi_id": p.poi_id, "payload": p.model_dump(mode="json")}
+    )
+
+
+def test_insert_adds_new_row_on_requested_day(env):
+    client, db, _, _ = env
+    anchor = day_pois(db, 2)[0]
+    _cache(db, ppoi("ranked-1", lat=anchor["lat"] + 0.003, lng=anchor["lng"]))
+    n_before = len(day_pois(db, 2))
+    r = post(client, action="insert", provider="amap", poi_id="ranked-1", day_index=2)
+    assert r.status_code == 200, r.json()
+    item = r.json()["item"]
+    assert item["poi_id"] == "ranked-1" and item["day_index"] == 2  # day_index 从 1 开始
+    assert item["id"] in r.json()["affected_item_ids"]
+    assert len(day_pois(db, 2)) == n_before + 1
+
+
+def test_insert_when_day_is_full_is_409(env):
+    client, db, _, _ = env
+    _cache(db, ppoi("far", lat=31.5, lng=104.06))  # 远在 90km 外，当天通勤超限
+    r = post(client, action="insert", provider="amap", poi_id="far", day_index=1)
+    assert r.status_code == 409
+    assert r.json()["error"] == {
+        "code": "DAY_FULL",
+        "message": "这一天排不下了，换一天试试",
+        "retriable": False,
+    }
+
+
+def test_insert_validation(env):
+    client, db, _, _ = env
+    existing = day_pois(db, 1)[0]["poi_id"]
+    _cache(db, ppoi(existing))
+    assert post(client, action="insert", provider="amap", poi_id="x").status_code == 422
+    r = post(client, action="insert", provider="amap", poi_id="x", day_index=9)
+    assert r.json()["error"]["code"] == "VALIDATION_ERROR"
+    r = post(client, action="insert", provider="amap", poi_id="nope", day_index=1)
+    assert r.status_code == 404
+    r = post(client, action="insert", provider="amap", poi_id=existing, day_index=1)
+    assert r.json()["error"]["code"] == "ALREADY_IN_ITINERARY"
+
+
+# ---- locked / 权限 -----------------------------------------------------------------
+
+
+def test_locked_item_is_never_moved_or_reported(env):
+    client, db, _, _ = env
+    first, second, *_ = day_pois(db, 1)
+    second_row = next(r for r in db["items"] if r["id"] == second["id"])
+    second_row["locked"] = True
+    before = (second["start_time"][:5], second["end_time"][:5])
+
+    r = post(client, action="remove", item_id=first["id"])
+    assert r.status_code == 200, r.json()
+    after = next(r for r in db["items"] if r["id"] == second["id"])
+    assert (after["start_time"][:5], after["end_time"][:5]) == before
+    assert second["id"] not in r.json()["affected_item_ids"]
+
+    r = post(client, action="replace", item_id=second["id"])
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "ITEM_LOCKED"
+
+
+def test_non_member_and_unknown_ids_are_404(env):
+    client, db, who, _ = env
+    target = day_pois(db, 1)[0]
+    r = post(client, action="remove", item_id=str(uuid.uuid4()))
+    assert r.status_code == 404
+    who["user"] = STRANGER
+    r = post(client, action="remove", item_id=target["id"])
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "NOT_FOUND"
+
+
+def test_meal_rows_cannot_be_replanned(env):
+    client, db, _, _ = env
+    meal = next(r for r in db["items"] if r["kind"] == "meal")
+    r = post(client, action="remove", item_id=meal["id"])
+    assert r.status_code == 422
