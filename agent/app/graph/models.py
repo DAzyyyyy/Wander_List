@@ -11,6 +11,8 @@ from dataclasses import MISSING, dataclass, field, fields
 from datetime import date
 from pathlib import Path
 
+from providers.geo import gcj02_to_wgs84
+
 FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
 
 WEEKDAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -191,5 +193,15 @@ def to_hhmm(minutes: int) -> str:
 
 
 def load_fixture(city: str = "chengdu") -> tuple[list[POI], dict]:
+    """读手写 fixture。坐标统一转成 WGS-84 再交给排期 / 写库。
+
+    fixture 是照着高德地图手写的，坐标是 GCJ-02（见 json 的 coord_system）；库里约定存 WGS-84，
+    A 的地图（#56）按 WGS-84 画，不转会往东南偏约 370 米。
+    """
     data = json.loads((FIXTURES_DIR / f"{city}.json").read_text(encoding="utf-8"))
+    if data.get("coord_system") == "GCJ-02":
+        for p in [*data["pois"], data.get("default_base") or {}]:
+            if "lat" in p and "lng" in p:
+                p["lat"], p["lng"] = gcj02_to_wgs84(p["lat"], p["lng"])
+        data["coord_system"] = "WGS-84"
     return [POI.from_dict(p) for p in data["pois"]], data
