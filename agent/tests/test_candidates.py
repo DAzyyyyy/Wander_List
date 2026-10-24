@@ -85,9 +85,10 @@ def test_dedupes_and_merges_interest_tags():
 def test_keyword_searches_use_language_of_provider_and_no_category_filter():
     provider = FakeProvider({})
     run(fetch_candidates(provider, "google", ctx(city="东京", interests=["history", "shopping"])))
-    assert ("东京", "attraction", None, 20) in provider.calls
-    assert ("东京", "any", "museum", 10) in provider.calls  # 英文关键词、不按 attraction 过滤
-    assert ("东京", "shopping", None, 10) in provider.calls  # shopping 直接按分类搜
+    # Google 用英文城市名（「tourist attraction in 东京」只搜到 1 个结果）
+    assert ("Tokyo", "attraction", None, 20) in provider.calls
+    assert ("Tokyo", "any", "museum", 10) in provider.calls  # 英文关键词、不按 attraction 过滤
+    assert ("Tokyo", "shopping", None, 10) in provider.calls  # shopping 直接按分类搜
 
 
 def test_drops_restaurants_and_hotels():
