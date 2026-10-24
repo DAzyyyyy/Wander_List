@@ -6,6 +6,7 @@ service_role 绕过 RLS，所以"这个用户有没有权限操作这个 trip"�
 
 from __future__ import annotations
 
+import asyncio
 import os
 from dataclasses import dataclass
 
@@ -31,19 +32,24 @@ class AuthError(Exception):
     pass
 
 
-async def verify_user(token: str, cfg: SupabaseConfig) -> str:
+async def verify_user(
+    token: str, cfg: SupabaseConfig, client: httpx.AsyncClient | None = None
+) -> str:
     """用 Supabase Auth 校验用户 JWT，返回 user_id。
 
     没有在本地用 JWT secret 验签：这个项目签发的是 ES256（非对称）token，
     HS256 + secret 的本地验签会把所有真实 token 拒掉。调 /auth/v1/user
     对任何签名算法都正确，多一次网络请求（~100ms），相对 LLM 调用可以忽略。
     Phase 2 可换成 JWKS 本地验签省掉这次请求。
+
+    client：线上传共享 client（连接复用）；不传就临时建一个。
     """
-    async with httpx.AsyncClient(timeout=5.0) as client:
-        resp = await client.get(
-            f"{cfg.url}/auth/v1/user",
-            headers={"apikey": cfg.anon_key, "Authorization": f"Bearer {token}"},
-        )
+    headers = {"apikey": cfg.anon_key, "Authorization": f"Bearer {token}"}
+    if client is not None:
+        resp = await client.get(f"{cfg.url}/auth/v1/user", headers=headers, timeout=5.0)
+    else:
+        async with httpx.AsyncClient(timeout=5.0) as own:
+            resp = await own.get(f"{cfg.url}/auth/v1/user", headers=headers)
     if resp.status_code != 200:
         raise AuthError("invalid or expired token")
     user_id = resp.json().get("id")
@@ -63,20 +69,28 @@ def _check(resp: httpx.Response) -> None:
         )
 
 
+def rest_client_kwargs(cfg: SupabaseConfig) -> dict:
+    """PostgREST client 的参数（service_role）。共享 client 和临时 client 用同一套。"""
+    return {
+        "base_url": f"{cfg.url}/rest/v1",
+        "headers": {
+            "apikey": cfg.service_role_key,
+            "Authorization": f"Bearer {cfg.service_role_key}",
+            "Content-Type": "application/json",
+        },
+        "timeout": 10.0,
+    }
+
+
 class SupabaseRepo:
     def __init__(self, cfg: SupabaseConfig, client: httpx.AsyncClient | None = None) -> None:
-        self._client = client or httpx.AsyncClient(
-            base_url=f"{cfg.url}/rest/v1",
-            headers={
-                "apikey": cfg.service_role_key,
-                "Authorization": f"Bearer {cfg.service_role_key}",
-                "Content-Type": "application/json",
-            },
-            timeout=10.0,
-        )
+        # 外面传进来的 client（共享连接池 / 测试的 MockTransport）由调用方负责关闭
+        self._owns_client = client is None
+        self._client = client or httpx.AsyncClient(**rest_client_kwargs(cfg))
 
     async def aclose(self) -> None:
-        await self._client.aclose()
+        if self._owns_client:
+            await self._client.aclose()
 
     @property
     def rest(self) -> httpx.AsyncClient:
@@ -170,11 +184,6 @@ class SupabaseRepo:
             },
         )
 
-    async def list_items_by_ids(self, item_ids: list[str]) -> list[dict]:
-        return await self._get(
-            "/itinerary_items", {"id": f"in.({','.join(item_ids)})", "select": "*"}
-        )
-
     async def get_cached_poi(self, provider: str, poi_id: str) -> dict | None:
         rows = await self._get(
             "/poi_cache",
@@ -188,14 +197,45 @@ class SupabaseRepo:
         return rows[0]["payload"] if rows else None
 
     # ---- 写 ----
-    async def update_item(self, item_id: str, values: dict) -> None:
-        await self._update("itinerary_items", {"id": f"eq.{item_id}"}, values)
+    async def update_item(
+        self, item_id: str, values: dict, *, returning: bool = False
+    ) -> dict | None:
+        """returning=True 时同一个请求带回更新后的整行（含触发器改的 updated_at），省掉再查一次。"""
+        if not returning:
+            await self._update("itinerary_items", {"id": f"eq.{item_id}"}, values)
+            return None
+        resp = await self._client.patch(
+            "/itinerary_items",
+            params={"id": f"eq.{item_id}"},
+            json=values,
+            headers={"Prefer": "return=representation"},
+        )
+        _check(resp)
+        rows = resp.json()
+        return rows[0] if rows else None
 
     async def insert_item(self, row: dict) -> dict:
         return (await self._insert("itinerary_items", row))[0]
 
+    async def insert_items(self, rows: list[dict]) -> list[dict]:
+        """批量插入。PostgREST 要求一批里每行的 key 完全一样（否则 PGRST102），
+        replan 里景点行和用餐行的列不同，所以按 key 集合分组，每组一个请求、组间并发。"""
+        if not rows:
+            return []
+        groups: dict[tuple[str, ...], list[dict]] = {}
+        for row in rows:
+            groups.setdefault(tuple(sorted(row)), []).append(row)
+        results = await asyncio.gather(
+            *(self._insert("itinerary_items", group) for group in groups.values())
+        )
+        return [row for result in results for row in result]
+
     async def delete_item(self, item_id: str) -> None:
         await self._delete("itinerary_items", {"id": f"eq.{item_id}"})
+
+    async def delete_items(self, item_ids: list[str]) -> None:
+        if item_ids:
+            await self._delete("itinerary_items", {"id": f"in.({','.join(item_ids)})"})
 
     async def create_run(self, trip_id: str, kind: str = "generate") -> str:
         rows = await self._insert(

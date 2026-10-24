@@ -10,20 +10,22 @@ GET  /api/agent/runs/{run_id} → {run_id, status, itinerary_id}
 from __future__ import annotations
 
 import logging
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request
 from pydantic import BaseModel
 
-from app.db import AuthError, SupabaseConfig, SupabaseRepo, verify_user
+from app.db import AuthError, SupabaseConfig, SupabaseRepo, rest_client_kwargs, verify_user
 from app.errors import AgentError
 from app.graph.candidates import (
     build_raw_provider,
     candidate_center,
     fetch_candidates,
     poi_cache_rows,
+    provider_client_kwargs,
     provider_name_for_trip,
     within_radius,
 )
@@ -38,6 +40,7 @@ from app.graph.persist import (
     trip_to_ctx,
 )
 from app.graph.pipeline import generate
+from app.http_clients import shared_client
 from app.llm.router import LLMRouter
 from providers import CachingPOIProvider, POIProvider, ProviderError
 
@@ -53,8 +56,16 @@ def get_config() -> SupabaseConfig:
 
 
 def get_repo_factory():
-    """返回一个工厂而不是实例：后台任务要在请求结束后自己建连接。"""
-    return lambda: SupabaseRepo(SupabaseConfig.from_env())
+    """返回一个工厂而不是实例：后台任务在请求结束后还要用。
+
+    所有 repo 共用一个进程级连接池（app/http_clients.py），不再每次新建连接。
+    """
+
+    def make() -> SupabaseRepo:
+        cfg = SupabaseConfig.from_env()
+        return SupabaseRepo(cfg, client=shared_client("supabase-rest", **rest_client_kwargs(cfg)))
+
+    return make
 
 
 def get_llm() -> LLMRouter | None:
@@ -63,7 +74,11 @@ def get_llm() -> LLMRouter | None:
 
 def build_poi_provider(trip: dict, repo: SupabaseRepo) -> POIProvider:
     """真实 Provider，外面包一层 poi_cache 缓存。缺 key 抛 ProviderError。"""
-    return CachingPOIProvider(build_raw_provider(provider_name_for_trip(trip)), repo.rest)
+    name = provider_name_for_trip(trip)
+    raw = build_raw_provider(
+        name, client=shared_client(f"poi-{name}", **provider_client_kwargs(name))
+    )
+    return CachingPOIProvider(raw, repo.rest)
 
 
 def get_poi_provider_factory():
@@ -72,15 +87,22 @@ def get_poi_provider_factory():
 
 
 async def current_user(
+    request: Request,
     cfg: Annotated[SupabaseConfig, Depends(get_config)],
     authorization: Annotated[str | None, Header()] = None,
 ) -> str:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise _err(401, "UNAUTHENTICATED", "缺少 Authorization: Bearer <supabase_jwt>")
+    t0 = time.perf_counter()
     try:
-        return await verify_user(authorization.split(" ", 1)[1].strip(), cfg)
+        return await verify_user(
+            authorization.split(" ", 1)[1].strip(), cfg, client=shared_client("supabase-auth")
+        )
     except AuthError as e:
         raise _err(401, "UNAUTHENTICATED", "JWT 无效或已过期") from e
+    finally:
+        # replan 把它放进 Server-Timing，区分「鉴权」和「接口本身」各花了多少
+        request.state.auth_ms = (time.perf_counter() - t0) * 1000
 
 
 def _err(status: int, code: str, message: str, *, retriable: bool = False) -> AgentError:

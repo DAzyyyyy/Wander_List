@@ -88,19 +88,30 @@ def provider_name_for_trip(trip: dict) -> str:
     return "amap" if (trip.get("destination_country") or "CN") == "CN" else "google"
 
 
-def build_raw_provider(provider_name: str) -> POIProvider:
+# 和 providers/amap.py、providers/google.py 里的 base_url 一致（那两个是私有常量，
+# 而且 providers 是 backend 的同步副本，agent 这边不改它）
+_PROVIDER_BASE_URL = {"amap": "https://restapi.amap.com", "google": "https://places.googleapis.com"}
+
+
+def provider_client_kwargs(provider_name: str) -> dict:
+    """给共享连接池建 client 用的参数；key 是每个请求自己带的，不放进 client。"""
+    return {"base_url": _PROVIDER_BASE_URL["amap" if provider_name == "amap" else "google"]}
+
+
+def build_raw_provider(provider_name: str, client=None) -> POIProvider:
     """直接建高德 / Google Provider，key 从环境变量读。
 
     不走 providers.poi_provider_for：它在 key 为 None 时会去 import backend 的
     app.config，agent 镜像里没有这个模块，会直接崩。
+    client：线上传共享连接池（app/http_clients.py）；不传就由 Provider 自己建。
     """
     env = "AMAP_WEB_KEY" if provider_name == "amap" else "GOOGLE_PLACES_KEY"
     key = os.getenv(env)
     if not key:
         raise ProviderError("PROVIDER_UNAVAILABLE", f"缺少环境变量 {env}", status_code=503)
     if provider_name == "amap":
-        return AmapPOIProvider(key)
-    return GooglePlacesProvider(key)
+        return AmapPOIProvider(key, client=client)
+    return GooglePlacesProvider(key, client=client)
 
 
 def to_agent_poi(p: ProviderPOI, tags: list[str]) -> POI:
