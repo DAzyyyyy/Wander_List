@@ -15,6 +15,11 @@ export const ERROR_CODES = [
   'LLM_UNAVAILABLE',
   'BUDGET_INFEASIBLE',
   'DAY_FULL',
+  'NO_ALTERNATIVE',
+  'ITEM_LOCKED',
+  'ALREADY_IN_ITINERARY',
+  'NO_BASE_LOCATION',
+  'VALIDATION_ERROR',
   'INTERNAL_ERROR',
 ] as const;
 
@@ -37,6 +42,11 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   LLM_UNAVAILABLE: '行程助手暂时不可用，先展示缓存结果',
   BUDGET_INFEASIBLE: '预算太低，排不出行程',
   DAY_FULL: '这一天排不下了，换一天试试',
+  NO_ALTERNATIVE: '附近没有合适的替代景点了，先保留这个吧',
+  ITEM_LOCKED: '这个安排已锁定，不能修改',
+  ALREADY_IN_ITINERARY: '这个地方已经在行程里了',
+  NO_BASE_LOCATION: '行程里还没有定位信息，暂时没法重新安排',
+  VALIDATION_ERROR: '请求格式不对，请重试',
   INTERNAL_ERROR: '服务器出错了，稍后再试',
   NETWORK_ERROR: '网络连接失败，检查网络后重试',
   UNKNOWN: '出了点问题，稍后再试',

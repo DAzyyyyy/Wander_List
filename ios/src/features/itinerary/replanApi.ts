@@ -12,6 +12,8 @@ export type ReplanParams = {
   itemId: string;
   action: ReplanAction;
   reason?: string;
+  /** 仅 shift_time：目标开始时间 "HH:MM" */
+  startTime?: string;
 };
 
 export type ReplanResult = {
@@ -28,7 +30,7 @@ export async function replanItem(params: ReplanParams, current: ItineraryItem[])
 
   const res = await api.post<ReplanResponse>(
     '/api/itinerary/replan',
-    { itinerary_id: params.itineraryId, item_id: params.itemId, action: params.action, reason: params.reason },
+    { itinerary_id: params.itineraryId, item_id: params.itemId, action: params.action, reason: params.reason, start_time: params.startTime },
     { baseUrl: config.agentBaseUrl },
   );
   const affectedIds = res.affected_item_ids ?? [];
