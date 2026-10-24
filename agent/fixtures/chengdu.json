@@ -1,6 +1,7 @@
 {
   "city": "成都",
   "country": "CN",
+  "coord_system": "GCJ-02",
   "note": "坐标为高德 GCJ-02 近似值；开放时间为手写近似，仅用于算法验证，不作为线上数据",
   "default_base": {
     "name": "天府广场附近酒店",
