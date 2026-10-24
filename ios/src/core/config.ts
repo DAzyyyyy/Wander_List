@@ -16,6 +16,6 @@ export const config = {
   agentBaseUrl: (process.env.EXPO_PUBLIC_AGENT_BASE_URL || process.env.EXPO_PUBLIC_API_BASE_URL || '').replace(/\/+$/, ''),
   // 一键修改的本地假实现（后端 replan 没好之前调动画用）：'ok' | 'fail'，留空 = 走真接口
   replanFake: process.env.EXPO_PUBLIC_REPLAN_FAKE ?? '',
-  // 国内行程画地图前把 WGS-84 转成 GCJ-02；设成 '0' 关掉（真机上对比有没有偏时用）
-  mapGcj02: process.env.EXPO_PUBLIC_MAP_GCJ02 !== '0',
+  // 国内行程地图坐标是否转 GCJ-02：默认按设备时区判断（见 mapCoordPolicy.ts），'1' / '0' 强制开 / 关
+  mapGcj02Override: process.env.EXPO_PUBLIC_MAP_GCJ02 ?? '',
 } as const;

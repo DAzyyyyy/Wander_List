@@ -1,5 +1,6 @@
 // 单日地图（Task 3.6，screens.md 第 7 节）：当天 route（住宿起点）+ 编号 marker，点 marker ↔ 底部卡片联动。
 // 整页就是全屏地图；点底部卡片的「查看卡片」回到行程页对应那张。
+import { getCalendars } from 'expo-localization';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -21,6 +22,7 @@ import { DayMap } from '@/features/itinerary/DayMap';
 import { dayDateLabel, formatTimeRange, groupByDay } from '@/features/itinerary/format';
 import { buildStops, routeCoords, toMapCoord } from '@/features/itinerary/geo';
 import type { LoadResult } from '@/features/itinerary/offlineCache';
+import { shouldConvertToGcj } from '@/features/itinerary/mapCoordPolicy';
 import { PageHeader } from '@/features/profile/PageHeader';
 
 const SIDE = space.lg;
@@ -55,16 +57,18 @@ export default function DayMapScreen() {
   const days = useMemo(() => (ready ? groupByDay(ready.items) : []), [ready]);
   const day = days.find((d) => d.dayIndex === dayIndex) ?? days[0];
   const market = ready?.trip.market;
+  const timeZone = getCalendars()[0]?.timeZone;
+  const convert = shouldConvertToGcj(config.mapGcj02Override, timeZone);
 
   const stops = useMemo(
-    () => (ready && day ? buildStops(ready.items, day.dayIndex, market, config.mapGcj02) : []),
-    [ready, day, market],
+    () => (ready && day ? buildStops(ready.items, day.dayIndex, market, convert) : []),
+    [ready, day, market, convert],
   );
   const base = useMemo(() => {
     const t = ready?.trip;
     if (!t || t.base_lat == null || t.base_lng == null) return null;
-    return toMapCoord(t.base_lat, t.base_lng, market, config.mapGcj02);
-  }, [ready, market]);
+    return toMapCoord(t.base_lat, t.base_lng, market, convert);
+  }, [ready, market, convert]);
   const route = useMemo(() => routeCoords(base, stops), [base, stops]);
 
   // 换天或数据变了：默认选中第一站
