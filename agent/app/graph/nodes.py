@@ -44,6 +44,11 @@ DINNER_EARLIEST, DINNER_LATEST = to_min("17:30"), to_min("19:30")
 LUNCH_SOFT_START, LUNCH_SOFT_END = to_min("11:00"), to_min("14:00")
 DINNER_SOFT_START = to_min("17:00")
 MEAL_DURATION_MIN = 60
+# 出发时离饭点只差这么久、而下一站会跨过饭点（比如 10:52 出发、路上 2 小时）：等一会儿先吃
+EARLY_MEAL_LEAD_MIN = 30
+# 到了景点最多等多久开门。10-25 eval：曼谷周末市场平日 17:00 才开，12:54 到了干等 4 小时。
+# 超过就当这个顺序不可行，交给 _best_order 换顺序 / _schedule_one_day 换景点（固定时间的站不受限）
+MAX_WAIT_MIN = 90
 # 餐厅选在上一站 1km 内（insert_restaurants），步行几分钟，算在这 60 分钟里，不单独计通勤
 
 BRUTE_FORCE_MAX_N = 6  # n ≤ 6 时全排列（6! = 720），更大才需要启发式
@@ -162,19 +167,28 @@ def _simulate_once(
         tm = travel_min(lat, lng, poi.lat, poi.lng)
         # 用餐：到了饭点先吃；还没到饭点、但下一站会把饭点整个跨过去，也先吃（之前漏午饭的主因）
         pin = pinned.get(poi.poi_id) if pinned else None
-        if pin is not None:
-            # 固定时间的站（锁定 / 指定了时间）前面常有空档：能在空档里吃完就在空档里吃，
-            # 尽量贴着饭点开始，吃完正好出发
+        # 下一站开始时间是定的（锁定 / 指定了时间），或者到了还没开门：前面有空档。
+        # 能在空档里吃完就在空档里吃，尽量贴着饭点开始，吃完正好出发
+        # （10-25 eval：曼谷考山路 14:00 才开，10:45 就到了，中间 3 小时却漏了午饭）
+        fixed_start = pin[0] if pin is not None else _opens_after(poi, d, t + tm)
+        if fixed_start is not None:
+            pin_start = fixed_start
             if not lunch_done:
                 lunch_done = _meal_in_gap(
-                    meals, "lunch", t, pin[0] - tm, LUNCH_SOFT_START, LUNCH_EARLIEST, LUNCH_LATEST
+                    meals,
+                    "lunch",
+                    t,
+                    pin_start - tm,
+                    LUNCH_SOFT_START,
+                    LUNCH_EARLIEST,
+                    LUNCH_LATEST,
                 )
             if not dinner_done:
                 dinner_done = _meal_in_gap(
                     meals,
                     "dinner",
                     t,
-                    pin[0] - tm,
+                    pin_start - tm,
                     DINNER_SOFT_START,
                     DINNER_EARLIEST,
                     DINNER_LATEST,
@@ -186,14 +200,16 @@ def _simulate_once(
         if not lunch_done and _meal_now(
             t, est_end, LUNCH_SOFT_START, LUNCH_EARLIEST, LUNCH_LATEST, late
         ):
-            meals.append(("lunch", t, t + MEAL_DURATION_MIN))
-            t += MEAL_DURATION_MIN
+            start = max(t, LUNCH_SOFT_START)  # 10:30 多出发的，等到 11:00 再吃
+            meals.append(("lunch", start, start + MEAL_DURATION_MIN))
+            t = start + MEAL_DURATION_MIN
             lunch_done = True
         elif not dinner_done and _meal_now(
             t, est_end, DINNER_SOFT_START, DINNER_EARLIEST, DINNER_LATEST, DINNER_LATEST
         ):
-            meals.append(("dinner", t, t + MEAL_DURATION_MIN))
-            t += MEAL_DURATION_MIN
+            start = max(t, DINNER_SOFT_START)
+            meals.append(("dinner", start, start + MEAL_DURATION_MIN))
+            t = start + MEAL_DURATION_MIN
             dinner_done = True
 
         arrive = t + tm
@@ -208,6 +224,8 @@ def _simulate_once(
                 if end <= close_m and end <= day_end:
                     placed = (start, end)
                     break
+            if placed is not None and placed[0] - arrive > MAX_WAIT_MIN:
+                return None  # 干等太久：换顺序或换景点
         if placed is None:
             return None
 
@@ -268,9 +286,18 @@ def _meal_now(
     """
     if ideal_start <= t <= ideal_end:
         return True
-    if soft_start <= t < ideal_start and est_end > ideal_end:
+    # 下一站会把饭点整个跨过去：可接受范围前段直接吃；再早半小时以内的，等到 soft_start 再吃
+    if soft_start - EARLY_MEAL_LEAD_MIN <= t < ideal_start and est_end > ideal_end:
         return True
     return ideal_end < t <= soft_end
+
+
+def _opens_after(poi: POI, d, arrive: int) -> int | None:
+    """到了以后还没开门：返回开门时间（前面有空档）；到了就能进 / 当天不开，返回 None。"""
+    for open_m, close_m in poi.windows_on(d):
+        if arrive + poi.duration_min <= close_m:
+            return open_m if open_m > arrive else None
+    return None
 
 
 def _best_order(
