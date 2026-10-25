@@ -211,3 +211,53 @@ def test_food_preference_wins_when_ratings_are_close():
     first_day = plan.days[0]
     assert first_day.restaurants[first_day.meals[0][0]].poi_id == "hotpot"  # 4.5×1.3 > 4.8
     assert meta["preferred"] == 1  # 只有一家火锅，用掉之后照常按评分
+
+
+# ---- 10-25 eval 发现的排期问题（曼谷 / 三亚） ------------------------------------------
+
+
+def hours(open_hhmm, close_hhmm):
+    return {k: [[open_hhmm, close_hhmm]] for k in WEEKDAY_KEYS}
+
+
+def test_never_waits_hours_for_a_place_to_open():
+    """曼谷：周末市场平日 17:00 才开，12:54 就到了干等 4 小时。等太久的顺序不可行。"""
+    night = sight("night-market", 90)
+    night.opening_hours = hours("17:00", "22:30")
+    assert nodes._simulate((sight("a", 90), night), ctx(), 0) is None
+    # 固定时间的站（用户锁定 / 指定）不受这个限制
+    pinned = {"night-market": (to_min("17:00"), to_min("18:30"))}
+    assert nodes._simulate((sight("a", 90), night), ctx(), 0, pinned) is not None
+
+
+def test_scheduler_swaps_in_another_place_instead_of_waiting():
+    from app.graph.nodes import schedule_days
+
+    night = sight("night-market", 90)
+    night.opening_hours = hours("17:00", "22:30")
+    c = ctx(pace="chill")  # 每天 2 个
+    days = schedule_days([[sight("a", 90), night]], [sight("b", 90, lat=30.661)], c)
+    assert [it.poi.poi_id for it in days[0].items] == ["a", "b"]  # 夜市换掉了
+    assert "night-market" in days[0].dropped
+
+
+def test_lunch_fills_the_gap_before_a_late_opening_place():
+    """曼谷：考山路 14:00 才开，10:45 就到了。中间的空档该吃午饭，而不是漏掉。"""
+    late = sight("late", 90)
+    late.opening_hours = hours("12:45", "23:00")
+    meals, items = meals_of([sight("a", 120), late])
+    assert meals["lunch"] == (to_min("11:30"), to_min("12:30"))
+    assert items[1].start_min == to_min("12:45")
+
+
+def test_lunch_before_a_long_drive_that_would_skip_it():
+    """三亚：10:52 出发、路上 2 小时，到了已经过了饭点。等到 11:00 先吃再走。"""
+    far = sight("far", 90, lat=30.66 + 0.27)  # 约 30km，路上 1.6 小时
+    meals, items = meals_of([sight("a", 90), far])
+    assert meals["lunch"][0] == to_min("11:00")
+    assert items[1].start_min > meals["lunch"][1]
+
+
+def test_bubble_tea_chains_are_not_dinner():
+    for name in ("CHAGEE霸王茶姬(海南三亚蜈支洲岛店)", "喜茶(太古里店)", "蜜雪冰城"):
+        assert not usable(rest("x", typecode="050000", name=name)), name
