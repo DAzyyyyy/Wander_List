@@ -122,6 +122,22 @@ def _plan():
     return plan_itinerary(chengdu_demo_ctx(date(2026, 10, 6)), pois)
 
 
+def test_usable_keeps_proper_meals_only():
+    """10-25 线上实测：麦当劳、肯德基、奶咖、汤圆被选成了午饭晚饭。"""
+    assert usable(rest("zhong", typecode="050102"))  # 川菜
+    assert usable(rest("waiguo", typecode="050201"))  # 外国餐厅
+    assert not usable(rest("fast", typecode="050301"))  # 快餐
+    assert not usable(rest("cafe", typecode="050500"))
+    assert not usable(rest("dessert", typecode="050900"))
+    assert not usable(rest("mcd", name="麦当劳成都成华熊猫基地二期餐厅"))  # 常被归进中餐厅
+    assert not usable(rest("kfc", name="肯德基(成都大熊猫繁育研究基地店)"))
+    assert not usable(rest("nk", name="奶咖虫(草堂店)"))
+    g = rest("g", provider="google", category="restaurant", typecode=None)
+    assert usable(g)
+    for t in ("cafe", "bakery", "fast_food_restaurant"):
+        assert not usable(g.model_copy(update={"raw": {"primaryType": t}}))
+
+
 def test_usable_filters_by_typecode_category_and_name():
     assert usable(rest("ok"))
     assert not usable(rest("hotel", typecode="100103|050000"))  # 主分类是酒店
