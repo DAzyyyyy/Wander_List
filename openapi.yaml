@@ -246,6 +246,24 @@ paths:
               properties:
                 trip_id: { type: string, format: uuid }
                 regenerate: { type: boolean, default: false }
+                degrade:
+                  type: string
+                  enum: [llm, offline]
+                  nullable: true
+                  description: >-
+                    【C，Task 2.11 演示用】不传 = 正常生成。llm = 当作三家 LLM 全挂（不推荐景点、
+                    不判断购票、理由用模板，地图和餐厅照常）；offline = 再加上地图服务也断了，
+                    退回手写 fixture（目前只有成都，其他城市会失败 PROVIDER_UNAVAILABLE）。
+                    agent_runs.node_timings.degrade 会记下来。
+                note:
+                  type: string
+                  maxLength: 500
+                  nullable: true
+                  description: >-
+                    【C，Task 2.7】建 trip 页「还有什么想说的」原文。Agent 解析成节奏、兴趣、
+                    每天起止时间、要避开的、想吃的，叠加到 profile 上再排（LLM 不可用时用规则解析）。
+                    不存库：重新生成（regenerate）时请再带一次。
+                  example: 想多吃几顿火锅，不想爬山，带着老人
       responses:
         "202":
           description: 生成任务已受理

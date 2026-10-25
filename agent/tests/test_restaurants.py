@@ -179,3 +179,19 @@ def test_plan_dict_shows_restaurant_names():
     asyncio.run(insert_restaurants(plan, FakeNearby({1000: [rest("chen", name="陈麻婆豆腐")]})))
     meals = [m for d in Plan.to_dict(plan)["days"] for m in d["meals"]]
     assert sum(m["restaurant"] == "陈麻婆豆腐" for m in meals) == 1
+
+
+def test_food_preference_wins_when_ratings_are_close():
+    plan = _plan()
+    provider = FakeNearby(
+        {
+            1000: [
+                rest("top", rating=4.8, name="精品川菜"),
+                rest("hotpot", rating=4.5, name="老码头火锅"),
+            ]
+        }
+    )
+    meta = asyncio.run(insert_restaurants(plan, provider, prefer=["火锅"]))
+    first_day = plan.days[0]
+    assert first_day.restaurants[first_day.meals[0][0]].poi_id == "hotpot"  # 4.5×1.3 > 4.8
+    assert meta["preferred"] == 1  # 只有一家火锅，用掉之后照常按评分

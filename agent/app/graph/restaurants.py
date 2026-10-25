@@ -56,11 +56,18 @@ def anchor_for(day: DayPlan, meal_start: int, base: tuple[float, float]) -> tupl
     return base
 
 
-async def insert_restaurants(plan: Plan, provider) -> dict:
-    """原地给 plan.days[*].restaurants 填餐厅。返回 meta（写进 agent_runs.node_timings）。"""
+PREFER_BOOST = 1.3  # 用户说了想吃的（parse_intent 的 food_keywords），名字对得上的加成
+
+
+async def insert_restaurants(plan: Plan, provider, prefer: list[str] | None = None) -> dict:
+    """原地给 plan.days[*].restaurants 填餐厅。返回 meta（写进 agent_runs.node_timings）。
+
+    prefer：想吃的关键词（「火锅」），名字里带的优先；没有对得上的照常按评分选。
+    """
     base = (plan.ctx.base_lat, plan.ctx.base_lng)
     meals = [(day, kind, s) for day in plan.days for kind, s, _ in day.meals]
-    meta = {"meals": len(meals), "filled": 0, "widened": 0, "failed_searches": 0}
+    meta = {"meals": len(meals), "filled": 0, "widened": 0, "failed_searches": 0, "preferred": 0}
+    prefer = [w for w in (prefer or []) if w]
     if not meals:
         return meta
 
@@ -86,22 +93,31 @@ async def insert_restaurants(plan: Plan, provider) -> dict:
     first = await asyncio.gather(*(search(lat, lng, RADIUS_M, MIN_RATING) for lat, lng in anchors))
     used: set[tuple[str, str]] = set()
     for (day, kind, _), (lat, lng), found in zip(meals, anchors, first, strict=True):
-        pick = _best(found, used)
+        pick = _best(found, used, prefer)
         if pick is None:
-            pick = _best(await search(lat, lng, WIDE_RADIUS_M, WIDE_MIN_RATING), used)
+            pick = _best(await search(lat, lng, WIDE_RADIUS_M, WIDE_MIN_RATING), used, prefer)
             if pick is not None:
                 meta["widened"] += 1
         if pick is None:
             continue
         used.add((pick.provider, pick.poi_id))
+        if any(w in pick.name for w in prefer):
+            meta["preferred"] += 1
         day.restaurants[kind] = to_agent_poi(pick, ["restaurant"])
         meta["filled"] += 1
     return meta
 
 
-def _best(found: list, used: set[tuple[str, str]]):
+def _best(found: list, used: set[tuple[str, str]], prefer: list[str] | None = None):
     options = [p for p in found if (p.provider, p.poi_id) not in used]
-    return max(options, key=score) if options else None
+    if not options:
+        return None
+
+    def weighted(p) -> float:
+        liked = bool(prefer) and any(w in p.name for w in prefer)
+        return score(p) * (PREFER_BOOST if liked else 1.0)
+
+    return max(options, key=weighted)
 
 
 def restaurant_pois(plan: Plan) -> list[POI]:

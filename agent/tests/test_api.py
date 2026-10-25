@@ -516,3 +516,79 @@ def test_min_budget_only_shown_for_budget_failures(env):
     client, _, _ = env
     r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
     assert client.get(f"/api/agent/runs/{r.json()['run_id']}").json()["min_budget_cents"] is None
+
+
+# ---- Task 2.11：降级演示开关 ------------------------------------------------------------
+
+
+def _tokyo(client, db, provider=None):
+    client.provider["factory"] = lambda trip, repo: provider or FakeTokyoWithFood()
+    db["trips"][TRIP_ID].update(
+        {"destination_city": "东京", "market": "overseas", "destination_country": "JP"}
+    )
+
+
+def test_degrade_llm_never_calls_llm_but_still_generates(env):
+    client, db, _ = env
+    llm = RoutingLLM()
+    client.app.dependency_overrides[api.get_llm] = lambda: llm
+    _tokyo(client, db)
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID, "degrade": "llm"})
+    assert client.get(f"/api/agent/runs/{r.json()['run_id']}").json()["status"] == "succeeded"
+    assert llm.flag_asks == []
+    stored = db["runs"][r.json()["run_id"]]
+    assert stored["model"] == "template" and stored["node_timings"]["degrade"] == "llm"
+    assert stored["node_timings"]["candidates"]["source"] == "provider"  # 地图还在用
+    assert any(i["kind"] == "meal" and i["poi_id"] for i in db["items"])  # 餐厅不靠 LLM
+
+
+def test_degrade_offline_falls_back_to_fixture(env):
+    client, db, _ = env
+    used = []
+    client.provider["factory"] = lambda trip, repo: used.append(1)  # 不该被调用
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID, "degrade": "offline"})
+    assert client.get(f"/api/agent/runs/{r.json()['run_id']}").json()["status"] == "succeeded"
+    timings = db["runs"][r.json()["run_id"]]["node_timings"]
+    assert timings["candidates"]["source"] == "fixture" and timings["degrade"] == "offline"
+    assert used == []
+
+
+def test_degrade_offline_city_without_fixture_fails_clearly(env):
+    client, db, _ = env
+    _tokyo(client, db)
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID, "degrade": "offline"})
+    run = client.get(f"/api/agent/runs/{r.json()['run_id']}").json()
+    assert run["status"] == "failed" and run["error_code"] == "PROVIDER_UNAVAILABLE"
+
+
+def test_degrade_rejects_unknown_values(env):
+    client, _, _ = env
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID, "degrade": "everything"})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+# ---- Task 2.7：补充说明 ---------------------------------------------------------------
+
+
+def test_note_changes_pace_and_is_recorded(env):
+    client, db, _ = env  # 不接 LLM：走规则解析
+    _tokyo(client, db)
+    r = client.post(
+        "/api/itinerary/generate", json={"trip_id": TRIP_ID, "note": "带着老人，想多吃几顿拉面"}
+    )
+    assert client.get(f"/api/agent/runs/{r.json()['run_id']}").json()["status"] == "succeeded"
+    per_day = {}
+    for i in db["items"]:
+        if i["kind"] == "poi":
+            per_day[i["day_index"]] = per_day.get(i["day_index"], 0) + 1
+    assert set(per_day.values()) == {2}  # chill：每天 2 个
+    intent = db["runs"][r.json()["run_id"]]["node_timings"]["intent"]
+    assert intent["source"] == "rules" and intent["pace"] == "chill"
+    assert intent["food_keywords"] == ["拉面"]
+    assert db["runs"][r.json()["run_id"]]["node_timings"]["restaurants"]["preferred"] > 0
+
+
+def test_note_too_long_is_rejected(env):
+    client, _, _ = env
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID, "note": "好" * 501})
+    assert r.status_code == 422

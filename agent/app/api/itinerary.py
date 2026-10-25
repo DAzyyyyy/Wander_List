@@ -14,10 +14,10 @@ import logging
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.db import AuthError, SupabaseConfig, SupabaseRepo, rest_client_kwargs, verify_user
 from app.errors import AgentError
@@ -32,6 +32,7 @@ from app.graph.candidates import (
     provider_name_for_trip,
     within_radius,
 )
+from app.graph.intent import apply_to_profile, drop_avoided, parse_intent
 from app.graph.models import POI, Plan, load_fixture
 from app.graph.persist import (
     RUNNING_MARKER,
@@ -127,6 +128,12 @@ def _valid_uuid(value: str) -> None:
 class GenerateRequest(BaseModel):
     trip_id: str
     regenerate: bool = False
+    # Task 2.11 降级演示开关：答辩现场一键演示「AI 全挂也能出行程」，不用去改 key。
+    #   llm     —— 当作三家 LLM 全挂：不推荐景点、不判断购票、理由用模板
+    #   offline —— 再加上地图服务也断了：退回手写 fixture（目前只有成都）
+    degrade: Literal["llm", "offline"] | None = None
+    # Task 2.7：建 trip 页「还有什么想说的」，parse_intent 解析成偏好。重新生成时也要带上
+    note: str | None = Field(default=None, max_length=500)
 
 
 @router.post("/itinerary/generate", status_code=202)
@@ -150,10 +157,26 @@ async def generate_itinerary(
     finally:
         await repo.aclose()
 
+    if body.degrade:
+        llm = None
+    if body.degrade == "offline":
+        poi_provider_factory = _offline_provider
     background.add_task(
-        run_generation, run_id, body.trip_id, repo_factory, llm, poi_provider_factory
+        run_generation,
+        run_id,
+        body.trip_id,
+        repo_factory,
+        llm,
+        poi_provider_factory,
+        degrade=body.degrade,
+        note=body.note,
     )
     return {"run_id": run_id, "status": "running"}
+
+
+def _offline_provider(trip: dict, repo) -> POIProvider:
+    """degrade=offline 用：和真实断网时走同一条兜底路径（ProviderError → fixture）。"""
+    raise ProviderError("PROVIDER_UNAVAILABLE", "演示：模拟地图服务不可用", status_code=503)
 
 
 @router.get("/agent/runs/{run_id}")
@@ -202,6 +225,8 @@ async def run_generation(
     repo_factory,
     llm: LLMRouter | None,
     poi_provider_factory=build_poi_provider,
+    degrade: str | None = None,
+    note: str | None = None,
 ) -> None:
     repo = repo_factory()
     try:
@@ -219,6 +244,10 @@ async def run_generation(
                 {"min_budget_cents": minimum},
             )
 
+        # Task 2.7：补充说明 → 偏好，叠加到 profile 上（下面拉候选、排期都读这份 profile）
+        intent, intent_meta = await parse_intent(llm, note)
+        profile = apply_to_profile(profile, intent)
+
         candidates, fixture_meta, cand_meta = await _load_candidates(
             trip, profile, repo, poi_provider_factory, llm
         )
@@ -232,6 +261,9 @@ async def run_generation(
         if source == "provider":
             candidates = within_radius(candidates, (ctx.base_lat, ctx.base_lng))
             cand_meta["within_radius"] = len(candidates)
+        candidates, intent_meta["avoided"] = drop_avoided(
+            candidates, intent, keep_at_least=ctx.days * ctx.items_per_day
+        )
 
         flags_meta: dict = {}
 
@@ -246,7 +278,9 @@ async def run_generation(
             async def meals() -> None:
                 try:
                     provider = poi_provider_factory(trip, repo)
-                    planned.meta["restaurants"] = await insert_restaurants(planned, provider)
+                    planned.meta["restaurants"] = await insert_restaurants(
+                        planned, provider, prefer=intent.food_keywords
+                    )
                 except Exception as e:  # noqa: BLE001 — 配不上餐厅就保持「午餐 / 晚餐」占位
                     code = e.code if isinstance(e, ProviderError) else type(e).__name__
                     log.warning("insert_restaurants_failed: %s", code)
@@ -258,6 +292,8 @@ async def run_generation(
             ctx, candidates, llm, on_planned=enrich if source == "provider" else None
         )
         plan.meta["candidates"] = cand_meta
+        plan.meta["degrade"] = degrade  # 演示降级跑出来的行程，agent_runs 里看得出来
+        plan.meta["intent"] = {**intent_meta, **intent.model_dump(exclude_defaults=True)}
         if plan.violations:
             raise PlanningError("CONSTRAINT_VIOLATION", f"{len(plan.violations)} violations")
         if not any(dp.items for dp in plan.days):
