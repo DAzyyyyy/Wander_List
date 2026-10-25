@@ -40,6 +40,7 @@ from app.api.itinerary import (
 from app.errors import AgentError
 from app.graph.booking_flags import persist_flags, resolve_flags
 from app.graph.candidates import (
+    AMAP_HOT_KEYWORDS,
     GENERAL_LIMIT,
     english_city,
     is_sight,
@@ -57,7 +58,7 @@ MAX_LIMIT = 25
 CACHE_TTL_S = 24 * 3600
 
 # 高德每个 tab 搜哪些关键词（并发搜、按顺序合并去重）；Google 用 None = includedType 自带的查询
-AMAP_KEYWORDS = {"attraction": ("热门景点", "5A景区"), "restaurant": ("美食",)}
+AMAP_KEYWORDS = {"attraction": AMAP_HOT_KEYWORDS, "restaurant": ("美食",)}
 AMAP_TYPE_PREFIX = {"attraction": "11", "restaurant": "05"}
 TOP_SCENIC = {"110201", "110202"}  # 世界遗产、国家级景点
 

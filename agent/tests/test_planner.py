@@ -67,4 +67,4 @@ def test_template_reasons_within_30_chars_without_llm():
     items = [it for d in plan.days for it in d.items]
     assert all(it.reason and len(it.reason) <= 30 for it in items)
     assert all(it.reason_source == "template" for it in items)
-    assert plan.meta["prompt"] == "format_reason@v1"
+    assert plan.meta["prompt"] == "format_reason@v2"
