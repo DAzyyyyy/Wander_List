@@ -71,4 +71,29 @@ describe('mergeReplan', () => {
     });
     expect(out.map((i) => i.id)).toEqual(['a', 'f', 'c', 'd']);
   });
+
+  it('shift_time：原地更新，目标不删，后续 item 时间覆盖', () => {
+    const out = mergeReplan({
+      items: base,
+      targetId: 'b',
+      action: 'shift_time',
+      newItemId: null,
+      affectedIds: ['b', 'c'],
+      fetched: [item('b', 1, { start_time: '10:30:00' }), item('c', 2, { start_time: '12:00:00' })],
+    });
+    expect(out.map((i) => i.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(out.find((i) => i.id === 'b')?.start_time).toBe('10:30:00');
+  });
+
+  it('删掉用餐行：affected 里有但读不到的 id 一并删除', () => {
+    const out = mergeReplan({
+      items: base,
+      targetId: 'b',
+      action: 'remove',
+      newItemId: null,
+      affectedIds: ['b', 'c'],
+      fetched: [],
+    });
+    expect(out.map((i) => i.id)).toEqual(['a', 'd']);
+  });
 });

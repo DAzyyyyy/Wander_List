@@ -28,7 +28,7 @@ export type ItineraryCardProps = {
 };
 
 export function ItineraryCard({ item, position, total, nextStop, width, photo, pending, onMenu }: ItineraryCardProps) {
-  const [photoFailed, setPhotoFailed] = useState(false);
+  const [failedUri, setFailedUri] = useState<string | null>(null); // 按 uri 记失败，换了景点（replace 原地更新）会重试新图
   const kind = KIND_STYLE[item.kind];
   const time = formatTimeRange(item.start_time, item.end_time);
   const duration = formatDuration(item.duration_min);
@@ -38,12 +38,12 @@ export function ItineraryCard({ item, position, total, nextStop, width, photo, p
     <View style={[styles.card, { width }]}>
       <View style={[styles.cover, { backgroundColor: kind.bg }]}>
         <Text style={styles.coverEmoji}>{kind.emoji}</Text>
-        {photo && !photoFailed ? (
+        {photo && photo.uri !== failedUri ? (
           <Image
             source={{ uri: photo.uri, headers: photo.headers }}
             style={styles.coverImage}
             resizeMode="cover"
-            onError={() => setPhotoFailed(true)}
+            onError={() => setFailedUri(photo.uri)}
             accessibilityIgnoresInvertColors
           />
         ) : null}

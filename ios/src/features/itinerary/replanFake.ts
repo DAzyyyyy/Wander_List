@@ -26,16 +26,24 @@ export async function fakeReplan(params: ReplanParams, current: ItineraryItem[],
     return { newItemId: null, affectedIds: [target.id, ...fetched.map((i) => i.id)], fetched };
   }
 
+  if (params.action === 'shift_time') {
+    const [h, m] = (params.startTime ?? '09:00').split(':').map(Number);
+    const [oh, om] = (target.start_time ?? '09:00:00').split(':').map(Number);
+    const delta = h * 60 + m - (oh * 60 + om);
+    const moved = shifted([target, ...later], delta);
+    return { newItemId: null, affectedIds: moved.map((i) => i.id), fetched: moved };
+  }
+
+  // replace 和后端一致：原地更新，id 不变
   const candidates = POOL.filter((t) => t !== target.title);
-  const created: ItineraryItem = {
+  const updated: ItineraryItem = {
     ...target,
-    id: `fake-${Date.now()}`,
     title: candidates[Math.floor(Math.random() * candidates.length)],
     poi_id: null,
     rating: 4.6,
     notes: '（本地假数据）换了一个同类景点',
     updated_at: new Date().toISOString(),
   };
-  const fetched = [created, ...shifted(later, SHIFT_MIN)];
-  return { newItemId: created.id, affectedIds: [target.id, ...fetched.map((i) => i.id)], fetched };
+  const fetched = [updated, ...shifted(later, SHIFT_MIN)];
+  return { newItemId: updated.id, affectedIds: fetched.map((i) => i.id), fetched };
 }

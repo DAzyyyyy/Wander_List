@@ -28,6 +28,7 @@ import { config } from '@/core/config';
 import { supabase } from '@/core/supabase/client';
 import { dayDateLabel, groupByDay, nextStopHint } from '@/features/itinerary/format';
 import { HeaderMenu } from '@/features/itinerary/HeaderMenu';
+import { TimePickerSheet } from '@/features/itinerary/TimePickerSheet';
 import { FlipCard } from '@/features/itinerary/FlipCard';
 import { replanItem } from '@/features/itinerary/replanApi';
 import { mergeReplan, type ReplanAction } from '@/features/itinerary/replanState';
@@ -57,6 +58,7 @@ export default function ItineraryScreen() {
   const [pendingId, setPendingId] = useState<string | null>(null); // 正在一键修改的 item；同一时间只允许一个，避免同日时间互相踩
   const slots = useRef<Record<string, string>>({}); // 换掉的新 item 沿用旧 item 的 key，列表里才是「原地翻转」而不是销毁重建
   const toast = useToast();
+  const [timeTarget, setTimeTarget] = useState<ItineraryItem | null>(null); // 正在调整时间的 item
 
   const load = useCallback(async () => {
     setState({ status: 'loading' });
@@ -118,15 +120,17 @@ export default function ItineraryScreen() {
     const run = (action: ReplanAction) => void runReplan(item, action);
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
-        { title: item.title, options: ['换一个', '删掉', '取消'], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
+        { title: item.title, options: ['换一个', '调整时间', '删掉', '取消'], destructiveButtonIndex: 2, cancelButtonIndex: 3 },
         (i) => {
           if (i === 0) run('replace');
-          if (i === 1) run('remove');
+          if (i === 1) setTimeTarget(item);
+          if (i === 2) run('remove');
         },
       );
     } else {
       Alert.alert(item.title, undefined, [
         { text: '换一个', onPress: () => run('replace') },
+        { text: '调整时间', onPress: () => setTimeTarget(item) },
         { text: '删掉', style: 'destructive', onPress: () => run('remove') },
         { text: '取消', style: 'cancel' },
       ]);
@@ -134,12 +138,12 @@ export default function ItineraryScreen() {
   }
 
   // 乐观更新：先把卡片置灰转圈，成功后只合并 affected_item_ids 对应的卡片；失败什么都没改过，清掉转圈 + toast 就是回滚
-  async function runReplan(item: ItineraryItem, action: ReplanAction) {
+  async function runReplan(item: ItineraryItem, action: ReplanAction, startTime?: string) {
     if (state.status !== 'ready' || !state.data.itinerary || pendingId) return;
     setPendingId(item.id);
     try {
       const result = await replanItem(
-        { itineraryId: state.data.itinerary.id, itemId: item.id, action },
+        { itineraryId: state.data.itinerary.id, itemId: item.id, action, startTime },
         state.data.items,
       );
       if (action === 'remove') LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -164,7 +168,10 @@ export default function ItineraryScreen() {
       );
     } catch (e) {
       console.warn('replan failed', e);
-      toast.show(e instanceof ApiError ? e.userMessage : '修改失败，请重试');
+      // shift_time 撞上 DAY_FULL 是「赶不上 / 不在开放时间内」，通用文案「换一天」对它不合适
+      const message =
+        e instanceof ApiError ? (action === 'shift_time' && e.code === 'DAY_FULL' ? '这个时间排不进去，换个时间试试' : e.userMessage) : '修改失败，请重试';
+      toast.show(message);
     } finally {
       setPendingId(null);
     }
@@ -259,7 +266,7 @@ export default function ItineraryScreen() {
               <FlipCard
                 item={item}
                 pending={pendingId === item.id}
-                onMenu={item.locked || state.data.fromCache || state.data.itinerary === null || (pendingId !== null && pendingId !== item.id) ? undefined : () => openMenu(item)}
+                onMenu={item.kind !== 'poi' || !item.poi_id || item.locked || state.data.fromCache || state.data.itinerary === null || (pendingId !== null && pendingId !== item.id) ? undefined : () => openMenu(item)}
                 position={index + 1}
                 total={day.items.length}
                 nextStop={nextStopHint(day.items, index)}
@@ -277,6 +284,17 @@ export default function ItineraryScreen() {
           </Animated.View>
         </>
       ) : null}
+      <TimePickerSheet
+        visible={timeTarget !== null}
+        title={timeTarget ? `${timeTarget.title} 几点开始` : ''}
+        initial={timeTarget?.start_time ?? null}
+        onCancel={() => setTimeTarget(null)}
+        onConfirm={(hhmm) => {
+          const target = timeTarget;
+          setTimeTarget(null);
+          if (target) void runReplan(target, 'shift_time', hhmm);
+        }}
+      />
       {toast.node}
     </SafeAreaView>
   );
