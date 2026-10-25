@@ -1,12 +1,14 @@
-"""Task 1.10：硬编码单城生成。
+"""排期的确定性核心 + eval / CLI 入口。
 
-cluster_by_geo → schedule_days → validate_constraints（失败最多重排 2 次）→ format_output
+plan_itinerary：cluster_by_geo → schedule_days → validate_constraints（失败最多重排 2 次），
+replan 和单测直接用；generate：跑 LangGraph 图（app/graph/workflow.py）的 eval 入口。
 不接 Provider，候选来自 fixtures/<city>.json。
 
 本地跑：
     cd agent
     python -m app.graph.pipeline               # 纯模板，不调 LLM
     python -m app.graph.pipeline --llm         # 走 LLMRouter（需要 .env 里的 key）
+    python -m app.graph.workflow               # 打印图的 Mermaid 源码
 """
 
 from __future__ import annotations
@@ -14,11 +16,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import time
-from collections.abc import Awaitable, Callable
 from datetime import date
 
-from app.graph.format_output import format_output
 from app.graph.models import POI, Plan, TripContext, load_fixture
 from app.graph.nodes import cluster_by_geo, schedule_days, validate_constraints
 from app.llm.router import LLMRouter
@@ -44,28 +43,16 @@ def plan_itinerary(ctx: TripContext, candidates: list[POI]) -> Plan:
     return plan
 
 
-async def generate(
-    ctx: TripContext,
-    candidates: list[POI],
-    llm: LLMRouter | None = None,
-    on_planned: Callable[[Plan], Awaitable[None]] | None = None,
-) -> Plan:
-    """on_planned：排期定下来之后和 format_output 并发跑的额外步骤（线上用来判断
-    需购票 / 需预约，Task 3.2）。两个都是独立的 LLM 调用，并发不增加总延迟。"""
-    t0 = time.perf_counter()
-    plan = plan_itinerary(ctx, candidates)
-    t1 = time.perf_counter()
-    if on_planned is None:
-        plan = await format_output(plan, llm)
-    else:
-        plan, _ = await asyncio.gather(format_output(plan, llm), on_planned(plan))
-    t2 = time.perf_counter()
-    plan.meta["timing_ms"] = {
-        "solve": round((t1 - t0) * 1000),
-        "format": round((t2 - t1) * 1000),
-        "total": round((t2 - t0) * 1000),
-    }
-    return plan
+async def generate(ctx: TripContext, candidates: list[POI], llm: LLMRouter | None = None) -> Plan:
+    """eval / CLI 入口：直接给 ctx + 候选（fixture），跑同一张 LangGraph 图（从 cluster_by_geo 开始）。
+
+    线上生成走 app/api/itinerary.run_generation → workflow.run_plan_graph，多了预算闸门、
+    理解需求、拉真实候选、配餐厅、判断购票这几个节点；排期和写理由是同一套代码。
+    """
+    from app.graph.workflow import Deps, run_plan_graph  # 避免循环 import
+
+    out = await run_plan_graph({"ctx": ctx, "candidates": list(candidates)}, Deps(llm=llm))
+    return out["plan"]
 
 
 def chengdu_demo_ctx(start: date, trip_id: str | None = None) -> TripContext:

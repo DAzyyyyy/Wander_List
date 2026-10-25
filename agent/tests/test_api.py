@@ -1,5 +1,6 @@
 """接口测试：用内存里的假 repo 替换 Supabase，覆盖 202 → 后台生成 → 轮询 的完整流程。"""
 
+import asyncio
 import copy
 
 import pytest
@@ -592,3 +593,55 @@ def test_note_too_long_is_rejected(env):
     client, _, _ = env
     r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID, "note": "好" * 501})
     assert r.status_code == 422
+
+
+# ---- Task 2.6：LangGraph 进度 ------------------------------------------------------------
+
+
+def test_progress_is_reported_but_never_overwrites_the_result(env, monkeypatch):
+    client, db, _ = env
+    writes = []
+    real = FakeRepo.update_run
+
+    async def spy(self, run_id, values):
+        if "current_node" in (values.get("node_timings") or {}):
+            await asyncio.sleep(0.05)  # 线上每次写库 ~200ms：进度写入可能比生成本身还慢
+        writes.append(values)
+        await real(self, run_id, values)
+
+    monkeypatch.setattr(FakeRepo, "update_run", spy)
+    _tokyo(client, db)
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    run = client.get(f"/api/agent/runs/{r.json()['run_id']}").json()
+    assert run["status"] == "succeeded" and run["current_node"] is None
+
+    nodes = [
+        w["node_timings"]["current_node"]
+        for w in writes
+        if "current_node" in (w.get("node_timings") or {})
+    ]
+    assert nodes[0] == "parse_intent" and "fetch_candidates" in nodes and "estimate_budget" in nodes
+    assert writes[-1]["success"] is True  # 最后一次写的是结果，不是晚到的进度
+    stored = db["runs"][r.json()["run_id"]]["node_timings"]
+    assert "current_node" not in stored and set(stored["timing_ms"]["nodes"]) >= {
+        "budget_gate",
+        "parse_intent",
+        "fetch_candidates",
+        "insert_restaurants",
+        "estimate_budget",
+    }
+
+
+def test_running_run_exposes_current_node(env):
+    client, db, _ = env
+    run_id = "00000000-0000-0000-0000-000000000077"
+    db["runs"][run_id] = {
+        "id": run_id,
+        "trip_id": TRIP_ID,
+        "success": False,
+        "error_code": "running",
+        "created_at": "2099-01-01T00:00:00+00:00",
+        "node_timings": {"current_node": "schedule_days"},
+    }
+    run = client.get(f"/api/agent/runs/{run_id}").json()
+    assert run["status"] == "running" and run["current_node"] == "schedule_days"
