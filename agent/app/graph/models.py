@@ -129,6 +129,8 @@ class DayPlan:
     total_travel_min: int
     meals: list[tuple[str, int, int]] = field(default_factory=list)  # (lunch|dinner, start, end)
     dropped: list[str] = field(default_factory=list)  # 因排不下被砍掉的 poi_id
+    # insert_restaurants 选的餐厅：lunch|dinner → POI。没找到的那顿保持「午餐 / 晚餐」占位
+    restaurants: dict[str, POI] = field(default_factory=dict)
 
 
 @dataclass
@@ -156,7 +158,13 @@ class Plan:
                     "date": d.date.isoformat(),
                     "total_travel_min": d.total_travel_min,
                     "meals": [
-                        {"kind": k, "start": to_hhmm(s), "end": to_hhmm(e)} for k, s, e in d.meals
+                        {
+                            "kind": k,
+                            "start": to_hhmm(s),
+                            "end": to_hhmm(e),
+                            "restaurant": d.restaurants[k].name if k in d.restaurants else None,
+                        }
+                        for k, s, e in d.meals
                     ],
                     "items": [
                         {

@@ -1,0 +1,181 @@
+"""Task 2.9：用餐时间（nodes._simulate）+ 配真实餐厅（restaurants.insert_restaurants）。"""
+
+import asyncio
+from datetime import date
+
+from app.graph import nodes
+from app.graph.models import POI, WEEKDAY_KEYS, Plan, TripContext, load_fixture, to_min
+from app.graph.pipeline import chengdu_demo_ctx, plan_itinerary
+from app.graph.restaurants import insert_restaurants, usable
+from providers import ProviderError
+from providers.models import POI as ProviderPOI
+
+# ---- 用餐时间 ------------------------------------------------------------------------
+
+
+def sight(poi_id, duration, lat=30.66, lng=104.06):
+    return POI.from_dict(
+        {
+            "provider": "amap",
+            "poi_id": poi_id,
+            "name": poi_id,
+            "category": "attraction",
+            "lat": lat,
+            "lng": lng,
+            "avg_duration_min": duration,
+            "needs_reservation": False,
+            "needs_ticket": False,
+        }
+    )
+
+
+def ctx(**kw):
+    return TripContext(
+        trip_id=None,
+        city="成都",
+        start_date=date(2026, 10, 6),
+        days=1,
+        base_lat=30.66,
+        base_lng=104.06,
+        **kw,
+    )
+
+
+def meals_of(order, c=None, pinned=None):
+    sim = nodes._simulate(tuple(order), c or ctx(), 0, pinned)
+    assert sim is not None
+    return {k: (s, e) for k, s, e in sim[1]}, sim[0]
+
+
+def test_lunch_before_a_stop_that_would_swallow_the_whole_lunch_window():
+    # 9:05 到 11:05，下一站 3 小时，会从 11:10 玩到 14:10：不先吃就把饭点整个跨过去了
+    meals, items = meals_of([sight("a", 120), sight("b", 180)])
+    assert meals["lunch"][0] == items[0].end_min  # 第一站结束就吃
+    assert meals["lunch"][0] < to_min("11:30") and items[1].start_min >= meals["lunch"][1]
+
+
+def test_lunch_and_dinner_after_the_last_stop():
+    meals, _ = meals_of([sight("a", 60), sight("b", 90)])  # 下午一早就逛完了
+    assert to_min("11:00") <= meals["lunch"][0] <= to_min("14:00")
+    assert meals["dinner"] == (to_min("17:30"), to_min("18:30"))  # 中间是自由活动
+
+
+def test_no_dinner_when_the_day_ends_early():
+    meals, _ = meals_of([sight("a", 60)], ctx(daily_end="17:00"))
+    assert "dinner" not in meals
+
+
+def test_late_lunch_never_makes_a_feasible_day_infeasible():
+    # 第二站 14:00 关门：补午饭会让它赶不上；退回不补的排法，而不是整天排不下
+    closes = sight("b", 60)
+    closes.opening_hours = {k: [["09:00", "14:30"]] for k in WEEKDAY_KEYS}
+    long = sight("a", 240)  # 9:05–13:05，跨过饭点
+    sim = nodes._simulate((long, closes), ctx(), 0)
+    assert sim is not None
+    assert [it.poi.poi_id for it in sim[0]] == ["a", "b"]
+
+
+def test_meal_goes_into_the_gap_before_a_pinned_stop():
+    # 锁定的站 14:00 开始：中间空档里吃午饭，而不是空等到 14:00 再补
+    meals, items = meals_of([sight("a", 60)], pinned={"a": (to_min("14:00"), to_min("15:00"))})
+    assert meals["lunch"] == (to_min("11:30"), to_min("12:30"))
+    assert items[0].start_min == to_min("14:00")
+
+
+def test_fixture_days_all_get_lunch_and_dinner():
+    pois, _ = load_fixture("chengdu")
+    plan = plan_itinerary(chengdu_demo_ctx(date(2026, 10, 6)), pois)
+    for day in plan.days:
+        assert {k for k, _, _ in day.meals} == {"lunch", "dinner"}
+
+
+# ---- 配餐厅 --------------------------------------------------------------------------
+
+
+def rest(poi_id, rating=4.6, typecode="050102", name=None, provider="amap", category="attraction"):
+    # B 的高德 Provider 把餐厅也标成 attraction（#63），只有 typecode 可信
+    return ProviderPOI(
+        provider=provider,
+        poi_id=poi_id,
+        name=name or poi_id,
+        category=category,
+        lat=30.661,
+        lng=104.061,
+        rating=rating,
+        raw={"typecode": typecode},
+    )
+
+
+class FakeNearby:
+    def __init__(self, by_radius=None, error=None):
+        self.by_radius, self.error, self.calls = by_radius or {}, error, []
+
+    async def nearby(self, lat, lng, radius_m, category, min_rating):
+        self.calls.append((round(lat, 3), radius_m, category, min_rating))
+        if self.error:
+            raise self.error
+        return self.by_radius.get(radius_m, [])
+
+
+def _plan():
+    pois, _ = load_fixture("chengdu")
+    return plan_itinerary(chengdu_demo_ctx(date(2026, 10, 6)), pois)
+
+
+def test_usable_filters_by_typecode_category_and_name():
+    assert usable(rest("ok"))
+    assert not usable(rest("hotel", typecode="100103|050000"))  # 主分类是酒店
+    assert not usable(rest("tea", name="霸王茶姬奶茶"))
+    assert usable(rest("g", provider="google", category="restaurant", typecode=None))
+    assert not usable(rest("g2", provider="google", category="attraction", typecode=None))
+
+
+def test_every_meal_gets_a_distinct_restaurant():
+    plan = _plan()
+    provider = FakeNearby({1000: [rest(f"r{i}", rating=4.3 + i / 100) for i in range(12)]})
+    meta = asyncio.run(insert_restaurants(plan, provider))
+    picked = [r.poi_id for d in plan.days for r in d.restaurants.values()]
+    n_meals = sum(len(d.meals) for d in plan.days)
+    assert meta["filled"] == n_meals == len(picked) == len(set(picked))  # 一家不去两次
+    assert picked[0] == "r11"  # 评分最高的先给第一顿
+    assert {c[2:] for c in provider.calls} == {("restaurant", 4.3)}
+
+
+def test_widens_search_then_falls_back_to_placeholder():
+    plan = _plan()
+    provider = FakeNearby({2000: [rest("far", rating=4.1)]})
+    meta = asyncio.run(insert_restaurants(plan, provider))
+    assert meta["filled"] == meta["widened"] == 1  # 只有一家，用掉就没了
+    assert sum(len(d.restaurants) for d in plan.days) == 1
+    assert any((2000, "restaurant", 4.0) == c[1:] for c in provider.calls)
+
+
+def test_provider_errors_keep_placeholders():
+    plan = _plan()
+    for err in (ProviderError("PROVIDER_TIMEOUT", "x", retriable=True), RuntimeError("boom")):
+        meta = asyncio.run(insert_restaurants(plan, FakeNearby(error=err)))
+        assert meta["filled"] == 0 and meta["failed_searches"] > 0
+    assert all(not d.restaurants for d in plan.days)
+
+
+def test_meal_rows_carry_the_restaurant():
+    from app.graph.persist import meal_kind, plan_to_item_rows
+
+    plan = _plan()
+    asyncio.run(insert_restaurants(plan, FakeNearby({1000: [rest("chen", name="陈麻婆豆腐")]})))
+    rows = [r for r in plan_to_item_rows(plan, "itin") if r["kind"] == "meal"]
+    named = [r for r in rows if r["poi_id"] == "chen"]
+    assert len(named) == 1
+    row = named[0]
+    assert row["title"].endswith(" · 陈麻婆豆腐") and meal_kind(row["title"]) in ("lunch", "dinner")
+    assert row["lat"] and row["rating"] == 4.6 and "附近" in row["notes"]
+    others = [r for r in rows if r["poi_id"] is None]
+    assert all(r["title"] in ("午餐", "晚餐") for r in others)  # 没配上的保持占位
+    assert len({tuple(sorted(r)) for r in plan_to_item_rows(plan, "x")}) == 1  # 批量插入 key 一致
+
+
+def test_plan_dict_shows_restaurant_names():
+    plan = _plan()
+    asyncio.run(insert_restaurants(plan, FakeNearby({1000: [rest("chen", name="陈麻婆豆腐")]})))
+    meals = [m for d in Plan.to_dict(plan)["days"] for m in d["meals"]]
+    assert sum(m["restaurant"] == "陈麻婆豆腐" for m in meals) == 1

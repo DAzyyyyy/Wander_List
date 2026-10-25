@@ -21,9 +21,8 @@ from datetime import timedelta
 from app.graph.format_output import template_reason
 from app.graph.models import POI, PlannedItem, TripContext, to_hhmm, to_min
 from app.graph.nodes import _simulate, priority, travel_min
-from app.graph.persist import MEAL_TITLE
+from app.graph.persist import MEAL_TITLE, meal_kind
 
-MEAL_KIND_BY_TITLE = {v: k for k, v in MEAL_TITLE.items()}
 REPLACE_TRIES = 10  # 最多试 10 个候选，控制在 P50 < 3s 内
 
 
@@ -243,7 +242,8 @@ def diff_day(
     old_meals = [r for r in rows if r["kind"] == "meal"]
     for kind, s, e in meals:
         title = MEAL_TITLE.get(kind, "用餐")
-        old = next((r for r in old_meals if r["title"] == title), None)
+        # 按 lunch / dinner 认旧行（标题可能是「午餐 · 店名」）：只改时间，选好的餐厅保留
+        old = next((r for r in old_meals if meal_kind(r["title"]) == kind), None)
         if old is not None:
             old_meals.remove(old)
         values = {"start_time": to_hhmm(s), "end_time": to_hhmm(e), "duration_min": e - s}
