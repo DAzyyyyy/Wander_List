@@ -7,6 +7,7 @@ from datetime import date
 import pytest
 
 from app.graph.candidates import (
+    AMAP_HOT_KEYWORDS,
     PICK_TAG,
     best_match,
     candidate_center,
@@ -70,7 +71,7 @@ def test_dedupes_and_merges_interest_tags():
     museum = ppoi("museum", rating=4.6)
     provider = FakeProvider(
         {
-            None: [ppoi("park-a"), museum],  # 通用搜索也搜到了博物馆
+            "热门景点": [ppoi("park-a"), museum],  # 通用搜索也搜到了博物馆
             "博物馆": [museum, ppoi("museum-2")],
             "公园": [ppoi("park-a")],
         }
@@ -93,7 +94,7 @@ def test_keyword_searches_use_language_of_provider_and_no_category_filter():
 
 def test_drops_restaurants_and_hotels():
     provider = FakeProvider(
-        {None: [ppoi("sight"), ppoi("noodle", "restaurant"), ppoi("inn", "hotel")]}
+        {"热门景点": [ppoi("sight"), ppoi("noodle", "restaurant"), ppoi("inn", "hotel")]}
     )
     out, _ = run(fetch_candidates(provider, "amap", ctx()))
     assert [p.poi_id for p in out] == ["sight"]
@@ -102,7 +103,7 @@ def test_drops_restaurants_and_hotels():
 def test_caps_at_three_times_slots_and_ranks_interest_matches_first():
     plain = [ppoi(f"p{i}", rating=4.5) for i in range(40)]
     matched = ppoi("m", rating=4.0)  # 评分低，但兴趣匹配 ×1.2 = 4.8
-    provider = FakeProvider({None: plain, "博物馆": [matched]})
+    provider = FakeProvider({"热门景点": plain, "博物馆": [matched]})
     c = ctx(days=2, pace="chill", interests=["history"])
     out, _ = run(fetch_candidates(provider, "amap", c))
     assert len(out) == candidate_target(c) == 12
@@ -110,11 +111,11 @@ def test_caps_at_three_times_slots_and_ranks_interest_matches_first():
 
 
 def test_partial_failure_is_ok_total_failure_raises():
-    provider = FakeProvider({None: [ppoi("a")]}, fail_keywords={"博物馆"})
+    provider = FakeProvider({"热门景点": [ppoi("a")]}, fail_keywords={"博物馆"})
     out, _ = run(fetch_candidates(provider, "amap", ctx(interests=["history"])))
     assert [p.poi_id for p in out] == ["a"]
 
-    dead = FakeProvider({}, fail_keywords={None, "博物馆"})
+    dead = FakeProvider({}, fail_keywords={*AMAP_HOT_KEYWORDS, "博物馆"})
     with pytest.raises(ProviderError):
         run(fetch_candidates(dead, "amap", ctx(interests=["history"])))
 
@@ -187,7 +188,7 @@ def test_llm_picks_are_verified_by_provider_and_outrank_filler():
             ],
             "武侯祠": [ppoi("wuhou", rating=4.6)],
             "编造的景点": [],  # 地图搜不到 → 丢掉
-            None: [ppoi(f"community-park-{i}", rating=4.8) for i in range(30)],
+            "热门景点": [ppoi(f"community-park-{i}", rating=4.8) for i in range(30)],
         }
     )
     llm = FakeLLM(
@@ -206,14 +207,14 @@ def test_llm_picks_are_verified_by_provider_and_outrank_filler():
     assert out[1].tags == ["history", PICK_TAG]  # 不在词表里的 tag 被丢掉
     assert meta["picks"]["proposed"] == 3 and meta["picks"]["resolved"] == 2
     assert "filler" not in meta
-    assert all(call[2] is not None for call in provider.calls)  # 没跑补位的通用搜索
+    assert not any(call[2] in AMAP_HOT_KEYWORDS for call in provider.calls)  # 没跑补位的通用搜索
 
 
 def test_filler_tops_up_but_recommended_still_ranks_first():
     provider = FakeProvider(
         {
             "武侯祠": [ppoi("wuhou", rating=4.2)],
-            None: [ppoi(f"community-park-{i}", rating=4.8) for i in range(30)],
+            "热门景点": [ppoi(f"community-park-{i}", rating=4.8) for i in range(30)],
         }
     )
     llm = FakeLLM({"attractions": [{"name": "武侯祠", "tags": []}]})
@@ -223,8 +224,10 @@ def test_filler_tops_up_but_recommended_still_ranks_first():
 
 
 def test_llm_down_falls_back_to_provider_search():
-    provider = FakeProvider({None: [ppoi("a")]})
+    provider = FakeProvider({"热门景点": [ppoi("a")]})
     out, meta = run(fetch_candidates(provider, "amap", ctx(), FakeLLM(fail=True)))
+    # 断掉 LLM 时高德用热门关键词补位，不用不带关键词的通用搜索（那样全是小广场）
+    assert {c[2] for c in provider.calls if c[1] == "attraction"} == set(AMAP_HOT_KEYWORDS)
     assert [p.poi_id for p in out] == ["a"]
     assert meta["picks"]["error"] == "llm_unavailable"
 

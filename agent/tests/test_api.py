@@ -191,7 +191,7 @@ def test_generate_then_poll_succeeds(env):
     assert len(pois) == 9
     stored = db["runs"][body["run_id"]]
     assert stored["model"] == "template"
-    assert stored["prompt_version"] == "format_reason@v1"
+    assert stored["prompt_version"] == "format_reason@v2"
 
 
 def test_second_generate_needs_regenerate_flag(env):

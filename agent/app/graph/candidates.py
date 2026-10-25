@@ -68,6 +68,7 @@ NAME_BLOCKLIST = (
 PICK_TAG = "recommended"
 
 GENERAL_LIMIT = {"amap": 25, "google": 20}  # 两家单次搜索的上限
+AMAP_HOT_KEYWORDS = ("热门景点", "5A景区")  # 高德通用搜索用的关键词，榜单也用这一组
 INTEREST_LIMIT = 10
 LOOKUP_LIMIT = 5
 # 让 LLM 推荐 2 × 坑位数：够排期挑选和替补；再多只是拉长输出（实测 25 个名字 hy3 要 5.6s）
@@ -269,7 +270,13 @@ async def _gather_searches(provider: POIProvider, jobs: list) -> list:
 
 def _filler_jobs(ctx: TripContext, provider_name: str, city: str) -> list[tuple]:
     use_en = provider_name == "google"
-    jobs = [(city, "attraction", None, GENERAL_LIMIT.get(provider_name, 20), None)]
+    limit = GENERAL_LIMIT.get(provider_name, 20)
+    if provider_name == "amap":
+        # 高德不带关键词搜「风景名胜」拿到的是乡镇寺庙、小广场（10-24 实测：断掉 LLM 时成都行程
+        # 全是「壮士出川雕塑」「鱼尾广场」）；带热门关键词才是大熊猫基地、锦里这些
+        jobs = [(city, "attraction", kw, limit, None) for kw in AMAP_HOT_KEYWORDS]
+    else:
+        jobs = [(city, "attraction", None, limit, None)]  # Google 不带关键词本身就是热门景点
     for interest in dict.fromkeys(ctx.interests):  # 去重且保持顺序
         if interest == "shopping":
             jobs.append((city, "shopping", None, INTEREST_LIMIT, interest))

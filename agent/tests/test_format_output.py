@@ -4,7 +4,7 @@ import asyncio
 import json
 from datetime import date
 
-from app.graph.format_output import format_output
+from app.graph.format_output import format_output, template_reason
 from app.graph.models import load_fixture
 from app.graph.pipeline import chengdu_demo_ctx, plan_itinerary
 from app.llm.router import LLMResult, LLMUnavailable
@@ -54,3 +54,19 @@ def test_all_llm_down_still_produces_itinerary():
     assert len(items) == 9
     assert all(it.reason_source == "template" for it in items)
     assert plan.meta["llm"]["tier"] is None
+
+
+def test_reason_step_never_sees_or_mentions_reservation():
+    """预约由 booking_flags 并发判断（Task 3.2）。写理由时拿到的还是默认 false，
+    传给模型它就会写「不需预约」，和卡片上的 📅 角标打架（10-24 线上实测）。"""
+    from app.graph.format_output import _llm_payload
+    from app.llm.prompts import get_prompt
+
+    plan = _plan()
+    items = [it for d in plan.days for it in d.items]
+    for it in items:
+        it.poi.needs_reservation = True
+    payload = json.loads(_llm_payload(items, plan))
+    assert all("needs_reservation" not in row for row in payload["items"])
+    assert all("预约" not in template_reason(it) for it in items)
+    assert "不要提是否需要预约" in get_prompt("format_reason").text

@@ -33,8 +33,7 @@ def template_reason(item: PlannedItem) -> str:
     else:
         parts.append(f"本地人常去的{CATEGORY_LABEL.get(p.category, '去处')}")
     parts.append(f"建议游玩约{p.duration_min}分钟")
-    if p.needs_reservation:
-        parts.append("需提前预约")
+    # 不写「需提前预约」：预约由 booking_flags 并发判断、单独显示角标，这里拿到的可能还是默认值
     return clip("，".join(parts))
 
 
@@ -56,7 +55,8 @@ def _llm_payload(items: list[PlannedItem], plan: Plan) -> str:
                 "category": p.category,
                 "rating": p.rating,
                 "duration_min": p.duration_min,
-                "needs_reservation": p.needs_reservation,
+                # 不传 needs_reservation：它和这一步并发判断，这时还是默认的 false，
+                # 传进去模型就会写「不需预约」，和卡片上的 📅 角标打架（10-24 线上实测）
                 "position": f"第{it.day_index + 1}天第{it.order + 1}站",
             }
         )
