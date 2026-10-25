@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from app.db import AuthError, SupabaseConfig, SupabaseRepo, rest_client_kwargs, verify_user
 from app.errors import AgentError
 from app.graph.booking_flags import persist_flags, public_meta, resolve_flags
+from app.graph.budget import budget_check, estimate_budget, min_budget_cents
 from app.graph.candidates import (
     build_raw_provider,
     candidate_center,
@@ -179,11 +180,16 @@ async def get_run(
         stored_code = run.get("error_code")
         error_code = stored_code if stored_code and stored_code != RUNNING_MARKER else "TIMEOUT"
 
+    # BUDGET_INFEASIBLE 时告诉用户至少要多少钱（A 的生成中页面已经在读这个字段）
+    min_budget = None
+    if error_code == "BUDGET_INFEASIBLE":
+        min_budget = (run.get("node_timings") or {}).get("min_budget_cents")
     return {
         "run_id": run_id,
         "status": status,
         "itinerary_id": itinerary_id,
         "error_code": error_code,
+        "min_budget_cents": min_budget,
     }
 
 
@@ -203,6 +209,15 @@ async def run_generation(
         if trip is None:
             raise PlanningError("TRIP_NOT_FOUND", "trip 已被删除")
         profile = await repo.get_profile(trip["owner_id"])
+
+        # Task 2.10：预算连「最便宜的住宿 + 简单吃 + 不买门票」都不够，就不用排了（也省掉 LLM 调用）
+        minimum = min_budget_cents(trip)
+        if trip.get("budget_cents") and trip["budget_cents"] < minimum:
+            raise PlanningError(
+                "BUDGET_INFEASIBLE",
+                f"预算 {trip['budget_cents']} < 最低 {minimum}",
+                {"min_budget_cents": minimum},
+            )
 
         candidates, fixture_meta, cand_meta = await _load_candidates(
             trip, profile, repo, poi_provider_factory, llm
@@ -248,12 +263,21 @@ async def run_generation(
         if not any(dp.items for dp in plan.days):
             raise PlanningError("NO_FEASIBLE_PLAN", "没有可行的行程")
 
+        est = estimate_budget(plan, trip)  # Task 2.10，在餐厅 / 购票标记都定下来之后算
+        plan.meta["budget"] = {
+            **est.breakdown(),
+            "total": est.total,
+            "per_person": est.per_person,
+            "currency": est.currency,
+            **budget_check(est, trip),
+        }
         update = run_success_update(plan)
         await repo.save_itinerary(
             trip_id,
             run_id,
             generated_by=update["model"],
             item_rows_for=lambda itinerary_id: plan_to_item_rows(plan, itinerary_id),
+            estimate={"est_total_cents": est.total, "est_breakdown": est.breakdown()},
         )
         await repo.update_run(run_id, update)
         if source == "provider":
@@ -262,7 +286,7 @@ async def run_generation(
             await _cache_selected_pois(repo, plan)
     except PlanningError as e:
         log.warning("generation_failed: run=%s code=%s %s", run_id, e.code, e)
-        await _mark_failed(repo, run_id, e.code)
+        await _mark_failed(repo, run_id, e.code, e.details)
     except Exception:
         log.exception("generation_crashed: run=%s", run_id)
         await _mark_failed(repo, run_id, "INTERNAL")
@@ -321,16 +345,13 @@ async def _cache_selected_pois(repo, plan: Plan) -> None:
         log.exception("cache_selected_pois_failed")
 
 
-async def _mark_failed(repo: SupabaseRepo, run_id: str, code: str) -> None:
+async def _mark_failed(
+    repo: SupabaseRepo, run_id: str, code: str, details: dict | None = None
+) -> None:
+    values = {"success": False, "error_code": code, "model": "none", "prompt_version": "none"}
+    if details:
+        values["node_timings"] = details  # GET /agent/runs 从这里取 min_budget_cents
     try:
-        await repo.update_run(
-            run_id,
-            {
-                "success": False,
-                "error_code": code,
-                "model": "none",
-                "prompt_version": "none",
-            },
-        )
+        await repo.update_run(run_id, values)
     except Exception:
         log.exception("mark_failed_error: run=%s", run_id)

@@ -51,9 +51,11 @@ SUPPORTED_FIXTURE_CITIES = {"成都": "chengdu"}
 
 
 class PlanningError(Exception):
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, details: dict | None = None) -> None:
         super().__init__(message)
         self.code = code
+        # 失败时写进 node_timings，比如 BUDGET_INFEASIBLE 的 min_budget_cents
+        self.details = details or {}
 
 
 def _hhmm(value: str | None, default: str) -> str:
@@ -213,10 +215,12 @@ def run_success_update(plan: Plan) -> dict:
             "replan_attempts": plan.meta.get("replan_attempts"),
             "violations": len(plan.violations),
             "candidates": plan.meta.get("candidates"),  # 来源 provider / fixture，排查用
+            # Task 3.2：缓存命中 / LLM 判断了几个
             "booking_flags": plan.meta.get("booking_flags"),
-            "restaurants": plan.meta.get(
-                "restaurants"
-            ),  # Task 2.9：几顿配上了真实餐厅  # Task 3.2：缓存命中 / LLM 判断了几个
+            # Task 2.9：几顿配上了真实餐厅
+            "restaurants": plan.meta.get("restaurants"),
+            # Task 2.10：四段估算 + 和用户预算比
+            "budget": plan.meta.get("budget"),
             # 排期用的出发点。replan 要用同一个点重算当天时间，否则没改的景点也会跟着变
             "base": [plan.ctx.base_lat, plan.ctx.base_lng],
         },

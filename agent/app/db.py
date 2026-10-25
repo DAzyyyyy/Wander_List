@@ -284,7 +284,12 @@ class SupabaseRepo:
         await self._update("agent_runs", {"id": f"eq.{run_id}"}, values)
 
     async def save_itinerary(
-        self, trip_id: str, run_id: str, generated_by: str, item_rows_for
+        self,
+        trip_id: str,
+        run_id: str,
+        generated_by: str,
+        item_rows_for,
+        estimate: dict | None = None,
     ) -> str:
         """写新版本行程。PostgREST 没有跨请求事务，所以按"先写后切换"的顺序：
 
@@ -303,6 +308,7 @@ class SupabaseRepo:
                 "is_active": False,
                 "generated_by": generated_by,
                 "agent_run_id": run_id,
+                **(estimate or {}),  # est_total_cents / est_breakdown（Task 2.10）
             },
         )
         itinerary_id = itin[0]["id"]
