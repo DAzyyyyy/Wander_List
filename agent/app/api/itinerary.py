@@ -9,6 +9,7 @@ GET  /api/agent/runs/{run_id} → {run_id, status, itinerary_id}
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
@@ -41,6 +42,7 @@ from app.graph.persist import (
     trip_to_ctx,
 )
 from app.graph.pipeline import generate
+from app.graph.restaurants import insert_restaurants, restaurant_pois
 from app.http_clients import shared_client
 from app.llm.router import LLMRouter
 from providers import CachingPOIProvider, POIProvider, ProviderError
@@ -218,13 +220,27 @@ async def run_generation(
 
         flags_meta: dict = {}
 
-        async def flag_selected(planned: Plan) -> None:
-            # Task 3.2：和 format_output 并发判断需购票 / 需预约。fixture 自带标记，不用问
-            flags_meta.update(await resolve_flags(repo, llm, _plan_pois(planned), ctx.city))
-            planned.meta["booking_flags"] = public_meta(flags_meta)
+        async def enrich(planned: Plan) -> None:
+            """排期定下来之后、和 format_output 并发：判断需购票 / 需预约（3.2）+ 配真实餐厅（2.9）。
+            fixture 自带标记、也没有真实餐厅可搜，不跑。"""
+
+            async def flags() -> None:
+                flags_meta.update(await resolve_flags(repo, llm, _plan_pois(planned), ctx.city))
+                planned.meta["booking_flags"] = public_meta(flags_meta)
+
+            async def meals() -> None:
+                try:
+                    provider = poi_provider_factory(trip, repo)
+                    planned.meta["restaurants"] = await insert_restaurants(planned, provider)
+                except Exception as e:  # noqa: BLE001 — 配不上餐厅就保持「午餐 / 晚餐」占位
+                    code = e.code if isinstance(e, ProviderError) else type(e).__name__
+                    log.warning("insert_restaurants_failed: %s", code)
+                    planned.meta["restaurants"] = {"error": code}
+
+            await asyncio.gather(flags(), meals())
 
         plan = await generate(
-            ctx, candidates, llm, on_planned=flag_selected if source == "provider" else None
+            ctx, candidates, llm, on_planned=enrich if source == "provider" else None
         )
         plan.meta["candidates"] = cand_meta
         if plan.violations:
@@ -297,9 +313,10 @@ def _cache_expiry() -> str:
 
 
 async def _cache_selected_pois(repo, plan: Plan) -> None:
-    """把行程选中的 POI 写进 poi_cache，封面图代理才查得到。失败不影响已生成的行程。"""
+    """把行程选中的 POI（含餐厅）写进 poi_cache，封面图代理才查得到。失败不影响已生成的行程。"""
+    pois = _plan_pois(plan) + restaurant_pois(plan)
     try:
-        await repo.cache_pois(poi_cache_rows(_plan_pois(plan), plan.ctx.city, _cache_expiry()))
+        await repo.cache_pois(poi_cache_rows(pois, plan.ctx.city, _cache_expiry()))
     except Exception:
         log.exception("cache_selected_pois_failed")
 

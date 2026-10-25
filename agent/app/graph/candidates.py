@@ -100,6 +100,14 @@ _ENGLISH_CITY = {
 }
 
 
+def amap_typecode(p) -> str:
+    """高德的 typecode 可能是「100103|050000」这种多值，第一个是主分类。
+
+    B 的高德 Provider 把所有 POI 的 category 都判成 attraction（#63），分类要看这个。
+    """
+    return str((p.raw or {}).get("typecode") or "").split("|")[0]
+
+
 def english_city(city: str) -> str:
     return _ENGLISH_CITY.get(city.strip(), city.strip())
 

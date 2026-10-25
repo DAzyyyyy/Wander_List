@@ -1,0 +1,240 @@
+{
+  "tag": "after-meals",
+  "git_sha": "3b33b88",
+  "llm": false,
+  "summary": {
+    "cases": 10,
+    "success_rate": 1.0,
+    "hard_pass_rate": 1.0,
+    "avg_fill_rate": 1.0,
+    "missed_meals_per_day": 0.0,
+    "wait_min_per_day": 8.1,
+    "commute_min_per_day": 36.4,
+    "reason_llm_share": 0.0,
+    "reason_format_compliance": null,
+    "latency_p50_ms": 1,
+    "latency_p95_ms": 13
+  },
+  "cases": [
+    {
+      "id": "cd-3d-balanced-mon",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 50,
+      "commute_min": 114,
+      "reasons_llm": 0,
+      "reasons_template": 9,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 1,
+        "format": 0,
+        "total": 1
+      },
+      "wall_ms": 1
+    },
+    {
+      "id": "cd-3d-balanced-sat",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 50,
+      "commute_min": 114,
+      "reasons_llm": 0,
+      "reasons_template": 9,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 1,
+        "format": 0,
+        "total": 1
+      },
+      "wall_ms": 1
+    },
+    {
+      "id": "cd-4d-balanced-thu",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 4,
+      "missed_meals": 0,
+      "wait_min": 50,
+      "commute_min": 132,
+      "reasons_llm": 0,
+      "reasons_template": 12,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 4,
+        "format": 0,
+        "total": 4
+      },
+      "wall_ms": 4
+    },
+    {
+      "id": "cd-2d-chill-sun",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 2,
+      "missed_meals": 0,
+      "wait_min": 0,
+      "commute_min": 66,
+      "reasons_llm": 0,
+      "reasons_template": 4,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 0,
+        "format": 0,
+        "total": 0
+      },
+      "wall_ms": 0
+    },
+    {
+      "id": "cd-3d-chill-mon",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 0,
+      "commute_min": 86,
+      "reasons_llm": 0,
+      "reasons_template": 6,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 0,
+        "format": 0,
+        "total": 1
+      },
+      "wall_ms": 1
+    },
+    {
+      "id": "cd-3d-packed-tue",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 0,
+      "commute_min": 161,
+      "reasons_llm": 0,
+      "reasons_template": 12,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 7,
+        "format": 0,
+        "total": 7
+      },
+      "wall_ms": 7
+    },
+    {
+      "id": "cd-2d-packed-mon",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 2,
+      "missed_meals": 0,
+      "wait_min": 0,
+      "commute_min": 107,
+      "reasons_llm": 0,
+      "reasons_template": 8,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 3,
+        "format": 0,
+        "total": 3
+      },
+      "wall_ms": 3
+    },
+    {
+      "id": "cd-5d-chill-wed",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 5,
+      "missed_meals": 0,
+      "wait_min": 50,
+      "commute_min": 117,
+      "reasons_llm": 0,
+      "reasons_template": 10,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 12,
+        "format": 0,
+        "total": 13
+      },
+      "wall_ms": 13
+    },
+    {
+      "id": "cd-3d-balanced-late-start",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 0,
+      "commute_min": 118,
+      "reasons_llm": 0,
+      "reasons_template": 9,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 2,
+        "format": 0,
+        "total": 3
+      },
+      "wall_ms": 3
+    },
+    {
+      "id": "cd-3d-balanced-early-end",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 50,
+      "commute_min": 114,
+      "reasons_llm": 0,
+      "reasons_template": 9,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 1,
+        "format": 0,
+        "total": 1
+      },
+      "wall_ms": 1
+    }
+  ]
+}

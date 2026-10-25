@@ -42,6 +42,7 @@ from app.graph.booking_flags import persist_flags, resolve_flags
 from app.graph.candidates import (
     AMAP_HOT_KEYWORDS,
     GENERAL_LIMIT,
+    amap_typecode,
     english_city,
     is_sight,
     poi_cache_rows,
@@ -64,11 +65,6 @@ TOP_SCENIC = {"110201", "110202"}  # 世界遗产、国家级景点
 
 # (provider, city, type) -> (写入时间, 排好序的完整列表)
 _cache: dict[tuple[str, str, str], tuple[float, list[ProviderPOI]]] = {}
-
-
-def amap_typecode(p: ProviderPOI) -> str:
-    """高德的 typecode 可能是「100103|050000」这种多值，第一个是主分类。"""
-    return str((p.raw or {}).get("typecode") or "").split("|")[0]
 
 
 def tier(p: ProviderPOI) -> int:

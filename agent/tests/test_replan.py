@@ -530,3 +530,25 @@ def test_flagging_failure_does_not_break_replan(env):
     nearby["llm"] = Boom()
     r = post(client, action="replace", item_id=target["id"])
     assert r.status_code == 200
+
+
+# ---- Task 2.9：重排时间不丢已选的餐厅 -------------------------------------------------
+
+
+def test_remove_keeps_chosen_restaurant_and_only_moves_its_time(env):
+    client, db, _, _ = env
+    lunch = next(r for r in db["items"] if r["day_index"] == 1 and r["title"] == "午餐")
+    lunch.update({"title": "午餐 · 陈麻婆豆腐", "poi_id": "chen", "lat": 30.67, "lng": 104.05})
+    first = day_pois(db, 1)[0]
+    r = post(client, action="remove", item_id=first["id"])
+    assert r.status_code == 200, r.json()
+    after = next(x for x in db["items"] if x["id"] == lunch["id"])  # 同一行，没被删了重建
+    assert (after["title"], after["poi_id"]) == ("午餐 · 陈麻婆豆腐", "chen")
+    assert (
+        sum(
+            1
+            for x in db["items"]
+            if x["day_index"] == 1 and x["kind"] == "meal" and x["title"].startswith("午餐")
+        )
+        == 1
+    )

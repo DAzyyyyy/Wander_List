@@ -436,3 +436,48 @@ def test_fixture_generation_does_not_ask_llm_for_flags(env):
     assert client.get(f"/api/agent/runs/{r.json()['run_id']}").json()["status"] == "succeeded"
     assert llm.flag_asks == []  # 成都 fixture 自带标记
     assert any(i["needs_ticket"] for i in db["items"] if i["kind"] == "poi")
+
+
+# ---- Task 2.9：真实餐厅 ------------------------------------------------------------
+
+
+class FakeTokyoWithFood(FakeTokyoProvider):
+    async def nearby(self, lat, lng, radius_m, category, min_rating):
+        return [
+            ProviderPOI(
+                provider="google",
+                poi_id=f"food-{i}",
+                name=f"拉面店{i}",
+                category="restaurant",
+                lat=lat + 0.001 * i,
+                lng=lng,
+                rating=4.5 + i / 100,
+                review_count=500,
+                raw={"photos": [{"name": "p"}]},
+            )
+            for i in range(20)
+        ]
+
+
+def test_generation_puts_real_restaurants_into_meals(env):
+    client, db, _ = env
+    client.provider["factory"] = lambda trip, repo: FakeTokyoWithFood()
+    db["trips"][TRIP_ID].update(
+        {"destination_city": "东京", "market": "overseas", "destination_country": "JP"}
+    )
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    assert client.get(f"/api/agent/runs/{r.json()['run_id']}").json()["status"] == "succeeded"
+
+    meals = [i for i in db["items"] if i["kind"] == "meal"]
+    assert meals and all(m["poi_id"] and " · 拉面店" in m["title"] for m in meals)
+    assert len({m["poi_id"] for m in meals}) == len(meals)  # 不重复
+    assert {m["day_index"] for m in meals} == {1, 2, 3}
+    for day in (1, 2, 3):  # 每天午饭晚饭都有
+        titles = [m["title"] for m in meals if m["day_index"] == day]
+        assert any(t.startswith("午餐") for t in titles) and any(
+            t.startswith("晚餐") for t in titles
+        )
+    cached = {row["poi_id"] for row in db["poi_cache"]}
+    assert {m["poi_id"] for m in meals} <= cached  # 封面图代理查得到
+    stored = db["runs"][r.json()["run_id"]]["node_timings"]["restaurants"]
+    assert stored["filled"] == len(meals)
