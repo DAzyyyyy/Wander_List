@@ -87,7 +87,7 @@ class FakeRepo:
         )
         row["payload"] = payload
 
-    async def save_itinerary(self, trip_id, run_id, generated_by, item_rows_for):
+    async def save_itinerary(self, trip_id, run_id, generated_by, item_rows_for, estimate=None):
         for i in self.db["itineraries"]:
             if i["trip_id"] == trip_id:
                 i["is_active"] = False
@@ -98,6 +98,7 @@ class FakeRepo:
                 "trip_id": trip_id,
                 "is_active": True,
                 "agent_run_id": run_id,
+                **(estimate or {}),
             }
         )
         self.db["items"].extend(item_rows_for(itin_id))
@@ -481,3 +482,37 @@ def test_generation_puts_real_restaurants_into_meals(env):
     assert {m["poi_id"] for m in meals} <= cached  # 封面图代理查得到
     stored = db["runs"][r.json()["run_id"]]["node_timings"]["restaurants"]
     assert stored["filled"] == len(meals)
+
+
+# ---- Task 2.10：预算 ----------------------------------------------------------------
+
+
+def test_generation_writes_budget_estimate(env):
+    client, db, _ = env
+    db["trips"][TRIP_ID].update({"party_size": 2, "currency": "CNY", "budget_cents": 1_000_000})
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    assert client.get(f"/api/agent/runs/{r.json()['run_id']}").json()["status"] == "succeeded"
+    itin = db["itineraries"][-1]
+    parts = itin["est_breakdown"]
+    assert set(parts) == {"transport", "lodging", "tickets", "food"}
+    assert itin["est_total_cents"] == sum(parts.values())
+    stored = db["runs"][r.json()["run_id"]]["node_timings"]["budget"]
+    assert stored["over_budget"] is False and stored["per_person"] == itin["est_total_cents"] // 2
+
+
+def test_budget_too_low_fails_fast_with_min_budget(env):
+    client, db, _ = env
+    db["trips"][TRIP_ID].update({"party_size": 2, "currency": "CNY", "budget_cents": 10_000})
+    calls = []
+    client.provider["factory"] = lambda trip, repo: calls.append(1)  # 不该走到拉候选
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    run = client.get(f"/api/agent/runs/{r.json()['run_id']}").json()
+    assert run["status"] == "failed" and run["error_code"] == "BUDGET_INFEASIBLE"
+    assert run["min_budget_cents"] > 10_000  # A 的生成中页面显示「至少需要约 X 元」
+    assert calls == [] and db["items"] == []
+
+
+def test_min_budget_only_shown_for_budget_failures(env):
+    client, _, _ = env
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    assert client.get(f"/api/agent/runs/{r.json()['run_id']}").json()["min_budget_cents"] is None

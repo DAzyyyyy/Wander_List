@@ -766,9 +766,17 @@ paths:
                       status 为 failed 时的失败原因，running/succeeded 时为 null。
                       不是 ErrorCode 那个枚举（那个是请求级错误）：这是 agent_runs.error_code
                       存的生成管线内部失败码，目前有 TRIP_NOT_FOUND / UNSUPPORTED_CITY /
-                      CONSTRAINT_VIOLATION / NO_FEASIBLE_PLAN / INTERNAL / TIMEOUT，agent
-                      那边加新失败类型不需要改这个契约。
+                      CONSTRAINT_VIOLATION / NO_FEASIBLE_PLAN / PROVIDER_UNAVAILABLE /
+                      BUDGET_INFEASIBLE / INTERNAL / TIMEOUT，agent 那边加新失败类型不需要改这个契约。
                     example: CONSTRAINT_VIOLATION
+                  min_budget_cents:
+                    type: integer
+                    nullable: true
+                    description: >-
+                      仅 error_code = BUDGET_INFEASIBLE 时有值：按人数、天数、目的地估的最低预算
+                      （最便宜的住宿 + 简单吃 + 市内交通，不含门票和城际交通），行程币种、整数分。
+                      预算低于这个数时生成开始前就失败，不会调 LLM。其他情况为 null。
+                    example: 96100
 
 components:
   securitySchemes:
