@@ -21,30 +21,23 @@ from pydantic import BaseModel, Field
 
 from app.db import AuthError, SupabaseConfig, SupabaseRepo, rest_client_kwargs, verify_user
 from app.errors import AgentError
-from app.graph.booking_flags import persist_flags, public_meta, resolve_flags
-from app.graph.budget import budget_check, estimate_budget, min_budget_cents
+from app.graph.booking_flags import persist_flags
 from app.graph.candidates import (
     build_raw_provider,
-    candidate_center,
-    fetch_candidates,
     poi_cache_rows,
     provider_client_kwargs,
     provider_name_for_trip,
-    within_radius,
 )
-from app.graph.intent import apply_to_profile, drop_avoided, parse_intent
-from app.graph.models import POI, Plan, load_fixture
+from app.graph.models import POI, Plan
 from app.graph.persist import (
     RUNNING_MARKER,
     PlanningError,
-    fixture_key,
     plan_to_item_rows,
     run_status,
     run_success_update,
-    trip_to_ctx,
 )
-from app.graph.pipeline import generate
-from app.graph.restaurants import insert_restaurants, restaurant_pois
+from app.graph.restaurants import restaurant_pois
+from app.graph.workflow import Deps, run_plan_graph
 from app.http_clients import shared_client
 from app.llm.router import LLMRouter
 from providers import CachingPOIProvider, POIProvider, ProviderError
@@ -203,16 +196,17 @@ async def get_run(
         stored_code = run.get("error_code")
         error_code = stored_code if stored_code and stored_code != RUNNING_MARKER else "TIMEOUT"
 
+    timings = run.get("node_timings") or {}
     # BUDGET_INFEASIBLE 时告诉用户至少要多少钱（A 的生成中页面已经在读这个字段）
-    min_budget = None
-    if error_code == "BUDGET_INFEASIBLE":
-        min_budget = (run.get("node_timings") or {}).get("min_budget_cents")
+    min_budget = timings.get("min_budget_cents") if error_code == "BUDGET_INFEASIBLE" else None
     return {
         "run_id": run_id,
         "status": status,
         "itinerary_id": itinerary_id,
         "error_code": error_code,
         "min_budget_cents": min_budget,
+        # Task 2.6：LangGraph 当前节点，生成中页面按它显示进度；结束后为 null
+        "current_node": timings.get("current_node") if status == "running" else None,
     }
 
 
@@ -228,139 +222,66 @@ async def run_generation(
     degrade: str | None = None,
     note: str | None = None,
 ) -> None:
+    """后台任务：读 trip → 跑 LangGraph 图（app/graph/workflow.py）→ 写库。"""
     repo = repo_factory()
+    progress: list[asyncio.Task] = []
     try:
         trip = await repo.get_trip(trip_id)
         if trip is None:
             raise PlanningError("TRIP_NOT_FOUND", "trip 已被删除")
         profile = await repo.get_profile(trip["owner_id"])
 
-        # Task 2.10：预算连「最便宜的住宿 + 简单吃 + 不买门票」都不够，就不用排了（也省掉 LLM 调用）
-        minimum = min_budget_cents(trip)
-        if trip.get("budget_cents") and trip["budget_cents"] < minimum:
-            raise PlanningError(
-                "BUDGET_INFEASIBLE",
-                f"预算 {trip['budget_cents']} < 最低 {minimum}",
-                {"min_budget_cents": minimum},
-            )
+        def on_node(name: str) -> None:
+            # 生成中页面的进度（A 的 progress.ts 按节点名显示步骤）。不等写完，不拖慢生成
+            progress.append(asyncio.create_task(_report_node(repo, run_id, name)))
 
-        # Task 2.7：补充说明 → 偏好，叠加到 profile 上（下面拉候选、排期都读这份 profile）
-        intent, intent_meta = await parse_intent(llm, note)
-        profile = apply_to_profile(profile, intent)
-
-        candidates, fixture_meta, cand_meta = await _load_candidates(
-            trip, profile, repo, poi_provider_factory, llm
-        )
-        source = cand_meta["source"]
-        ctx = trip_to_ctx(
-            trip,
-            profile,
-            fixture_meta,
-            fallback_base=candidate_center(candidates, _top_n(trip, profile)),
-        )
-        if source == "provider":
-            candidates = within_radius(candidates, (ctx.base_lat, ctx.base_lng))
-            cand_meta["within_radius"] = len(candidates)
-        candidates, intent_meta["avoided"] = drop_avoided(
-            candidates, intent, keep_at_least=ctx.days * ctx.items_per_day
-        )
-
-        flags_meta: dict = {}
-
-        async def enrich(planned: Plan) -> None:
-            """排期定下来之后、和 format_output 并发：判断需购票 / 需预约（3.2）+ 配真实餐厅（2.9）。
-            fixture 自带标记、也没有真实餐厅可搜，不跑。"""
-
-            async def flags() -> None:
-                flags_meta.update(await resolve_flags(repo, llm, _plan_pois(planned), ctx.city))
-                planned.meta["booking_flags"] = public_meta(flags_meta)
-
-            async def meals() -> None:
-                try:
-                    provider = poi_provider_factory(trip, repo)
-                    planned.meta["restaurants"] = await insert_restaurants(
-                        planned, provider, prefer=intent.food_keywords
-                    )
-                except Exception as e:  # noqa: BLE001 — 配不上餐厅就保持「午餐 / 晚餐」占位
-                    code = e.code if isinstance(e, ProviderError) else type(e).__name__
-                    log.warning("insert_restaurants_failed: %s", code)
-                    planned.meta["restaurants"] = {"error": code}
-
-            await asyncio.gather(flags(), meals())
-
-        plan = await generate(
-            ctx, candidates, llm, on_planned=enrich if source == "provider" else None
-        )
-        plan.meta["candidates"] = cand_meta
+        deps = Deps(repo=repo, llm=llm, poi_provider_factory=poi_provider_factory, on_node=on_node)
+        out = await run_plan_graph({"trip": trip, "profile": profile, "note": note}, deps)
+        plan: Plan = out["plan"]
         plan.meta["degrade"] = degrade  # 演示降级跑出来的行程，agent_runs 里看得出来
-        plan.meta["intent"] = {**intent_meta, **intent.model_dump(exclude_defaults=True)}
         if plan.violations:
             raise PlanningError("CONSTRAINT_VIOLATION", f"{len(plan.violations)} violations")
         if not any(dp.items for dp in plan.days):
             raise PlanningError("NO_FEASIBLE_PLAN", "没有可行的行程")
 
-        est = estimate_budget(plan, trip)  # Task 2.10，在餐厅 / 购票标记都定下来之后算
-        plan.meta["budget"] = {
-            **est.breakdown(),
-            "total": est.total,
-            "per_person": est.per_person,
-            "currency": est.currency,
-            **budget_check(est, trip),
+        budget = plan.meta.get("budget") or {}
+        breakdown = {
+            k: budget[k] for k in ("transport", "lodging", "tickets", "food") if k in budget
         }
         update = run_success_update(plan)
+        # 进度写入必须在最终结果之前落地，否则晚到的 current_node 会盖掉 node_timings
+        await asyncio.gather(*progress, return_exceptions=True)
         await repo.save_itinerary(
             trip_id,
             run_id,
             generated_by=update["model"],
             item_rows_for=lambda itinerary_id: plan_to_item_rows(plan, itinerary_id),
-            estimate={"est_total_cents": est.total, "est_breakdown": est.breakdown()},
+            estimate={"est_total_cents": budget.get("total"), "est_breakdown": breakdown}
+            if breakdown
+            else None,
         )
         await repo.update_run(run_id, update)
-        if source == "provider":
+        if out.get("source") == "provider":
             # 顺序不能反：_cache_selected_pois 是 ignore-duplicates，先插了没标记的行，标记就写不进去
-            await persist_flags(repo, flags_meta, ctx.city, _cache_expiry())
+            await persist_flags(repo, out.get("flags_meta") or {}, plan.ctx.city, _cache_expiry())
             await _cache_selected_pois(repo, plan)
     except PlanningError as e:
         log.warning("generation_failed: run=%s code=%s %s", run_id, e.code, e)
+        await asyncio.gather(*progress, return_exceptions=True)
         await _mark_failed(repo, run_id, e.code, e.details)
     except Exception:
         log.exception("generation_crashed: run=%s", run_id)
+        await asyncio.gather(*progress, return_exceptions=True)
         await _mark_failed(repo, run_id, "INTERNAL")
     finally:
         await repo.aclose()
 
 
-async def _load_candidates(
-    trip: dict, profile: dict | None, repo, poi_provider_factory, llm: LLMRouter | None
-) -> tuple[list[POI], dict | None, dict]:
-    """返回 (候选, fixture_meta, 候选 meta)。meta["source"] 是 provider 或 fixture。
-
-    Provider 不可用（缺 key / 超时 / 一个候选都没有）时：有 fixture 的城市（成都）
-    回退 fixture，保证现场断网也能演示；其他城市失败，错误码 PROVIDER_UNAVAILABLE。
-    """
-    # 拉候选只用到 city / days / pace / interests，出发点这时还不知道，先放个占位
-    ctx = trip_to_ctx(trip, profile, fallback_base=(0.0, 0.0))
+async def _report_node(repo, run_id: str, name: str) -> None:
     try:
-        provider = poi_provider_factory(trip, repo)
-        candidates, meta = await fetch_candidates(provider, provider_name_for_trip(trip), ctx, llm)
-        if candidates:
-            return candidates, None, {"source": "provider", **meta}
-        reason = "no_candidates"
-    except ProviderError as e:
-        reason = e.code
-        log.warning("provider_unavailable: city=%s code=%s %s", ctx.city, e.code, e.message)
-
-    key = fixture_key(trip["destination_city"])
-    if key is None:
-        raise PlanningError("PROVIDER_UNAVAILABLE", f"拿不到 {ctx.city} 的景点数据（{reason}）")
-    log.warning("candidates_fallback_to_fixture: city=%s reason=%s", ctx.city, reason)
-    pois, meta = load_fixture(key)
-    return list(pois), meta, {"source": "fixture", "reason": reason}
-
-
-def _top_n(trip: dict, profile: dict | None) -> int:
-    ctx = trip_to_ctx(trip, profile, fallback_base=(0.0, 0.0))
-    return ctx.days * ctx.items_per_day
+        await repo.update_run(run_id, {"node_timings": {"current_node": name}})
+    except Exception as e:  # noqa: BLE001 — 进度写不进去不影响生成
+        log.warning("report_node_failed: %s", type(e).__name__)
 
 
 def _plan_pois(plan: Plan) -> list[POI]:

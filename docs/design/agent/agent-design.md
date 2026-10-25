@@ -35,6 +35,38 @@ class PlanState(TypedDict):
     est: BudgetEstimate
 ```
 
+### 实际实现（Task 2.6，`agent/app/graph/workflow.py`）
+
+在上面 8 个节点的基础上，实际的图多了两个节点：**`budget_gate`**（预算闸门：预算比最低还低就不排，省掉所有 LLM 调用），以及 **`booking_flags`**（判断需购票 / 需预约，Task 3.2）。另外，排期定下来之后，`insert_restaurants`、`booking_flags`、`format_output` 三个节点**并发执行**，三个都完成后才进入 `estimate_budget`。橙色节点调用 LLM，蓝色节点是确定性代码。每个 LLM 节点都有规则或模板兜底。
+
+```mermaid
+flowchart TD
+    start([开始]) --> budget_gate[budget_gate<br/>预算闸门]
+    budget_gate --> parse_intent[parse_intent<br/>理解需求 · LLM]
+    parse_intent --> fetch[fetch_candidates<br/>LLM 推荐 + 地图核实]
+    fetch --> cluster[cluster_by_geo<br/>Sweep 地理聚类]
+    cluster --> schedule[schedule_days<br/>VRPTW 排期求解]
+    schedule --> validate{validate_constraints<br/>硬约束复查}
+    validate -. 不通过：去掉违规景点重排，最多 2 次 .-> cluster
+    validate --> rest[insert_restaurants<br/>真实餐厅 · 地图]
+    validate --> flags[booking_flags<br/>购票/预约 · LLM]
+    validate --> fmt[format_output<br/>推荐理由 · LLM]
+    rest --> budget[estimate_budget<br/>四段预算]
+    flags --> budget
+    fmt --> budget
+    budget --> done([写库])
+    classDef llm fill:#fde7c8,stroke:#d9822b,color:#222
+    classDef det fill:#dceefb,stroke:#2b6cb0,color:#222
+    class parse_intent,fetch,flags,fmt llm
+    class budget_gate,cluster,schedule,validate,rest,budget det
+```
+
+![LangGraph](langgraph.png)
+
+- 运行 `python -m app.graph.workflow` 可以打印 LangGraph 自动导出的图
+- eval 和 CLI 用的是同一张图，直接从 `cluster_by_geo` 开始（候选由 fixture 提供）
+- 每个节点的耗时记录在 `agent_runs.node_timings.timing_ms.nodes`；生成过程中，`GET /api/agent/runs/{id}` 返回 `current_node`，供生成中页面显示进度
+
 ## 各节点职责
 
 | 节点 | LLM? | 逻辑 |

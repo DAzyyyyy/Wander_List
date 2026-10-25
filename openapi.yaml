@@ -795,6 +795,15 @@ paths:
                       （最便宜的住宿 + 简单吃 + 市内交通，不含门票和城际交通），行程币种、整数分。
                       预算低于这个数时生成开始前就失败，不会调 LLM。其他情况为 null。
                     example: 96100
+                  current_node:
+                    type: string
+                    nullable: true
+                    description: >-
+                      【C，Task 2.6】status = running 时，LangGraph 正在跑的节点：parse_intent /
+                      fetch_candidates / cluster_by_geo / schedule_days / validate_constraints /
+                      insert_restaurants / format_output / estimate_budget（和 A 的 progress.ts 一致）。
+                      还没开始跑或已结束为 null。
+                    example: schedule_days
 
 components:
   securitySchemes:
