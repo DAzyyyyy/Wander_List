@@ -196,7 +196,25 @@ class SupabaseRepo:
         )
         return rows[0]["payload"] if rows else None
 
+    async def get_cached_payloads(self, provider: str, poi_ids: list[str]) -> dict[str, dict]:
+        """批量读 poi_cache 的 payload（不看 expires_at：标记判断过就一直有效）。"""
+        if not poi_ids:
+            return {}
+        quoted = ",".join('"' + i.replace('"', "") + '"' for i in poi_ids)
+        rows = await self._get(
+            "/poi_cache",
+            {"provider": f"eq.{provider}", "poi_id": f"in.({quoted})", "select": "poi_id,payload"},
+        )
+        return {r["poi_id"]: r["payload"] for r in rows}
+
     # ---- 写 ----
+    async def update_cached_payload(self, provider: str, poi_id: str, payload: dict) -> None:
+        await self._update(
+            "poi_cache",
+            {"provider": f"eq.{provider}", "poi_id": f"eq.{poi_id}"},
+            {"payload": payload},
+        )
+
     async def update_item(
         self, item_id: str, values: dict, *, returning: bool = False
     ) -> dict | None:

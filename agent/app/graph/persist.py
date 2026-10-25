@@ -190,6 +190,7 @@ def run_success_update(plan: Plan) -> dict:
             "replan_attempts": plan.meta.get("replan_attempts"),
             "violations": len(plan.violations),
             "candidates": plan.meta.get("candidates"),  # 来源 provider / fixture，排查用
+            "booking_flags": plan.meta.get("booking_flags"),  # Task 3.2：缓存命中 / LLM 判断了几个
             # 排期用的出发点。replan 要用同一个点重算当天时间，否则没改的景点也会跟着变
             "base": [plan.ctx.base_lat, plan.ctx.base_lng],
         },

@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from app.db import AuthError, SupabaseConfig, SupabaseRepo, rest_client_kwargs, verify_user
 from app.errors import AgentError
+from app.graph.booking_flags import persist_flags, public_meta, resolve_flags
 from app.graph.candidates import (
     build_raw_provider,
     candidate_center,
@@ -215,7 +216,16 @@ async def run_generation(
             candidates = within_radius(candidates, (ctx.base_lat, ctx.base_lng))
             cand_meta["within_radius"] = len(candidates)
 
-        plan = await generate(ctx, candidates, llm)
+        flags_meta: dict = {}
+
+        async def flag_selected(planned: Plan) -> None:
+            # Task 3.2：和 format_output 并发判断需购票 / 需预约。fixture 自带标记，不用问
+            flags_meta.update(await resolve_flags(repo, llm, _plan_pois(planned), ctx.city))
+            planned.meta["booking_flags"] = public_meta(flags_meta)
+
+        plan = await generate(
+            ctx, candidates, llm, on_planned=flag_selected if source == "provider" else None
+        )
         plan.meta["candidates"] = cand_meta
         if plan.violations:
             raise PlanningError("CONSTRAINT_VIOLATION", f"{len(plan.violations)} violations")
@@ -231,6 +241,8 @@ async def run_generation(
         )
         await repo.update_run(run_id, update)
         if source == "provider":
+            # 顺序不能反：_cache_selected_pois 是 ignore-duplicates，先插了没标记的行，标记就写不进去
+            await persist_flags(repo, flags_meta, ctx.city, _cache_expiry())
             await _cache_selected_pois(repo, plan)
     except PlanningError as e:
         log.warning("generation_failed: run=%s code=%s %s", run_id, e.code, e)
@@ -275,12 +287,19 @@ def _top_n(trip: dict, profile: dict | None) -> int:
     return ctx.days * ctx.items_per_day
 
 
+def _plan_pois(plan: Plan) -> list[POI]:
+    pois = {(it.poi.provider, it.poi.poi_id): it.poi for dp in plan.days for it in dp.items}
+    return list(pois.values())
+
+
+def _cache_expiry() -> str:
+    return (datetime.now(UTC) + timedelta(days=7)).isoformat()
+
+
 async def _cache_selected_pois(repo, plan: Plan) -> None:
     """把行程选中的 POI 写进 poi_cache，封面图代理才查得到。失败不影响已生成的行程。"""
-    pois = {(it.poi.provider, it.poi.poi_id): it.poi for dp in plan.days for it in dp.items}
-    expires_at = (datetime.now(UTC) + timedelta(days=7)).isoformat()
     try:
-        await repo.cache_pois(poi_cache_rows(list(pois.values()), plan.ctx.city, expires_at))
+        await repo.cache_pois(poi_cache_rows(_plan_pois(plan), plan.ctx.city, _cache_expiry()))
     except Exception:
         log.exception("cache_selected_pois_failed")
 

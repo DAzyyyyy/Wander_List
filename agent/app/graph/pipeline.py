@@ -15,6 +15,7 @@ import argparse
 import asyncio
 import json
 import time
+from collections.abc import Awaitable, Callable
 from datetime import date
 
 from app.graph.format_output import format_output
@@ -43,11 +44,21 @@ def plan_itinerary(ctx: TripContext, candidates: list[POI]) -> Plan:
     return plan
 
 
-async def generate(ctx: TripContext, candidates: list[POI], llm: LLMRouter | None = None) -> Plan:
+async def generate(
+    ctx: TripContext,
+    candidates: list[POI],
+    llm: LLMRouter | None = None,
+    on_planned: Callable[[Plan], Awaitable[None]] | None = None,
+) -> Plan:
+    """on_planned：排期定下来之后和 format_output 并发跑的额外步骤（线上用来判断
+    需购票 / 需预约，Task 3.2）。两个都是独立的 LLM 调用，并发不增加总延迟。"""
     t0 = time.perf_counter()
     plan = plan_itinerary(ctx, candidates)
     t1 = time.perf_counter()
-    plan = await format_output(plan, llm)
+    if on_planned is None:
+        plan = await format_output(plan, llm)
+    else:
+        plan, _ = await asyncio.gather(format_output(plan, llm), on_planned(plan))
     t2 = time.perf_counter()
     plan.meta["timing_ms"] = {
         "solve": round((t1 - t0) * 1000),

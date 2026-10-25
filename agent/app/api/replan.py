@@ -22,11 +22,17 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from pydantic import BaseModel
 
-from app.api.itinerary import current_user, get_poi_provider_factory, get_repo_factory
+from app.api.itinerary import (
+    current_user,
+    get_llm,
+    get_poi_provider_factory,
+    get_repo_factory,
+)
 from app.errors import AgentError
+from app.graph.booking_flags import persist_flags, resolve_flags
 from app.graph.candidates import is_sight, poi_cache_rows, provider_name_for_trip, to_agent_poi
 from app.graph.models import POI
 from app.graph.persist import PlanningError, trip_base, trip_to_ctx
@@ -102,9 +108,11 @@ async def replan(
     body: ReplanRequest,
     request: Request,
     response: Response,
+    background: BackgroundTasks,
     user_id: Annotated[str, Depends(current_user)],
     repo_factory: Annotated[object, Depends(get_repo_factory)],
     poi_provider_factory: Annotated[object, Depends(get_poi_provider_factory)],
+    llm: Annotated[object, Depends(get_llm)],
 ) -> dict:
     itinerary_id = _uuid(body.itinerary_id, "itinerary_id")
     timer = _Timer()
@@ -157,6 +165,10 @@ async def replan(
 
         item, affected = await _apply(repo, changes, rows, new_poi, ctx.city)
         timer.mark("write")
+        if new_poi is not None and item:
+            # 需购票 / 需预约（Task 3.2）放到响应之后：replan 不能等 LLM。
+            # 判断完更新这一行，A 的卡片通过 Realtime 收到角标
+            background.add_task(_flag_new_poi, repo_factory, llm, item, new_poi, ctx.city)
         status = "ok"
         return {"item": item, "affected_item_ids": affected}
     except PlanningError as e:
@@ -172,6 +184,22 @@ async def replan(
 
 async def _none() -> None:
     return None
+
+
+async def _flag_new_poi(repo_factory, llm, item: dict, poi: POI, city: str) -> None:
+    """后台：判断新换上 / 新插入的景点要不要购票、预约，有变化就更新那一行。"""
+    repo = repo_factory()
+    try:
+        meta = await resolve_flags(repo, llm, [poi], city)
+        flags = {"needs_ticket": poi.needs_ticket, "needs_reservation": poi.needs_reservation}
+        if any(item.get(k) != v for k, v in flags.items()):
+            await repo.update_item(item["id"], flags)
+        expires_at = (datetime.now(UTC) + timedelta(days=7)).isoformat()
+        await persist_flags(repo, meta, city, expires_at)
+    except Exception as e:  # noqa: BLE001 — 后台任务失败只是少个角标
+        log.warning("replan_flag_failed item=%s: %s", item.get("id"), type(e).__name__)
+    finally:
+        await repo.aclose()
 
 
 def _report(timer: _Timer, auth_ms: float | None, action: str, status: str, response: Response):

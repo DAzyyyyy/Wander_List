@@ -61,6 +61,18 @@ class FakeRepo:
     async def cache_pois(self, rows):
         self.state["cached"].extend(rows)
 
+    async def get_cached_payloads(self, provider, poi_ids):
+        return {
+            r["poi_id"]: r["payload"]
+            for r in self.state["cached"]
+            if r["provider"] == provider and r["poi_id"] in poi_ids
+        }
+
+    async def update_cached_payload(self, provider, poi_id, payload):
+        for r in self.state["cached"]:
+            if r["provider"] == provider and r["poi_id"] == poi_id:
+                r["payload"] = payload
+
     async def aclose(self):
         self.state["closed"] += 1
 
@@ -80,6 +92,8 @@ def env():
         return state["provider"]
 
     app.dependency_overrides[api.get_poi_provider_factory] = lambda: factory
+    state["llm"] = None
+    app.dependency_overrides[api.get_llm] = lambda: state["llm"]
     yield TestClient(app), state
     rankings_api._cache.clear()
 
@@ -249,3 +263,22 @@ def test_requires_auth():
     r = TestClient(app).get("/api/rankings", params={"city": "成都", "type": "attraction"})
     assert r.status_code == 401
     assert r.json()["error"]["code"] == "UNAUTHENTICATED"
+
+
+# ---- Task 3.2：榜单的需购票 / 需预约在后台补 -----------------------------------------
+
+
+def test_flags_filled_in_background_and_shown_on_next_request(env):
+    from app.graph.booking_flags import FLAGS_KEY
+    from tests.test_replan import FlagLLM
+
+    client, state = env
+    state["provider"] = FakeSearch({"热门景点": [amap("panda", 4.8, "110202", "大熊猫基地")]})
+    state["llm"] = FlagLLM(ticket=True, reserve=True)
+    first = get(client).json()["items"][0]
+    assert first["needs_ticket"] is False  # 第一次不等 LLM
+    second = get(client).json()["items"][0]  # 命中进程内缓存，对象已被后台改过
+    assert (second["needs_ticket"], second["needs_reservation"]) == (True, True)
+    row = next(r for r in state["cached"] if r["poi_id"] == "panda")
+    assert row["payload"][FLAGS_KEY] and row["payload"]["needs_ticket"] is True
+    assert state["llm"].asked == ["大熊猫基地"]  # 只问了一次

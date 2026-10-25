@@ -123,7 +123,22 @@ class FakeRepo:
         self.db["items"] = [r for r in self.db["items"] if r["id"] not in item_ids]
 
     async def cache_pois(self, rows):
-        self.db["poi_cache"].extend(rows)
+        # 和真实的 ignore-duplicates 一致：已有的 (provider, poi_id) 不覆盖
+        have = {(r["provider"], r["poi_id"]) for r in self.db["poi_cache"]}
+        self.db["poi_cache"].extend(r for r in rows if (r["provider"], r["poi_id"]) not in have)
+
+    async def get_cached_payloads(self, provider, poi_ids):
+        return {
+            r["poi_id"]: r["payload"]
+            for r in self.db["poi_cache"]
+            if r["provider"] == provider and r["poi_id"] in poi_ids
+        }
+
+    async def update_cached_payload(self, provider, poi_id, payload):
+        row = next(
+            r for r in self.db["poi_cache"] if r["provider"] == provider and r["poi_id"] == poi_id
+        )
+        row["payload"] = payload
 
 
 class FakeNearby:
@@ -161,6 +176,8 @@ def env():
     app.dependency_overrides[api.get_poi_provider_factory] = lambda: (
         lambda trip, repo: nearby["provider"]
     )
+    nearby["llm"] = None  # 后台判断购票 / 预约用；默认不接 LLM
+    app.dependency_overrides[api.get_llm] = lambda: nearby["llm"]
     return TestClient(app), db, who, nearby
 
 
@@ -438,3 +455,78 @@ def test_shift_time_to_same_time_still_returns_item(env):
     r = post(client, action="shift_time", item_id=last["id"], start_time=last["start_time"][:5])
     assert r.status_code == 200, r.json()
     assert r.json()["item"]["id"] == last["id"]
+
+
+# ---- Task 3.2：新景点的需购票 / 需预约在响应之后补 ---------------------------------
+
+
+class FlagLLM:
+    def __init__(self, ticket=True, reserve=True):
+        self.ticket, self.reserve, self.asked = ticket, reserve, []
+
+    async def complete_with_meta(self, messages, **kw):
+        import json
+
+        from app.llm.router import LLMResult
+
+        items = json.loads(messages[1]["content"])["items"]
+        self.asked.extend(it["name"] for it in items)
+        flags = {it["id"]: {"ticket": self.ticket, "reserve": self.reserve} for it in items}
+        return LLMResult(
+            text=json.dumps({"flags": flags}),
+            tier="primary",
+            provider="fake",
+            model_requested="fake",
+            model_returned="fake",
+            latency_ms=1,
+        )
+
+
+def test_replace_flags_new_poi_after_response(env):
+    from app.graph.booking_flags import FLAGS_KEY
+
+    client, db, _, nearby = env
+    target = day_pois(db, 1)[1]
+    nearby["provider"] = FakeNearby(
+        [ppoi("new-sight", lat=target["lat"] + 0.002, lng=target["lng"])]
+    )
+    nearby["llm"] = FlagLLM()
+    r = post(client, action="replace", item_id=target["id"])
+    assert r.status_code == 200, r.json()
+    assert r.json()["item"]["needs_ticket"] is False  # 响应里还没有：不等 LLM
+    row = next(x for x in db["items"] if x["id"] == target["id"])
+    assert (row["needs_ticket"], row["needs_reservation"]) == (True, True)  # 后台补上了
+    cached = next(c for c in db["poi_cache"] if c["poi_id"] == "new-sight")
+    assert cached["payload"][FLAGS_KEY] and cached["payload"]["needs_ticket"] is True
+    assert nearby["llm"].asked == ["new-sight"]
+
+
+def test_insert_from_flagged_cache_needs_no_llm(env):
+    from app.graph.booking_flags import FLAGS_KEY
+
+    client, db, _, nearby = env
+    anchor = day_pois(db, 2)[0]
+    p = ppoi("ranked-1", lat=anchor["lat"] + 0.003, lng=anchor["lng"])
+    payload = {**p.model_dump(mode="json"), "needs_ticket": True, FLAGS_KEY: {"source": "llm"}}
+    db["poi_cache"].append({"provider": "amap", "poi_id": "ranked-1", "payload": payload})
+    nearby["llm"] = FlagLLM(ticket=False)
+    r = post(client, action="insert", provider="amap", poi_id="ranked-1", day_index=2)
+    assert r.status_code == 200, r.json()
+    assert r.json()["item"]["needs_ticket"] is True  # 榜单那边判断过，插入时直接带上
+    assert nearby["llm"].asked == []
+
+
+def test_flagging_failure_does_not_break_replan(env):
+    client, db, _, nearby = env
+    target = day_pois(db, 1)[1]
+    nearby["provider"] = FakeNearby(
+        [ppoi("new-sight", lat=target["lat"] + 0.002, lng=target["lng"])]
+    )
+
+    class Boom:
+        async def complete_with_meta(self, *a, **kw):
+            raise RuntimeError("boom")
+
+    nearby["llm"] = Boom()
+    r = post(client, action="replace", item_id=target["id"])
+    assert r.status_code == 200
