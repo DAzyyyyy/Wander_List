@@ -221,6 +221,10 @@ def run_success_update(plan: Plan) -> dict:
             "restaurants": plan.meta.get("restaurants"),
             # Task 2.10：四段估算 + 和用户预算比
             "budget": plan.meta.get("budget"),
+            # Task 2.11：演示降级开关（llm / offline），正常生成是 None
+            "degrade": plan.meta.get("degrade"),
+            # Task 2.7：补充说明解析出的偏好（来源 llm / rules）
+            "intent": plan.meta.get("intent"),
             # 排期用的出发点。replan 要用同一个点重算当天时间，否则没改的景点也会跟着变
             "base": [plan.ctx.base_lat, plan.ctx.base_lng],
         },
