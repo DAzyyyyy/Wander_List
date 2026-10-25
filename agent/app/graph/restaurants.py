@@ -26,15 +26,59 @@ RADIUS_M, MIN_RATING = 1000, 4.3
 WIDE_RADIUS_M, WIDE_MIN_RATING = 2000, 4.0
 DEFAULT_REVIEWS = 100  # 高德没有评论数
 MAX_CONCURRENT = 3
-# 名字里带这些的不是正经吃饭的地方（茶饮、甜品、便利店、食堂……）
-RESTAURANT_BLOCKLIST = (*NAME_BLOCKLIST, "奶茶", "咖啡", "茶饮", "甜品", "便利店", "食堂", "超市")
+# 正餐才算：10-25 线上实测选出了麦当劳、肯德基、奶咖、汤圆——评分高、离景点近，但不是一顿饭。
+# 高德 typecode：0500 餐饮相关 / 0501 中餐厅 / 0502 外国餐厅 算；0503 快餐、0504 休闲餐饮、
+# 0505 咖啡、0506 茶艺、0507 冷饮、0508 糕饼、0509 甜品 不算
+AMAP_MEAL_PREFIXES = ("0500", "0501", "0502")
+# Google primaryType：这些不算正餐（B 的 Provider 把 cafe / bakery 也归成 restaurant）
+GOOGLE_NOT_A_MEAL = {
+    "fast_food_restaurant",
+    "cafe",
+    "coffee_shop",
+    "bakery",
+    "dessert_shop",
+    "ice_cream_shop",
+    "bar",
+    "tea_house",
+    "juice_shop",
+    "donut_shop",
+    "sandwich_shop",
+    "confectionery",
+}
+# 名字兜底：连锁快餐 / 饮品常被归进「中餐厅」「餐饮相关」
+RESTAURANT_BLOCKLIST = (
+    *NAME_BLOCKLIST,
+    "奶茶",
+    "咖啡",
+    "奶咖",
+    "茶饮",
+    "甜品",
+    "便利店",
+    "食堂",
+    "超市",
+    "麦当劳",
+    "肯德基",
+    "必胜客",
+    "德克士",
+    "汉堡王",
+    "华莱士",
+    "赛百味",
+    "星巴克",
+    "瑞幸",
+    "汤圆",
+    "McDonald",
+    "KFC",
+    "Starbucks",
+    "Burger King",
+    "Subway",
+)
 
 
 def usable(p) -> bool:
     if p.provider == "amap":
-        if not amap_typecode(p).startswith("05"):  # 主分类不是餐饮（酒店|餐饮 这种多值也排除）
+        if not amap_typecode(p).startswith(AMAP_MEAL_PREFIXES):  # 主分类得是正餐（多值取第一个）
             return False
-    elif p.category != "restaurant":
+    elif p.category != "restaurant" or (p.raw or {}).get("primaryType") in GOOGLE_NOT_A_MEAL:
         return False
     return not any(w in p.name for w in RESTAURANT_BLOCKLIST)
 
