@@ -71,7 +71,21 @@ class FakeRepo:
         return None
 
     async def cache_pois(self, rows):
-        self.db["poi_cache"].extend(rows)
+        have = {(r["provider"], r["poi_id"]) for r in self.db["poi_cache"]}
+        self.db["poi_cache"].extend(r for r in rows if (r["provider"], r["poi_id"]) not in have)
+
+    async def get_cached_payloads(self, provider, poi_ids):
+        return {
+            r["poi_id"]: r["payload"]
+            for r in self.db["poi_cache"]
+            if r["provider"] == provider and r["poi_id"] in poi_ids
+        }
+
+    async def update_cached_payload(self, provider, poi_id, payload):
+        row = next(
+            r for r in self.db["poi_cache"] if r["provider"] == provider and r["poi_id"] == poi_id
+        )
+        row["payload"] = payload
 
     async def save_itinerary(self, trip_id, run_id, generated_by, item_rows_for):
         for i in self.db["itineraries"]:
@@ -328,3 +342,97 @@ def test_auth_header_required_and_verified(monkeypatch):
         headers={"Authorization": "Bearer good"},
     )
     assert ok.status_code == 202
+
+
+# ---- Task 3.2：需购票 / 需预约 ------------------------------------------------------
+
+
+class RoutingLLM:
+    """按 system prompt 区分是写理由还是判断购票 / 预约。"""
+
+    def __init__(self):
+        self.flag_asks = []
+
+    async def complete_with_meta(self, messages, **kw):
+        import json
+
+        from app.llm.router import LLMResult
+
+        user = json.loads(messages[1]["content"])
+        if "items" not in user:  # pick_attractions：不推荐，走补位搜索
+            body = {}
+        elif "需要购票" in messages[0]["content"]:
+            self.flag_asks.append([it["name"] for it in user["items"]])
+            body = {"flags": {it["id"]: {"ticket": True, "reserve": False} for it in user["items"]}}
+        else:
+            body = {"reasons": {it["id"]: "顺路好逛" for it in user["items"]}}
+        return LLMResult(
+            text=json.dumps(body, ensure_ascii=False),
+            tier="primary",
+            provider="fake",
+            model_requested="fake",
+            model_returned="fake-model",
+            latency_ms=1,
+        )
+
+
+def test_generation_flags_tickets_and_reuses_cached_judgements(env):
+    from app.graph.booking_flags import FLAGS_KEY
+
+    client, db, _ = env
+    fake = FakeTokyoProvider()
+    client.provider["factory"] = lambda trip, repo: fake
+    llm = RoutingLLM()
+    client.app.dependency_overrides[api.get_llm] = lambda: llm
+    db["trips"][TRIP_ID].update(
+        {"destination_city": "东京", "market": "overseas", "destination_country": "JP"}
+    )
+    # 之前判断过：不用买票、要预约。不管排进没排进行程，都不该再问 LLM
+    db["poi_cache"] = [
+        {
+            "provider": "google",
+            "poi_id": f"tokyo-{i}",
+            "city": "东京",
+            "category": None,
+            "payload": {
+                "needs_ticket": False,
+                "needs_reservation": True,
+                FLAGS_KEY: {"source": "llm"},
+            },
+        }
+        for i in range(12)
+        if i % 2 == 0
+    ]
+
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    assert client.get(f"/api/agent/runs/{r.json()['run_id']}").json()["status"] == "succeeded"
+
+    pois = [i for i in db["items"] if i["kind"] == "poi"]
+    for item in pois:
+        n = int(item["poi_id"].split("-")[1])
+        expected = (False, True) if n % 2 == 0 else (True, False)
+        assert (item["needs_ticket"], item["needs_reservation"]) == expected, item["poi_id"]
+
+    asked = [name for batch in llm.flag_asks for name in batch]
+    assert len(llm.flag_asks) == 1  # 一次批量
+    assert all(int(name.removeprefix("东京景点")) % 2 == 1 for name in asked)
+
+    # 新判断的写回 poi_cache，带标记，下次不再问
+    cached = {row["poi_id"]: row["payload"] for row in db["poi_cache"]}
+    for item in pois:
+        payload = cached[item["poi_id"]]
+        assert payload[FLAGS_KEY]
+        assert payload["needs_ticket"] == item["needs_ticket"]
+    stored = db["runs"][r.json()["run_id"]]["node_timings"]["booking_flags"]
+    assert stored["cached"] == sum(1 for i in pois if int(i["poi_id"].split("-")[1]) % 2 == 0)
+    assert stored["answered"] == len(asked)
+
+
+def test_fixture_generation_does_not_ask_llm_for_flags(env):
+    client, db, _ = env
+    llm = RoutingLLM()
+    client.app.dependency_overrides[api.get_llm] = lambda: llm
+    r = client.post("/api/itinerary/generate", json={"trip_id": TRIP_ID})
+    assert client.get(f"/api/agent/runs/{r.json()['run_id']}").json()["status"] == "succeeded"
+    assert llm.flag_asks == []  # 成都 fixture 自带标记
+    assert any(i["needs_ticket"] for i in db["items"] if i["kind"] == "poi")

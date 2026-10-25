@@ -29,10 +29,16 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 
-from app.api.itinerary import current_user, get_poi_provider_factory, get_repo_factory
+from app.api.itinerary import (
+    current_user,
+    get_llm,
+    get_poi_provider_factory,
+    get_repo_factory,
+)
 from app.errors import AgentError
+from app.graph.booking_flags import persist_flags, resolve_flags
 from app.graph.candidates import (
     GENERAL_LIMIT,
     english_city,
@@ -110,21 +116,35 @@ async def _search(provider, provider_name: str, city: str, category: str) -> lis
     return await provider.search(english_city(city), category, None, limit)
 
 
+async def _flag_ranked(repo_factory, llm, pois: list[ProviderPOI], city: str) -> None:
+    repo = repo_factory()
+    try:
+        meta = await resolve_flags(repo, llm, pois, city)
+        expires_at = (datetime.now(UTC) + timedelta(days=7)).isoformat()
+        await persist_flags(repo, meta, city, expires_at)
+    except Exception as e:  # noqa: BLE001 — 后台任务失败只是少个角标
+        log.warning("rankings_flag_failed city=%s: %s", city, type(e).__name__)
+    finally:
+        await repo.aclose()
+
+
 async def _write_poi_cache(repo, pois: list[ProviderPOI], city: str) -> None:
     try:
         expires_at = (datetime.now(UTC) + timedelta(days=7)).isoformat()
         await repo.cache_pois(poi_cache_rows(pois, city, expires_at))
     except Exception as e:  # noqa: BLE001 — 写失败不影响榜单本身，只是加入行程会 404
-        log.warning("rankings_cache_write_failed city=%s: %r", city, e)
+        log.warning("rankings_cache_write_failed city=%s: %s", city, type(e).__name__)
 
 
 @router.get("/rankings")
 async def rankings(
     city: Annotated[str, Query(min_length=1, max_length=50)],
     type: Annotated[Literal["attraction", "restaurant"], Query()],
+    background: BackgroundTasks,
     user_id: Annotated[str, Depends(current_user)],
     repo_factory: Annotated[object, Depends(get_repo_factory)],
     poi_provider_factory: Annotated[object, Depends(get_poi_provider_factory)],
+    llm: Annotated[object, Depends(get_llm)],
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 20,
     market: Annotated[Literal["domestic", "overseas"] | None, Query()] = None,
 ) -> dict:
@@ -145,13 +165,14 @@ async def rankings(
             await _write_poi_cache(repo, ranked, city)
         except (ProviderError, httpx.HTTPError) as e:
             # 之前这里只返回 504，线上看不到原因；把异常和它的 cause 都打出来
+            # 只记异常类型：底层异常原文可能带请求头（之前就把 Google key 打进了日志）
             log.warning(
-                "rankings_failed provider=%s city=%s type=%s: %r (cause: %r)",
+                "rankings_failed provider=%s city=%s type=%s: %s (cause: %s)",
                 provider_name,
                 city,
                 type,
                 e,
-                e.__cause__,
+                type(e.__cause__).__name__ if e.__cause__ else None,
             )
             raise AgentError(
                 504, "PROVIDER_TIMEOUT", "地图服务暂时不可用，稍后再试", retriable=True
@@ -160,6 +181,9 @@ async def rankings(
             await repo.aclose()
         if ranked:  # 空结果不缓存，下次重试
             _cache[key] = (time.monotonic(), ranked)
+            # 需购票 / 需预约（Task 3.2）在响应之后判断，直接改缓存里的对象，
+            # 下一次请求（24 小时内）就带着角标；同时写回 poi_cache
+            background.add_task(_flag_ranked, repo_factory, llm, ranked, city)
 
     # raw 是 Provider 原始响应，只留档不给前端（见 providers/models.py）
     return {"items": [p.model_dump(mode="json", exclude={"raw"}) for p in ranked[:limit]]}

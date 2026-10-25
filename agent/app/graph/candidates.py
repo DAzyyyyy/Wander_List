@@ -130,7 +130,8 @@ def build_raw_provider(provider_name: str, client=None) -> POIProvider:
     client：线上传共享连接池（app/http_clients.py）；不传就由 Provider 自己建。
     """
     env = "AMAP_WEB_KEY" if provider_name == "amap" else "GOOGLE_PLACES_KEY"
-    key = os.getenv(env)
+    # strip：Secret Manager 里的值带过换行，放进请求头会被 httpx 直接拒绝（2026-10-24 线上事故）
+    key = (os.getenv(env) or "").strip()
     if not key:
         raise ProviderError("PROVIDER_UNAVAILABLE", f"缺少环境变量 {env}", status_code=503)
     if provider_name == "amap":
