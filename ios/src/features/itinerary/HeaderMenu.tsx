@@ -2,7 +2,7 @@
 // 用透明 Modal 做遮罩 + 按按钮的屏幕位置定位，所以不会被页面布局挤，也不是系统居中的弹窗。
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from 'react-native';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
 
 export type HeaderMenuItem = {
@@ -17,7 +17,7 @@ const STAGGER_MS = 45;
 
 export function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
   const { width: windowWidth } = useWindowDimensions();
-  const buttonRef = useRef<View>(null);
+  const buttonRef = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
   const [visible, setVisible] = useState(false);
   const progress = useRef(items.map(() => new Animated.Value(0))).current;

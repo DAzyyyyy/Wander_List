@@ -39,15 +39,17 @@ function RootNavigator() {
   return (
     <View style={styles.root}>
       <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Protected guard={!session}>
+        {/* SDK 58：guard 变化时不写 redirectTo 的话，Expo Router 会随便跳到「锚点或第一个可用页面」，
+            真机上登录后落到了 dev-check。每个入口都显式写清楚被挡下后去哪。 */}
+        <Stack.Protected guard={!session} redirectTo={onboarded ? '/' : '/onboarding'}>
           <Stack.Screen name="sign-in" />
         </Stack.Protected>
 
-        <Stack.Protected guard={!!session && !onboarded}>
+        <Stack.Protected guard={!!session && !onboarded} redirectTo={session ? '/' : '/sign-in'}>
           <Stack.Screen name="onboarding" />
         </Stack.Protected>
 
-        <Stack.Protected guard={!!session && onboarded}>
+        <Stack.Protected guard={!!session && onboarded} redirectTo={session ? '/onboarding' : '/sign-in'}>
           <Stack.Screen name="(app)" />
         </Stack.Protected>
 
