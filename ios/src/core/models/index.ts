@@ -62,6 +62,24 @@ export type Itinerary = {
   created_at: string;
 };
 
+/** 榜单里的 POI（openapi POI schema，GET /api/rankings 的返回） */
+export type RankedPoi = {
+  provider: 'amap' | 'google';
+  poi_id: string;
+  name: string;
+  name_en: string | null;
+  category: 'attraction' | 'restaurant' | 'hotel' | 'shopping';
+  lat: number;
+  lng: number;
+  rating: number | null;
+  review_count: number | null;
+  ticket_price_cents: number | null;
+  needs_reservation: boolean;
+  needs_ticket: boolean;
+  avg_duration_min: number | null;
+  photo_url: string | null;
+};
+
 export type ItineraryItemKind = 'poi' | 'meal' | 'transit' | 'lodging' | 'free';
 
 export type ItineraryItem = {
