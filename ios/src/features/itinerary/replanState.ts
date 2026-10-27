@@ -2,7 +2,7 @@
 // replan 接口只返回新 item + affected_item_ids，其余受影响 item 的新时间要按 id 重新读出来再合并进来。
 import type { ItineraryItem } from '@/core/models';
 
-export type ReplanAction = 'replace' | 'remove' | 'shift_time';
+export type ReplanAction = 'replace' | 'remove' | 'shift_time' | 'insert';
 
 export function sortItems(items: ItineraryItem[]): ItineraryItem[] {
   return [...items].sort((a, b) => a.day_index - b.day_index || a.sort_order - b.sort_order);

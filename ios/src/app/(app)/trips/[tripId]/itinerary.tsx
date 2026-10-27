@@ -1,7 +1,7 @@
 // 行程卡片页 v1（Task 2.15，screens.md 第 6 节）：Day tab + 左右滑动的卡片 + 角标，只做静态展示。
 // 一键修改、地图、导出日历、底部工具条留到 Phase 3。
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionSheetIOS,
@@ -29,6 +29,7 @@ import { supabase } from '@/core/supabase/client';
 import { dayDateLabel, groupByDay, nextStopHint } from '@/features/itinerary/format';
 import { HeaderMenu } from '@/features/itinerary/HeaderMenu';
 import { TimePickerSheet } from '@/features/itinerary/TimePickerSheet';
+import { takeItineraryDirty } from '@/features/itinerary/dirty';
 import { FlipCard } from '@/features/itinerary/FlipCard';
 import { replanItem } from '@/features/itinerary/replanApi';
 import { mergeReplan, type ReplanAction } from '@/features/itinerary/replanState';
@@ -100,8 +101,22 @@ export default function ItineraryScreen() {
     if (next !== cardIndex) setCardIndex(next);
   }
 
-  // 从地图页点「查看卡片」进来：滚到对应那张（只做一次）
+  // 别的页面改过行程（榜单页加入景点）：回到前台时静默重读，不闪 loading
+  useFocusEffect(
+    useCallback(() => {
+      if (!takeItineraryDirty(tripId)) return;
+      loadItinerary(tripId)
+        .then((data) => setState({ status: 'ready', data }))
+        .catch((e) => console.warn('refresh itinerary failed', e));
+    }, [tripId]),
+  );
+
+  // 从地图页 / 榜单页带着 day、item 进来：切到那一天，滚到对应那张（每次参数变了做一次）
   const jumped = useRef(false);
+  useEffect(() => {
+    jumped.current = false;
+    if (dayParam) setDayIndex(Number(dayParam));
+  }, [dayParam, itemParam]);
   useEffect(() => {
     if (jumped.current || !itemParam || !day) return;
     const index = day.items.findIndex((it) => it.id === itemParam);
@@ -188,6 +203,7 @@ export default function ItineraryScreen() {
             items={[
               { icon: 'pricetags-outline', label: '机票酒店比价', onPress: () => router.push({ pathname: '/trips/[tripId]/compare', params: { tripId } }) },
               { icon: 'wallet-outline', label: '预算预览', onPress: () => router.push({ pathname: '/trips/[tripId]/preview', params: { tripId, from: 'itinerary' } }) },
+              { icon: 'trophy-outline', label: '景点餐厅榜单', onPress: () => router.push(`/trips/${tripId}/rankings` as Href) },
               { icon: 'map-outline', label: '查看地图', onPress: () => router.push(`/trips/${tripId}/map?day=${day?.dayIndex ?? 1}` as Href) },
               // 成员 / 邀请码 / 记账入口在 D 的成员页
               { icon: 'people-outline', label: '同行成员', onPress: () => router.push(`/trips/${tripId}/members` as Href) },
