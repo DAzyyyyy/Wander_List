@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, Share, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { captureRef } from 'react-native-view-shot';
 import {
@@ -30,7 +30,7 @@ export default function SettlementScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sharing, setSharing] = useState(false);
-  const shareCardRef = useRef<View>(null);
+  const shareCardRef = useRef<ViewInstance>(null);
 
   const load = useCallback(async (refresh = false) => {
     if (!tripId || (scope === 'daily' && typeof date !== 'string')) {

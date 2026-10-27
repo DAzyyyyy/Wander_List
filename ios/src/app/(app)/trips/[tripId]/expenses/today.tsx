@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 import { router, type Href, useLocalSearchParams } from 'expo-router';
 import { colors, radius, space, typography, WLButton, WLCard, WLLoadingState, WLTag } from '@/core/design-system';
 import { ApiError } from '@/core/network/apiClient';
@@ -29,7 +29,7 @@ export default function TodayExpensesScreen() {
   const { tripId, date } = useLocalSearchParams<{ tripId: string; date?: string }>();
   const billDate = typeof date === 'string' ? date : today();
   const { session } = useAuth();
-  const amountRef = useRef<TextInput>(null);
+  const amountRef = useRef<TextInputInstance>(null);
   const confirmingRef = useRef(false);
   const seenSettlementsRef = useRef(new Set<string>());
   const [members, setMembers] = useState<TripMember[]>([]);
