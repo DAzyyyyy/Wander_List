@@ -79,11 +79,12 @@ gcloud run deploy wanderlist-backend \
   --allow-unauthenticated \
   --min-instances 1 \
   --max-instances 4 \
-  --set-secrets SUPABASE_URL=SUPABASE_URL:latest,SUPABASE_ANON_KEY=SUPABASE_ANON_KEY:latest,SUPABASE_SERVICE_ROLE_KEY=SUPABASE_SERVICE_ROLE_KEY:latest,SUPABASE_JWT_SECRET=SUPABASE_JWT_SECRET:latest
+  --set-secrets SUPABASE_URL=SUPABASE_URL:latest,SUPABASE_ANON_KEY=SUPABASE_ANON_KEY:latest,SUPABASE_SERVICE_ROLE_KEY=SUPABASE_SERVICE_ROLE_KEY:latest,SUPABASE_JWT_SECRET=SUPABASE_JWT_SECRET:latest,AMAP_KEY=amap-web-key:latest,GOOGLE_PLACES_KEY=google-places-key:latest
 ```
 
 > 一定要在 `backend/` 目录下执行，不是仓库根目录——否则 `--source .` 会把整个 monorepo（包括 `ios/node_modules`）一起打包，部署会失败。
-> 四个 Supabase 相关 secret 已经存在 GCP Secret Manager 里，不用每次重新创建；`AMAP_KEY` / `GOOGLE_PLACES_KEY` 等 Task 0.5 的第三方 key 组员已经存好，Phase 2 接 Provider 时再挂。
+> 六个 secret 都已经存在 GCP Secret Manager 里，不用每次重新创建；`AMAP_KEY`/`GOOGLE_PLACES_KEY` 在 Secret Manager 里的 secret 名字是 `amap-web-key`/`google-places-key`（跟环境变量名不一样，`--set-secrets` 里要写成 `ENV_VAR=secret名字:latest`）。
+> **这两个之前漏挂了**：`deploy-backend` 的 CI 命令是 Task 1.7 写的，那会儿还没有 `GET /api/photos/{provider}/{poiId}` 这个接口，后来加这个接口时没人回来补 `--set-secrets`，导致线上 `wanderlist-backend` 一直没有 `GOOGLE_PLACES_KEY`——Amap 封面图不受影响（生成时已经把公开的 `photo_url` 存进 `poi_cache` 了，backend 只是读出来转发，不用实时查 key），但 **Google 封面图**是故意设计成在用户请求的那一刻才拿 key 问 Google 实际图片地址，backend 没这个 key 就只能报错，这就是"国外 POI 图片不显示"的根因。
 > CI 已接自动部署：push 到 `main` 且 `backend/` 目录有变更时，`.github/workflows/ci.yml` 里的 `deploy-backend` job 会在 lint+test 通过后自动跑上面这条 `gcloud run deploy` 命令（用 `GCP_SA_KEY` repo secret 认证）。手动执行上面的命令依然可用，用于紧急情况或本地调试。
 
 验证：
