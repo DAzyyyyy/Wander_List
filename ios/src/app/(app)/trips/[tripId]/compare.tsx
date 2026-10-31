@@ -14,6 +14,10 @@ import {
 import {
   bestValueHotelIndex, cheapestPricedIndex, destinationIata, priceLabel, providerLabel,
 } from '@/features/price-compare/format';
+import { normalizeAirportCode, validAirportCode } from '@/features/price-compare/airport';
+import {
+  getSavedDepartureAirport, saveDepartureAirport,
+} from '@/features/price-compare/departureAirportStorage';
 import { openQuoteLink, type QuoteLink } from '@/features/price-compare/openQuoteLink';
 import { hotelBasePayload } from '@/features/price-compare/selection';
 import { PageHeader } from '@/features/profile/PageHeader';
@@ -40,7 +44,7 @@ export default function CompareScreen() {
   const { tripId, tab: initialTab } = useLocalSearchParams<{ tripId: string; tab?: string }>();
   const [tab, setTab] = useState<CompareTab>(initialTab === 'hotel' ? 'hotel' : initialTab === 'train' ? 'train' : 'flight');
   const [trip, setTrip] = useState<TripSearch | null>(null);
-  const [from, setFrom] = useState('PVG');
+  const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [flights, setFlights] = useState<FlightQuote[]>([]);
   const [hotels, setHotels] = useState<HotelQuote[]>([]);
@@ -49,6 +53,18 @@ export default function CompareScreen() {
   const [error, setError] = useState<string | null>(null);
   const [openingLink, setOpeningLink] = useState<string | null>(null);
   const [selectingHotel, setSelectingHotel] = useState<string | null>(null);
+  const [originHydrated, setOriginHydrated] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getSavedDepartureAirport()
+      .then((airport) => {
+        if (active && airport) setFrom((current) => current || airport);
+      })
+      .catch(() => undefined)
+      .finally(() => { if (active) setOriginHydrated(true); });
+    return () => { active = false; };
+  }, []);
 
   const loadTrip = useCallback(async () => {
     const result = await supabase.from('trips')
@@ -73,11 +89,12 @@ export default function CompareScreen() {
       const currentTrip = trip ?? await loadTrip();
       if (activeTab === 'flight') {
         const destination = to || destinationIata(currentTrip.destination_city);
-        if (!/^[A-Z]{3}$/.test(from) || !/^[A-Z]{3}$/.test(destination)) {
+        if (!validAirportCode(from) || !validAirportCode(destination)) {
           setFlights([]);
           setError('请输入三位机场代码，例如 PVG、NRT');
           return;
         }
+        await saveDepartureAirport(from);
         setFlights(await searchFlights({
           from, to: destination, date: currentTrip.start_date, pax: currentTrip.party_size,
         }));
@@ -101,7 +118,17 @@ export default function CompareScreen() {
   // Search when entering the screen or switching product types. Airport edits wait for
   // the explicit button so typing a three-letter code does not fire three requests.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { void runSearch(tab); }, [tab, tripId]);
+  useEffect(() => {
+    if (tab === 'flight' && !originHydrated) return;
+    if (tab === 'flight' && !validAirportCode(from)) {
+      setLoading(false);
+      setError(null);
+      void loadTrip().catch(() => setError('行程信息加载失败，请稍后重试'));
+      return;
+    }
+    void runSearch(tab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, tripId, originHydrated]);
 
   const cheapestFlight = useMemo(() => cheapestPricedIndex(flights), [flights]);
   const cheapestHotel = useMemo(() => cheapestPricedIndex(hotels), [hotels]);
@@ -179,14 +206,14 @@ export default function CompareScreen() {
             <Text style={styles.filterTitle}>{trip?.destination_city ?? '目的地'} · {trip?.start_date ?? ''}</Text>
             <View style={styles.airports}>
               <View style={styles.airportField}>
-                <Text style={styles.fieldLabel}>出发机场</Text>
+                <Text style={styles.fieldLabel}>出发机场（自动记住）</Text>
                 <TextInput
                   value={from}
-                  onChangeText={(value) => setFrom(value.replace(/[^a-z]/gi, '').toUpperCase().slice(0, 3))}
+                  onChangeText={(value) => setFrom(normalizeAirportCode(value))}
                   autoCapitalize="characters"
                   autoCorrect={false}
                   maxLength={3}
-                  placeholder="PVG"
+                  placeholder="例如 PVG"
                   style={styles.input}
                 />
               </View>
