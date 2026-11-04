@@ -13,6 +13,21 @@ MEAL_TITLE = {"lunch": "午餐", "dinner": "晚餐"}
 MEAL_SEP = " · "  # 选了餐厅的用餐行标题：「午餐 · 陈麻婆豆腐」
 
 
+def restaurant_meal_values(kind: str | None, r, near: str | None) -> dict:
+    """选好餐厅的用餐行要写的列（生成和 replan 共用）。r 是 agent 的 POI。"""
+    note = f"评分{r.rating:.1f}" if r.rating is not None else "附近好评"
+    return {
+        "title": f"{MEAL_TITLE.get(kind or '', '用餐')}{MEAL_SEP}{r.name}",
+        "poi_id": r.poi_id,
+        "lat": r.lat,
+        "lng": r.lng,
+        "opening_hours": r.opening_hours,
+        "rating": round(r.rating, 1) if r.rating is not None else None,
+        "booking_url": r.deep_link,
+        "notes": note + (f"，就在{near}附近" if near else ""),
+    }
+
+
 def meal_kind(title: str | None) -> str | None:
     """用餐行标题 → lunch / dinner。选了餐厅的标题是「午餐 · 店名」，按前缀认。"""
     for kind, t in MEAL_TITLE.items():
@@ -163,20 +178,7 @@ def plan_to_item_rows(plan: Plan, itinerary_id: str) -> list[dict]:
             r = dp.restaurants.get(kind)
             if r is not None:  # Task 2.9：真实餐厅
                 prev = [it for it in dp.items if it.end_min <= s]
-                near = f"，就在{prev[-1].poi.name}附近" if prev else ""
-                row.update(
-                    {
-                        "title": f"{row['title']}{MEAL_SEP}{r.name}",
-                        "poi_id": r.poi_id,
-                        "lat": r.lat,
-                        "lng": r.lng,
-                        "opening_hours": r.opening_hours,
-                        "rating": round(r.rating, 1) if r.rating is not None else None,
-                        "booking_url": r.deep_link,
-                        "notes": (f"评分{r.rating:.1f}" if r.rating is not None else "附近好评")
-                        + near,
-                    }
-                )
+                row.update(restaurant_meal_values(kind, r, prev[-1].poi.name if prev else None))
             entries.append((s, row))
         entries.sort(key=lambda x: x[0])
         for sort_order, (_, row) in enumerate(entries):

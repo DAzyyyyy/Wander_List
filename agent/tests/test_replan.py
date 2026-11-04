@@ -385,11 +385,140 @@ def test_non_member_and_unknown_ids_are_404(env):
     assert r.json()["error"]["code"] == "NOT_FOUND"
 
 
-def test_meal_rows_cannot_be_replanned(env):
+# ---- 用餐行（11-03 真机测试 #4 / A 的 #74） -------------------------------------------
+
+
+def rpoi(poi_id, lat=30.66, lng=104.06, rating=4.6, name=None, typecode="050100", reviews=200):
+    """高德餐厅：category 不可信（#63），按 typecode 认。"""
+    return ProviderPOI(
+        provider="amap",
+        poi_id=poi_id,
+        name=name or poi_id,
+        category="attraction",
+        lat=lat,
+        lng=lng,
+        rating=rating,
+        review_count=reviews,
+        raw={"typecode": typecode},
+    )
+
+
+def meal_row(db, day, prefix):
+    return next(
+        r
+        for r in db["items"]
+        if r["day_index"] == day and r["kind"] == "meal" and r["title"].startswith(prefix)
+    )
+
+
+def cache(db, p):
+    db["poi_cache"].append({"provider": p.provider, "poi_id": p.poi_id, "payload": p.model_dump()})
+
+
+def test_meal_remove_deletes_row_and_later_replans_do_not_bring_it_back(env):
     client, db, _, _ = env
-    meal = next(r for r in db["items"] if r["kind"] == "meal")
-    r = post(client, action="remove", item_id=meal["id"])
+    lunch = meal_row(db, 1, "午餐")
+    r = post(client, action="remove", item_id=lunch["id"])
+    assert r.status_code == 200, r.json()
+    assert r.json()["affected_item_ids"] == [lunch["id"]]
+    assert all(x["id"] != lunch["id"] for x in db["items"])
+    # 同一天再删一个景点，排期会重算饭点，但删掉的午餐不能自己长回来
+    r = post(client, action="remove", item_id=day_pois(db, 1)[-1]["id"])
+    assert r.status_code == 200, r.json()
+    assert not any(
+        x["day_index"] == 1 and x["kind"] == "meal" and x["title"].startswith("午餐")
+        for x in db["items"]
+    )
+
+
+def test_meal_replace_swaps_restaurant_in_place_and_keeps_time(env):
+    client, db, _, nearby = env
+    lunch = meal_row(db, 1, "午餐")
+    before = (lunch["start_time"], lunch["end_time"])
+    nearby["provider"] = FakeNearby(
+        [
+            rpoi("kfc", name="肯德基(春熙路店)", rating=4.9),  # 快餐，不算一顿饭
+            rpoi("tea", typecode="050700", rating=4.9),  # 冷饮
+            rpoi("ok", name="陈麻婆豆腐", rating=4.5),
+            rpoi("best", name="蜀九香火锅", rating=4.8),
+        ]
+    )
+    r = post(client, action="replace", item_id=lunch["id"], constraints={"category": "restaurant"})
+    assert r.status_code == 200, r.json()
+    item = r.json()["item"]
+    assert item["id"] == lunch["id"] and item["kind"] == "meal"
+    assert (item["title"], item["poi_id"]) == ("午餐 · 蜀九香火锅", "best")
+    assert (item["start_time"], item["end_time"]) == before
+    assert nearby["provider"].calls == [(2000, "restaurant", 4.0)]
+    assert any(row["poi_id"] == "best" for row in db["poi_cache"])  # 封面图要用
+
+
+def test_meal_replace_skips_places_closed_at_mealtime(env):
+    client, db, _, nearby = env
+    lunch = meal_row(db, 1, "午餐")
+    night = rpoi("night", rating=4.9)
+    night.opening_hours = {
+        k: [["17:00", "23:00"]] for k in ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    }
+    nearby["provider"] = FakeNearby([night])
+    r = post(client, action="replace", item_id=lunch["id"])
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "NO_ALTERNATIVE"
+
+
+def test_meal_shift_time_is_rejected(env):
+    client, db, _, _ = env
+    lunch = meal_row(db, 1, "午餐")
+    r = post(client, action="shift_time", item_id=lunch["id"], start_time="14:00")
     assert r.status_code == 422
+
+
+def test_insert_restaurant_fills_placeholder_meal_not_a_sight_card(env):
+    client, db, _, _ = env
+    lunch = meal_row(db, 2, "午餐")
+    n_pois = len(day_pois(db, 2))
+    r0 = rpoi("hotpot", name="小龙坎火锅")
+    cache(db, r0)
+    r = post(client, action="insert", provider="amap", poi_id="hotpot", day_index=2)
+    assert r.status_code == 200, r.json()
+    item = r.json()["item"]
+    assert item["id"] == lunch["id"] and item["kind"] == "meal"  # 填进原来的午餐占位
+    assert item["title"] == "午餐 · 小龙坎火锅"
+    assert len(day_pois(db, 2)) == n_pois  # 没有多出一张景点卡
+
+
+def test_insert_restaurant_as_requested_dinner(env):
+    client, db, _, _ = env
+    dinner = meal_row(db, 1, "晚餐")
+    cache(db, rpoi("bbq", name="烧烤王"))
+    r = post(client, action="insert", provider="amap", poi_id="bbq", day_index=1, meal="dinner")
+    assert r.status_code == 200, r.json()
+    assert r.json()["item"]["id"] == dinner["id"]
+    assert r.json()["item"]["title"] == "晚餐 · 烧烤王"
+
+
+def test_insert_restaurant_brings_back_a_removed_meal(env):
+    client, db, _, _ = env
+    lunch = meal_row(db, 1, "午餐")
+    assert post(client, action="remove", item_id=lunch["id"]).status_code == 200
+    cache(db, rpoi("noodle", name="甜水面"))
+    r = post(client, action="insert", provider="amap", poi_id="noodle", day_index=1, meal="lunch")
+    assert r.status_code == 200, r.json()
+    item = r.json()["item"]
+    assert item["kind"] == "meal" and item["title"] == "午餐 · 甜水面"
+    assert item["id"] in r.json()["affected_item_ids"]
+
+
+def test_insert_same_restaurant_twice_is_rejected(env):
+    client, db, _, _ = env
+    cache(db, rpoi("hotpot", name="小龙坎火锅"))
+    assert (
+        post(client, action="insert", provider="amap", poi_id="hotpot", day_index=1).status_code
+        == 200
+    )
+    r = post(client, action="insert", provider="amap", poi_id="hotpot", day_index=2)
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "ALREADY_IN_ITINERARY"
 
 
 # ---- 性能相关（Task 3.1 提速） -----------------------------------------------------

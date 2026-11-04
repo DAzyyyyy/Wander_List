@@ -93,6 +93,12 @@ def usable(p) -> bool:
     return not any(w in p.name for w in RESTAURANT_BLOCKLIST)
 
 
+def is_restaurant(p) -> bool:
+    """餐厅榜里的店：高德看 typecode 05 开头（category 不可信，见 #63），Google 看 category。"""
+    code = amap_typecode(p) if p.provider == "amap" else ""
+    return code.startswith("05") if code else p.category == "restaurant"
+
+
 def score(p) -> float:
     if p.rating is None:
         return 0.0
