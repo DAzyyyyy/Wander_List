@@ -278,7 +278,7 @@ paths:
   /api/itinerary/replan:
     post:
       tags: [Itinerary]
-      summary: "一键修改单个景点：只改一个 item，其余不动"
+      summary: "一键修改单个景点 / 用餐：只改一个 item，其余不动"
       description: >-
         【B 提案，C 已同意按此实现，见 Phase 3 对齐讨论】action 加了 insert，给 Task
         3.8 榜单页「加入行程」用。insert 跟另外三种语义不一样：没有现成 item_id 可改，
@@ -299,6 +299,16 @@ paths:
         - 409 `ALREADY_IN_ITINERARY`：insert 的 POI 已经在这个行程里
         - 422 `VALIDATION_ERROR`：缺字段或格式不对（如 shift_time 没给 start_time）
         - 404 `NOT_FOUND`：行程 / item / 要插入的 POI 不存在，或不是行程成员
+
+        用餐行（kind = meal，11-03 起支持）：
+        - `replace`：换成附近 2km 内另一家这个时段营业的餐厅，时间不变，原地更新同一行（id 不变）。
+          附近没有合适的店返回 409 `NO_ALTERNATIVE`。`constraints.category` 对用餐行无影响
+        - `remove`：删掉这一行；之后对这一天的其他修改不会把这顿饭自动加回来
+        - `shift_time`：不支持，返回 422（饭点由排期决定）
+        - `insert` 一家餐厅（餐厅榜「加入行程」）：服务端识别出是餐厅，排成当天的一顿饭而不是景点卡。
+          可传 `meal` 指定午餐 / 晚餐；不传时先填还没选餐厅（或被删掉）的那顿，都选了就换离这家店最近的那顿。
+          返回的 `item` 是那一行用餐（原来有就原地更新，被删过就新插一行）。
+          这家店在那个饭点不营业、或当天排不下这顿饭，返回 409 `DAY_FULL`
       operationId: replanItineraryItem
       requestBody:
         required: true
@@ -333,6 +343,11 @@ paths:
                   type: integer
                   nullable: true
                   description: "仅 insert：插入到第几天，1-based，对齐 itinerary_items.day_index"
+                meal:
+                  type: string
+                  nullable: true
+                  enum: [lunch, dinner]
+                  description: "仅 insert 餐厅：排成午餐还是晚餐；不传由服务端选"
                 reason: { type: string, example: "太远了 / 不想去 / 换个类型" }
                 constraints:
                   type: object

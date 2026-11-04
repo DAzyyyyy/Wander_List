@@ -6,6 +6,13 @@
 - shift_time：把这一站固定到指定开始时间，其他站围绕它重排时间
 - insert：把一个新 POI 插进某一天，位置选「当天总通勤增加最少」的
 
+用餐行（A 的 #74 / 11-03 真机测试）：
+- replace：换成附近另一家这个时段营业的餐厅，时间不变（餐厅在上一站 2km 内，和生成时一样）
+- remove：删掉这一行；之后在这一天做别的修改，也不会把这顿饭自动加回来
+- insert 一家餐厅（餐厅榜「加入行程」）：作为一顿饭排进去，不当景点。
+  可以指定午餐 / 晚餐；不指定就先填「没选餐厅 / 被删掉」的那顿，都选了就换离这家店最近的那顿
+- shift_time 不支持：饭点由排期决定
+
 共同规则：
 - 只动目标那一天；locked=true 的 item 时间不变（排期里当作固定时间）
 - 用餐（午餐 / 晚餐）由排期重新算，和生成时同一套逻辑
@@ -20,8 +27,8 @@ from datetime import timedelta
 
 from app.graph.format_output import template_reason
 from app.graph.models import POI, PlannedItem, TripContext, to_hhmm, to_min
-from app.graph.nodes import _simulate, priority, travel_min
-from app.graph.persist import MEAL_TITLE, meal_kind
+from app.graph.nodes import _simulate, haversine_km, priority, travel_min
+from app.graph.persist import MEAL_TITLE, meal_kind, restaurant_meal_values
 
 REPLACE_TRIES = 10  # 最多试 10 个候选，控制在 P50 < 3s 内
 
@@ -198,6 +205,108 @@ def rank_replacements(
     )
 
 
+# ---- 用餐行 ---------------------------------------------------------------------
+
+
+def meal_rows(rows: list[dict]) -> list[dict]:
+    return [r for r in rows if r["kind"] == "meal"]
+
+
+def _open_during(p: POI, ctx: TripContext, day0: int, s: int, e: int) -> bool:
+    d = ctx.start_date + timedelta(days=day0)
+    return any(o <= s and e <= c for o, c in p.windows_on(d))
+
+
+def _stop_before(rows: list[dict], meal_row: dict) -> dict | None:
+    before = [r for r in poi_rows(rows) if r["sort_order"] < meal_row["sort_order"]]
+    return before[-1] if before else None
+
+
+def meal_anchor(rows: list[dict], meal_row: dict, ctx: TripContext) -> tuple[float, float]:
+    """换餐厅时在哪儿附近找：现在这家店；占位的话用饭前最后一站，再没有用饭后第一站、出发点。"""
+    if meal_row.get("lat") is not None and meal_row.get("lng") is not None:
+        return meal_row["lat"], meal_row["lng"]
+    prev = _stop_before(rows, meal_row)
+    after = [r for r in poi_rows(rows) if r["sort_order"] > meal_row["sort_order"]]
+    ref = prev or (after[0] if after else None)
+    return (ref["lat"], ref["lng"]) if ref else (ctx.base_lat, ctx.base_lng)
+
+
+def plan_meal_replace(
+    rows: list[dict], target: dict, candidates: list[POI], ctx: TripContext, day0: int
+) -> tuple[POI, Changes]:
+    """用餐行换一家：时间不变，选候选里第一家这个时段营业的（候选已按评分排好序）。"""
+    s = to_min(_hhmm(target["start_time"]))
+    e = to_min(_hhmm(target["end_time"]))
+    prev = _stop_before(rows, target)
+    for cand in candidates[:REPLACE_TRIES]:
+        if _open_during(cand, ctx, day0, s, e):
+            values = restaurant_meal_values(
+                meal_kind(target["title"]), cand, prev["title"] if prev else None
+            )
+            return cand, Changes(updates=[(target["id"], values)], target_row_id=target["id"])
+    raise ReplanError(409, "NO_ALTERNATIVE", "附近没有这个时段营业的餐厅")
+
+
+def plan_meal_insert(
+    rows: list[dict],
+    restaurant: POI,
+    ctx: TripContext,
+    day0: int,
+    provider: str,
+    itinerary_id: str,
+    meal: str | None = None,
+) -> Changes:
+    """餐厅榜「加入行程」：作为当天的一顿饭（午餐 / 晚餐），不当景点排。"""
+    pois = [row_to_poi(r, provider) for r in poi_rows(rows)]
+    sim = _sim(pois, ctx, day0, locked_pins(rows))
+    if sim is None:
+        raise ReplanError(409, "DAY_FULL", "这一天的时间排不开了")
+    items, meals, _ = sim
+    slots = {k: (s, e) for k, s, e in meals}
+    by_kind = {meal_kind(r["title"]): r for r in meal_rows(rows)}
+
+    if meal is not None:
+        if meal not in slots:
+            raise ReplanError(409, "DAY_FULL", f"这一天排不下{MEAL_TITLE[meal]}，换一天试试")
+        order = [meal]
+    else:
+        order = _meal_order(slots, by_kind, items, restaurant)
+
+    for kind in order:
+        s, e = slots[kind]
+        if not _open_during(restaurant, ctx, day0, s, e):
+            continue
+        prev = [it for it in items if it.end_min <= s]
+        values = restaurant_meal_values(kind, restaurant, prev[-1].poi.name if prev else None)
+        ch = diff_day(rows, sim, itinerary_id, day0 + 1, meal_override={kind: values})
+        old = by_kind.get(kind)
+        if old is not None:
+            ch.target_row_id = old["id"]
+        else:
+            ch.target_poi_id = restaurant.poi_id
+        return ch
+    when = "、".join(MEAL_TITLE[k] for k in order) or "饭点"
+    raise ReplanError(409, "DAY_FULL", f"这家店{when}时段不营业，换一家或换一天")
+
+
+def _meal_order(slots, by_kind, items: list[PlannedItem], r: POI) -> list[str]:
+    """先填还没选餐厅（或被删掉）的那顿；都选了，就换离这家店最近的那顿。"""
+
+    def has_restaurant(kind: str) -> bool:
+        row = by_kind.get(kind)
+        return row is not None and bool(row.get("poi_id"))
+
+    def distance(kind: str) -> float:
+        prev = [it for it in items if it.end_min <= slots[kind][0]] or items
+        if not prev:
+            return 0.0
+        p = prev[-1].poi
+        return haversine_km(p.lat, p.lng, r.lat, r.lng)
+
+    return sorted(slots, key=lambda k: (has_restaurant(k), distance(k), slots[k][0]))
+
+
 # ---- 结果 → 写库的改动 ------------------------------------------------------------
 
 
@@ -209,12 +318,16 @@ def diff_day(
     *,
     replaced: tuple[str, POI] | None = None,
     removed_id: str | None = None,
+    meal_override: dict[str, dict] | None = None,
 ) -> Changes:
     """对比当天的旧行和新排期，算出最少的增删改。
 
     replaced=(原行 id, 新 POI)：原地更新那一行（id 不变，前端卡片直接翻转）。
     排期里出现、但当天没有对应行的 POI → 新插入（insert）。
+    meal_override={lunch: 列}：这顿饭写成指定的餐厅；当天没有这顿饭的行就新插一行。
+    其他没有对应行的饭不自动补：多半是用户删掉的。
     """
+    meal_override = meal_override or {}
     items, meals, _ = sim
     ch = Changes()
     by_poi = {r["poi_id"]: r for r in poi_rows(rows)}
@@ -246,9 +359,12 @@ def diff_day(
         old = next((r for r in old_meals if meal_kind(r["title"]) == kind), None)
         if old is not None:
             old_meals.remove(old)
+        elif kind not in meal_override:
+            continue  # 用户删掉的这顿饭，重排时不自动加回来
         values = {"start_time": to_hhmm(s), "end_time": to_hhmm(e), "duration_min": e - s}
         if old is None:
             values.update({"kind": "meal", "title": title})
+        values.update(meal_override.get(kind, {}))
         timeline.append((s, "meal", old, values))
     ch.deletes.extend(r["id"] for r in old_meals)  # 这次排期里没有这顿饭了
 

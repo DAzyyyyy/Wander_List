@@ -1,4 +1,4 @@
-"""POST /api/itinerary/replan（Task 3.1）：一键修改单个景点，只改一天。
+"""POST /api/itinerary/replan（Task 3.1）：一键修改单个景点 / 用餐，只改一天。
 
 契约见 openapi.yaml（B 的 #50 加了 insert、provider、day_index、409 DAY_FULL）。
 排期逻辑在 app/graph/replan.py；这里负责鉴权、读库、调 Provider、写库。
@@ -41,13 +41,17 @@ from app.graph.replan import (
     ReplanError,
     day_rows,
     diff_day,
+    meal_anchor,
     plan_insert,
+    plan_meal_insert,
+    plan_meal_replace,
     plan_remove,
     plan_replace,
     plan_shift,
     poi_rows,
     rank_replacements,
 )
+from app.graph.restaurants import WIDE_MIN_RATING, WIDE_RADIUS_M, is_restaurant, score, usable
 from providers import ProviderError
 from providers.models import POI as ProviderPOI
 
@@ -71,6 +75,7 @@ class ReplanRequest(BaseModel):
     provider: str | None = None  # 仅 insert
     poi_id: str | None = None  # 仅 insert
     day_index: int | None = None  # 仅 insert，从 1 开始
+    meal: Literal["lunch", "dinner"] | None = None  # 仅 insert 餐厅：排成哪顿饭，不传由服务端选
     start_time: str | None = None  # 仅 shift_time，"HH:MM"
     reason: str | None = None
     constraints: ReplanConstraints | None = None
@@ -165,7 +170,8 @@ async def replan(
 
         item, affected = await _apply(repo, changes, rows, new_poi, ctx.city)
         timer.mark("write")
-        if new_poi is not None and item:
+        # 餐厅不判断购票（生成时也不判断）
+        if new_poi is not None and item and "restaurant" not in new_poi.tags:
             # 需购票 / 需预约（Task 3.2）放到响应之后：replan 不能等 LLM。
             # 判断完更新这一行，A 的卡片通过 Realtime 收到角标
             background.add_task(_flag_new_poi, repo_factory, llm, item, new_poi, ctx.city)
@@ -258,9 +264,14 @@ async def _plan(
         payload = await repo.get_cached_poi(body.provider, body.poi_id)
         if payload is None:
             raise AgentError(404, "NOT_FOUND", "找不到这个景点，刷新榜单再试")
-        new_poi = to_agent_poi(ProviderPOI.model_validate(payload), [])
+        found_poi = ProviderPOI.model_validate(payload)
         day0 = body.day_index - 1
         rs = day_rows(rows, body.day_index)
+        if is_restaurant(found_poi):  # 餐厅榜「加入行程」：排成一顿饭，不当景点
+            new_poi = to_agent_poi(found_poi, ["restaurant"])
+            ch = plan_meal_insert(rs, new_poi, ctx, day0, provider_name, itinerary_id, body.meal)
+            return ch, new_poi
+        new_poi = to_agent_poi(found_poi, [])
         sim = plan_insert(rs, new_poi, ctx, day0, provider_name)
         return diff_day(rs, sim, itinerary_id, body.day_index), new_poi
 
@@ -268,12 +279,16 @@ async def _plan(
     target = next((r for r in rows if r["id"] == item_id), None)
     if target is None:
         raise AgentError(404, "NOT_FOUND", "这个行程里没有这个 item")
-    if target["kind"] != "poi" or not target.get("poi_id"):
-        raise _bad("只能修改景点类的 item")
     if target.get("locked"):
         raise AgentError(409, "ITEM_LOCKED", "这一站已锁定，先解锁再修改")
     day_index, day0 = target["day_index"], target["day_index"] - 1
     rs = day_rows(rows, day_index)
+    if target["kind"] == "meal":
+        return await _plan_meal(
+            body, target, rows, rs, ctx, day0, trip, repo, poi_provider_factory, timer
+        )
+    if target["kind"] != "poi" or not target.get("poi_id"):
+        raise _bad("只能修改景点和用餐")
 
     if body.action == "remove":
         sim = plan_remove(rs, target, ctx, day0, provider_name)
@@ -306,6 +321,33 @@ async def _plan(
     ranked = rank_replacements(pool, target, exclude, ctx)
     new_poi, sim = plan_replace(rs, target, ranked, ctx, day0, provider_name)
     ch = diff_day(rs, sim, itinerary_id, day_index, replaced=(item_id, new_poi))
+    return ch, new_poi
+
+
+async def _plan_meal(body, target, rows, rs, ctx, day0, trip, repo, poi_provider_factory, timer):
+    """用餐行：remove 直接删；replace 换附近一家同时段营业的餐厅，时间不变。"""
+    if body.action == "remove":
+        return Changes(deletes=[target["id"]]), None
+    if body.action != "replace":
+        raise _bad("用餐时间由排期决定，不能单独调整")
+    lat, lng = meal_anchor(rs, target, ctx)
+    timer.mark("validate")
+    try:
+        provider = poi_provider_factory(trip, repo)
+        found = await provider.nearby(lat, lng, WIDE_RADIUS_M, "restaurant", WIDE_MIN_RATING)
+    except ProviderError as e:
+        raise AgentError(
+            504, "PROVIDER_TIMEOUT", "地图服务暂时不可用，稍后再试", retriable=True
+        ) from e
+    finally:
+        timer.mark("nearby")
+    exclude = {r["poi_id"] for r in rows if r.get("poi_id")}  # 行程里已经有的店不再推
+    ranked = sorted(
+        (p for p in found if usable(p) and p.poi_id not in exclude),
+        key=lambda p: (-score(p), p.poi_id),
+    )
+    pool = [to_agent_poi(p, ["restaurant"]) for p in ranked]
+    new_poi, ch = plan_meal_replace(rs, target, pool, ctx, day0)
     return ch, new_poi
 
 
