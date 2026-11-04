@@ -4,4 +4,5 @@ import Storage from 'expo-sqlite/kv-store';
 export const cacheStorage = {
   getItem: (key: string): Promise<string | null> => Storage.getItem(key),
   setItem: (key: string, value: string): Promise<void> => Storage.setItem(key, value),
+  removeItem: (key: string): Promise<void> => Storage.removeItem(key),
 };

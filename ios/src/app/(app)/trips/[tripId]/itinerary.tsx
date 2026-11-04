@@ -9,6 +9,7 @@ import {
   Animated,
   FlatList,
   LayoutAnimation,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -27,6 +28,7 @@ import { loadItinerary } from '@/features/itinerary/api';
 import { config } from '@/core/config';
 import { supabase } from '@/core/supabase/client';
 import { dayDateLabel, groupByDay, nextStopHint } from '@/features/itinerary/format';
+import { CalendarError, deleteTripCalendar, exportTripToCalendar } from '@/features/calendar/exportCalendar';
 import { HeaderMenu } from '@/features/itinerary/HeaderMenu';
 import { TimePickerSheet } from '@/features/itinerary/TimePickerSheet';
 import { takeItineraryDirty } from '@/features/itinerary/dirty';
@@ -131,6 +133,63 @@ export default function ItineraryScreen() {
     if (day && cardIndex >= day.items.length) setCardIndex(Math.max(0, day.items.length - 1));
   }, [day, cardIndex]);
 
+  // 导出日历（Task 3.7）：每个 trip 一个独立日历，可一键删除
+  function openCalendarMenu() {
+    if (state.status !== 'ready') return;
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        { title: '日历', options: ['导出到系统日历', '删除已导出的日历', '取消'], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
+        (i) => {
+          if (i === 0) void runCalendarExport();
+          if (i === 1) void runCalendarDelete();
+        },
+      );
+    } else {
+      Alert.alert('日历', undefined, [
+        { text: '导出到系统日历', onPress: () => void runCalendarExport() },
+        { text: '删除已导出的日历', style: 'destructive', onPress: () => void runCalendarDelete() },
+        { text: '取消', style: 'cancel' },
+      ]);
+    }
+  }
+
+  function showCalendarError(e: unknown) {
+    if (e instanceof CalendarError) {
+      if (e.code === 'UNAVAILABLE') return toast.show('导出日历需要 development build，Expo Go 里不支持');
+      if (e.code === 'NO_EVENTS') return toast.show('这个行程里还没有可以导出的安排');
+      if (e.code === 'NO_SOURCE') return toast.show('找不到可用的日历账户');
+      if (e.code === 'PERMISSION_DENIED') {
+        Alert.alert('没有日历权限', '需要在系统设置里允许 Wander List 访问日历，才能导出行程。', [
+          { text: '取消', style: 'cancel' },
+          ...(e.canAskAgain ? [] : [{ text: '去设置', onPress: () => void Linking.openSettings() }]),
+        ]);
+        return;
+      }
+    }
+    console.warn('calendar failed', e);
+    toast.show('操作失败，请重试');
+  }
+
+  async function runCalendarExport() {
+    if (state.status !== 'ready') return;
+    const { trip, items } = state.data;
+    toast.show('正在导出…');
+    try {
+      const r = await exportTripToCalendar(tripId, trip, items);
+      toast.show(r.failed > 0 ? `已导出 ${r.created} 个，${r.failed} 个失败` : `已导出 ${r.created} 个安排到「${r.calendarTitle}」`);
+    } catch (e) {
+      showCalendarError(e);
+    }
+  }
+
+  async function runCalendarDelete() {
+    try {
+      toast.show((await deleteTripCalendar(tripId)) ? '已删除导出的日历' : '还没有导出过日历');
+    } catch (e) {
+      showCalendarError(e);
+    }
+  }
+
   function openMenu(item: ItineraryItem) {
     const run = (action: ReplanAction) => void runReplan(item, action);
     if (Platform.OS === 'ios') {
@@ -203,6 +262,7 @@ export default function ItineraryScreen() {
             items={[
               { icon: 'pricetags-outline', label: '机票酒店比价', onPress: () => router.push({ pathname: '/trips/[tripId]/compare', params: { tripId } }) },
               { icon: 'wallet-outline', label: '预算预览', onPress: () => router.push({ pathname: '/trips/[tripId]/preview', params: { tripId, from: 'itinerary' } }) },
+              { icon: 'calendar-outline', label: '导出日历', onPress: openCalendarMenu },
               { icon: 'trophy-outline', label: '景点餐厅榜单', onPress: () => router.push(`/trips/${tripId}/rankings` as Href) },
               { icon: 'map-outline', label: '查看地图', onPress: () => router.push(`/trips/${tripId}/map?day=${day?.dayIndex ?? 1}` as Href) },
               // 成员 / 邀请码 / 记账入口在 D 的成员页
