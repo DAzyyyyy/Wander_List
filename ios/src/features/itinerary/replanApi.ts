@@ -15,7 +15,7 @@ export type ReplanParams = {
   /** 仅 shift_time：目标开始时间 "HH:MM" */
   startTime?: string;
   /** 仅 insert：榜单里的 POI（provider + poi_id）和要插到第几天（1 起） */
-  insert?: { provider: string; poiId: string; dayIndex: number };
+  insert?: { provider: string; poiId: string; dayIndex: number; meal?: 'lunch' | 'dinner' };
 };
 
 export type ReplanResult = {
@@ -32,7 +32,7 @@ export async function replanItem(params: ReplanParams, current: ItineraryItem[])
 
   const res = await api.post<ReplanResponse>(
     '/api/itinerary/replan',
-    { itinerary_id: params.itineraryId, item_id: params.itemId, action: params.action, reason: params.reason, start_time: params.startTime, provider: params.insert?.provider, poi_id: params.insert?.poiId, day_index: params.insert?.dayIndex },
+    { itinerary_id: params.itineraryId, item_id: params.itemId, action: params.action, reason: params.reason, start_time: params.startTime, provider: params.insert?.provider, poi_id: params.insert?.poiId, day_index: params.insert?.dayIndex, meal: params.insert?.meal },
     { baseUrl: config.agentBaseUrl },
   );
   const affectedIds = res.affected_item_ids ?? [];

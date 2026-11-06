@@ -10,6 +10,7 @@ import type { RankedPoi } from '@/core/models';
 import { ApiError } from '@/core/network/apiClient';
 import { supabase } from '@/core/supabase/client';
 import { loadItinerary } from '@/features/itinerary/api';
+import { replanErrorOverride } from '@/features/itinerary/editable';
 import { markItineraryDirty } from '@/features/itinerary/dirty';
 import { dayDateLabel } from '@/features/itinerary/format';
 import type { LoadResult } from '@/features/itinerary/offlineCache';
@@ -88,13 +89,13 @@ export default function RankingsScreen() {
     });
   }, [trip, dayCount]);
 
-  async function insertInto(poi: RankedPoi, dayIndex: number) {
+  async function insertInto(poi: RankedPoi, dayIndex: number, meal?: 'lunch' | 'dinner') {
     if (!trip?.itinerary) return;
     setPicking(null);
     setAdding(poi.poi_id);
     try {
       const result = await replanItem(
-        { itineraryId: trip.itinerary.id, action: 'insert', insert: { provider: poi.provider, poiId: poi.poi_id, dayIndex } },
+        { itineraryId: trip.itinerary.id, action: 'insert', insert: { provider: poi.provider, poiId: poi.poi_id, dayIndex, meal } },
         [],
       );
       setAdded((prev) => [...prev, { poiId: poi.poi_id, dayIndex, itemId: result.newItemId }]);
@@ -102,7 +103,7 @@ export default function RankingsScreen() {
       toast.show(`已加入第 ${dayIndex} 天`);
     } catch (e) {
       console.warn('insert failed', e);
-      toast.show(insertErrorMessage(e));
+      toast.show(insertErrorMessage(e, poi));
     } finally {
       setAdding(null);
     }
@@ -197,7 +198,8 @@ export default function RankingsScreen() {
         visible={picking !== null}
         title={picking ? `加入「${picking.name}」` : ''}
         options={dayOptions}
-        onPick={(day) => picking && insertInto(picking, day)}
+        showMeal={picking?.category === 'restaurant'}
+        onPick={(day, meal) => picking && insertInto(picking, day, meal)}
         onCancel={() => setPicking(null)}
       />
       {toast.node}
@@ -205,8 +207,10 @@ export default function RankingsScreen() {
   );
 }
 
-function insertErrorMessage(e: unknown): string {
+function insertErrorMessage(e: unknown, poi: RankedPoi): string {
   if (!(e instanceof ApiError)) return '加入失败，请重试';
+  const override = replanErrorOverride('insert', poi.category === 'restaurant' ? 'restaurant' : 'poi', e.code);
+  if (override) return override;
   // NOT_FOUND 通用文案「内容已被删除」对 insert 不合适：后端意思是这个 POI 不在缓存里
   if (e.code === 'NOT_FOUND') return '这个地点暂时加不进去，刷新榜单再试';
   return e.userMessage;
