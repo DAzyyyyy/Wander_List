@@ -29,6 +29,7 @@ import { config } from '@/core/config';
 import { supabase } from '@/core/supabase/client';
 import { dayDateLabel, groupByDay, nextStopHint } from '@/features/itinerary/format';
 import { CalendarError, deleteTripCalendar, exportTripToCalendar } from '@/features/calendar/exportCalendar';
+import { ACTION_LABEL, canEditCard, menuActions, replanErrorOverride } from '@/features/itinerary/editable';
 import { HeaderMenu } from '@/features/itinerary/HeaderMenu';
 import { TimePickerSheet } from '@/features/itinerary/TimePickerSheet';
 import { takeItineraryDirty } from '@/features/itinerary/dirty';
@@ -191,22 +192,23 @@ export default function ItineraryScreen() {
   }
 
   function openMenu(item: ItineraryItem) {
-    const run = (action: ReplanAction) => void runReplan(item, action);
+    const actions = menuActions(item.kind);
+    const choose = (action: 'replace' | 'shift_time' | 'remove') => {
+      if (action === 'shift_time') setTimeTarget(item);
+      else void runReplan(item, action);
+    };
     if (Platform.OS === 'ios') {
+      const options = [...actions.map((a) => ACTION_LABEL[a](item.kind)), '取消'];
       ActionSheetIOS.showActionSheetWithOptions(
-        { title: item.title, options: ['换一个', '调整时间', '删掉', '取消'], destructiveButtonIndex: 2, cancelButtonIndex: 3 },
+        { title: item.title, options, destructiveButtonIndex: actions.indexOf('remove'), cancelButtonIndex: options.length - 1 },
         (i) => {
-          if (i === 0) run('replace');
-          if (i === 1) setTimeTarget(item);
-          if (i === 2) run('remove');
+          if (i < actions.length) choose(actions[i]);
         },
       );
     } else {
       Alert.alert(item.title, undefined, [
-        { text: '换一个', onPress: () => run('replace') },
-        { text: '调整时间', onPress: () => setTimeTarget(item) },
-        { text: '删掉', style: 'destructive', onPress: () => run('remove') },
-        { text: '取消', style: 'cancel' },
+        ...actions.map((a) => ({ text: ACTION_LABEL[a](item.kind), style: a === 'remove' ? ('destructive' as const) : ('default' as const), onPress: () => choose(a) })),
+        { text: '取消', style: 'cancel' as const },
       ]);
     }
   }
@@ -242,9 +244,9 @@ export default function ItineraryScreen() {
       );
     } catch (e) {
       console.warn('replan failed', e);
-      // shift_time 撞上 DAY_FULL 是「赶不上 / 不在开放时间内」，通用文案「换一天」对它不合适
+      // 通用文案里有几句对特定操作不合适（调整时间撞 DAY_FULL、用餐换不到店），见 editable.ts
       const message =
-        e instanceof ApiError ? (action === 'shift_time' && e.code === 'DAY_FULL' ? '这个时间排不进去，换个时间试试' : e.userMessage) : '修改失败，请重试';
+        e instanceof ApiError ? (replanErrorOverride(action, item.kind, e.code) ?? e.userMessage) : '修改失败，请重试';
       toast.show(message);
     } finally {
       setPendingId(null);
@@ -342,7 +344,7 @@ export default function ItineraryScreen() {
               <FlipCard
                 item={item}
                 pending={pendingId === item.id}
-                onMenu={item.kind !== 'poi' || !item.poi_id || item.locked || state.data.fromCache || state.data.itinerary === null || (pendingId !== null && pendingId !== item.id) ? undefined : () => openMenu(item)}
+                onMenu={!canEditCard(item) || item.locked || state.data.fromCache || state.data.itinerary === null || (pendingId !== null && pendingId !== item.id) ? undefined : () => openMenu(item)}
                 position={index + 1}
                 total={day.items.length}
                 nextStop={nextStopHint(day.items, index)}
