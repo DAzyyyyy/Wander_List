@@ -1,6 +1,6 @@
 // Trip 输入表单（Task 2.12，screens.md 第 4 节）：目的地联想、日期区间、人数、预算滑杆、住宿偏好、一句话补充。
 // 提交 → POST /api/trips → POST /api/itinerary/generate → 生成中页面。
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -111,6 +111,8 @@ export default function NewTripScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      {/* 预算滑杆靠近屏幕左侧，禁用本页的 iOS 侧滑返回，避免拖动预算时误退出表单。 */}
+      <Stack.Screen options={{ gestureEnabled: false }} />
       <PageHeader title={market === 'overseas' ? '新建国外行程' : '新建国内行程'} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView

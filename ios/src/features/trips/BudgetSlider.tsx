@@ -24,6 +24,8 @@ export function BudgetSlider({ value, onChange, disabled = false }: Props) {
     PanResponder.create({
       onStartShouldSetPanResponder: () => !latest.current.disabled,
       onMoveShouldSetPanResponder: () => !latest.current.disabled,
+      onStartShouldSetPanResponderCapture: () => !latest.current.disabled,
+      onMoveShouldSetPanResponderCapture: () => !latest.current.disabled,
       onPanResponderTerminationRequest: () => false, // 拖动时别被外层 ScrollView 抢走
       onPanResponderGrant: (e) => {
         const usable = track.current.width - THUMB;
