@@ -12,7 +12,8 @@ _SEARCH_RESPONSE = {
         {
             "id": "B0FFH00001",
             "name": "宽窄巷子",
-            "type": "110204",
+            "type": "风景名胜;风景名胜;历史建筑",  # v5 的 type 是中文文本，不是编码
+            "typecode": "110204",
             "location": "104.058,30.6717",
             "business": {"rating": "4.6", "opentime_week": "周一至周日 09:00-22:00"},
             "photos": [{"url": "https://example.com/photo.jpg"}],
@@ -21,7 +22,8 @@ _SEARCH_RESPONSE = {
             # 没有 business 字段、评分为空字符串，模拟高德常见的空值情况
             "id": "B0FFH00002",
             "name": "无评分小吃店",
-            "type": "050102",
+            "type": "餐饮服务;中餐厅;小吃快餐",
+            "typecode": "050102",
             "location": "104.059,30.6720",
             "business": {"rating": ""},
         },
@@ -54,6 +56,7 @@ async def test_search_parses_and_validates_against_shared_model():
 
     first = pois[0]
     assert first.rating == 4.6
+    assert first.category == "attraction"  # typecode 110204，不能被中文 type 带偏
     assert first.opening_hours == {"text": "周一至周日 09:00-22:00"}
     expected_lat, expected_lng = gcj02_to_wgs84(30.6717, 104.058)
     assert first.lat == pytest.approx(expected_lat)
@@ -61,6 +64,33 @@ async def test_search_parses_and_validates_against_shared_model():
 
     second = pois[1]
     assert second.rating is None  # 空字符串评分 → None，不能让 Agent 崩
+    assert second.category == "restaurant"  # typecode 050102
+
+
+@pytest.mark.asyncio
+async def test_category_uses_typecode_not_chinese_type_text():
+    # 回归测试：v5 的 type 是中文文本（"餐饮服务;中餐厅;..."），不是编码，
+    # 之前误用 type 判断分类，中文文本查不到映射表，全部退回 attraction。
+    resp = {
+        "status": "1",
+        "pois": [
+            {
+                "id": "B2",
+                "name": "测试酒店",
+                "type": "住宿服务;宾馆酒店;其他宾馆",
+                "typecode": "100103|050000",  # 多值，第一个才是主分类
+                "location": "104.0,30.0",
+                "business": {},
+            }
+        ],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=resp)
+
+    provider = AmapPOIProvider("fake-key", client=_client_with_handler(handler))
+    pois = await provider.search("成都", "hotel", None, 5)
+    assert pois[0].category == "hotel"
 
 
 @pytest.mark.asyncio
@@ -71,7 +101,8 @@ async def test_ten_point_rating_is_halved():
             {
                 "id": "B1",
                 "name": "测试餐厅",
-                "type": "050101",
+                "type": "餐饮服务;中餐厅;四川菜",
+                "typecode": "050101",
                 "location": "104.0,30.0",
                 "business": {"rating": "9.2"},
             }

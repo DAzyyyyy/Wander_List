@@ -27,8 +27,10 @@ _AMAP_TYPE_PREFIX_TO_CATEGORY = {
 _DIRECTION_MODES = {"walking", "driving"}  # transit 需要额外传 city，协议签名给不了，先不支持
 
 
-def _category_from_amap_type(amap_type: str) -> str:
-    prefix = amap_type[:2] if amap_type else ""
+def _category_from_amap_typecode(typecode: str) -> str:
+    # v5 的 typecode 可能是多个编码用 "|" 连起来（比如 "100103|050000"），第一个才是主分类
+    main_code = typecode.split("|")[0] if typecode else ""
+    prefix = main_code[:2] if main_code else ""
     return _AMAP_TYPE_PREFIX_TO_CATEGORY.get(prefix, "attraction")
 
 
@@ -148,7 +150,10 @@ class AmapPOIProvider:
             poi_id=raw["id"],
             name=raw["name"],
             name_en=None,
-            category=_category_from_amap_type(raw.get("type", "") or raw.get("typecode", "")),
+            # v5 的 type 是中文文本（比如 "餐饮服务;中餐厅;川菜"），不是编码，不能用来判断分类；
+            # typecode 才是真正的编码字段，踩过这个坑（Tracy 用真实数据测榜单时发现全变成
+            # attraction），详见 PR 里的说明。
+            category=_category_from_amap_typecode(raw.get("typecode", "")),
             lat=lat,
             lng=lng,
             rating=_parse_rating(biz_ext),
