@@ -11,6 +11,10 @@ Task 4.2 要求额外返回 lat/lng/rating/distance_to_center_m（选定酒店�
 trips.base_*，是行程 route 的起点），这几个字段放进 Quote.detail，跟 flight.py 的
 carrier/depart 一个做法；Task 4.3 的 /api/search/hotels 端点负责摊平成
 openapi.yaml 的 HotelQuote 形状。
+
+来不及申请酒店真实 API（Tracy 2026-11 决定），**国内也补了一个演示城市（西安）的
+固定假数据**，跟 flight.py 的 `_DOMESTIC_FIXED_QUOTES` 同一个道理，只是测试/演示用，
+没在表里的国内城市仍然走原来的"只给携程链接"兜底。
 """
 
 from datetime import date
@@ -26,9 +30,49 @@ _DOMESTIC_CITIES: set[str] = {
     "珠海", "宁波", "无锡", "烟台", "香港", "台北",
 }
 
+# 回归测试用的演示城市，固定假报价。见文件头注释：来不及申请真实 API 之后的决定。
+_DOMESTIC_FIXED_QUOTES: dict[str, list[dict]] = {
+    "西安": [
+        {
+            "title": "西安钟楼饭店",
+            "price_cents": 45000,
+            "lat": 34.2611,
+            "lng": 108.9437,
+            "rating": 4.4,
+            "distance_to_center_m": 300,
+        },
+        {
+            "title": "西安大唐芙蓉园皇冠假日酒店",
+            "price_cents": 68000,
+            "lat": 34.2258,
+            "lng": 109.0056,
+            "rating": 4.6,
+            "distance_to_center_m": 4500,
+        },
+    ],
+}
+
 # demo 用的固定假数据，只覆盖几个常见目的地。真实场景应该接 Booking Affiliate /
 # Amadeus Hotel 之类的真实报价源，现在申请不下来，先硬编码占位。
 _OVERSEAS_FIXED_QUOTES: dict[str, list[dict]] = {
+    "New York": [
+        {
+            "title": "The Pod Times Square",
+            "price_cents": 180000,
+            "lat": 40.7590,
+            "lng": -73.9845,
+            "rating": 4.2,
+            "distance_to_center_m": 500,
+        },
+        {
+            "title": "Hilton Garden Inn New York/Central Park South-Midtown West",
+            "price_cents": 260000,
+            "lat": 40.7659,
+            "lng": -73.9822,
+            "rating": 4.5,
+            "distance_to_center_m": 900,
+        },
+    ],
     "Tokyo": [
         {
             "title": "Shinjuku Granbell Hotel",
@@ -88,17 +132,38 @@ class DeepLinkHotelProvider:
     ) -> list[Quote]:
         if city in _DOMESTIC_CITIES:
             deep_link, web_fallback = _ctrip_hotel_deep_link(city, checkin, checkout, pax, pref)
+            fixed = _DOMESTIC_FIXED_QUOTES.get(city, [])
+            if not fixed:
+                return [
+                    Quote(
+                        provider="ctrip",
+                        kind="hotel",
+                        title=f"{city} 酒店，去携程查看",
+                        price_cents=None,
+                        currency="CNY",
+                        detail={"city": city},
+                        deep_link=deep_link,
+                        web_fallback=web_fallback,
+                    )
+                ]
             return [
                 Quote(
                     provider="ctrip",
                     kind="hotel",
-                    title=f"{city} 酒店，去携程查看",
-                    price_cents=None,
+                    title=q["title"],
+                    price_cents=q["price_cents"],
                     currency="CNY",
-                    detail={"city": city},
+                    detail={
+                        "city": city,
+                        "lat": q["lat"],
+                        "lng": q["lng"],
+                        "rating": q["rating"],
+                        "distance_to_center_m": q["distance_to_center_m"],
+                    },
                     deep_link=deep_link,
                     web_fallback=web_fallback,
                 )
+                for q in fixed
             ]
 
         search_url = _booking_search_url(city, checkin, checkout, pax)
