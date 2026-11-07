@@ -8,6 +8,7 @@ import {
   radius,
   space,
   typography,
+  WLButton,
   WLCard,
   WLEmptyState,
   WLLoadingState,
@@ -74,10 +75,7 @@ export default function HomeScreen() {
           ) : (
             <View style={styles.tripList}>
               {trips.map((trip) => (
-                <WLCard
-                  key={trip.id}
-                  onPress={() => router.push(`/trips/${trip.id}/itinerary` as Href)}
-                >
+                <WLCard key={trip.id}>
                   <View style={styles.tripHeader}>
                     <Text style={styles.tripTitle} numberOfLines={1}>
                       {trip.title}
@@ -85,6 +83,19 @@ export default function HomeScreen() {
                     <WLTag label={tripStatusLabel(trip.status)} tone={trip.status === 'ongoing' ? 'primary' : 'neutral'} />
                   </View>
                   <Text style={styles.tripSubtitle}>{tripSubtitle(trip)}</Text>
+                  <View style={styles.tripActions}>
+                    <WLButton
+                      label="查看行程"
+                      variant="secondary"
+                      onPress={() => router.push(`/trips/${trip.id}/itinerary` as Href)}
+                      style={styles.tripAction}
+                    />
+                    <WLButton
+                      label="机票 / 酒店"
+                      onPress={() => router.push(`/trips/${trip.id}/compare` as Href)}
+                      style={styles.tripAction}
+                    />
+                  </View>
                 </WLCard>
               ))}
             </View>
@@ -136,6 +147,8 @@ const styles = StyleSheet.create({
   tripHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   tripTitle: { ...typography.heading, color: colors.ink, flex: 1 },
   tripSubtitle: { ...typography.caption, color: colors.inkSecondary, marginTop: space.xs },
+  tripActions: { flexDirection: 'row', gap: space.sm, marginTop: space.md },
+  tripAction: { flex: 1 },
   devLinks: { gap: space.sm, paddingTop: space.md, borderTopWidth: 1, borderTopColor: colors.border },
   devTitle: { ...typography.caption, color: colors.inkTertiary },
   devLink: { ...typography.body, color: colors.primary },
