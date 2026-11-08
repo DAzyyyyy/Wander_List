@@ -65,7 +65,7 @@ export default function ItineraryScreen() {
   const slots = useRef<Record<string, string>>({}); // 换掉的新 item 沿用旧 item 的 key，列表里才是「原地翻转」而不是销毁重建
   const toast = useToast();
   const [timeTarget, setTimeTarget] = useState<ItineraryItem | null>(null); // 正在调整时间的 item
-  const [chatOpen, setChatOpen] = useState(true); // 下半屏的 AI 对话框；收起后卡片占满
+  const [chatOpen, setChatOpen] = useState(false); // 下半屏的 AI 对话框；默认收起，卡片占满；展开后卡片区只有半屏，卡片切成 compact
 
   const load = useCallback(async () => {
     setState({ status: 'loading' });
@@ -372,6 +372,7 @@ export default function ItineraryScreen() {
                 total={day.items.length}
                 nextStop={nextStopHint(day.items, index)}
                 width={cardWidth}
+                compact={chatOpen}
                 photo={poiPhotoSource(item, state.data.trip.market, token, config.apiBaseUrl)}
               />
             )}

@@ -24,10 +24,11 @@ export type ItineraryCardProps = {
   width: number;
   pending?: boolean; // 一键修改进行中：卡片置灰转圈，等结果回来再翻转
   onMenu?: () => void; // 不传 = 不显示 ⋯（locked 的 item、离线时）
+  compact?: boolean; // AI 对话框展开时卡片区只有半屏：封面压矮、不显示推荐理由，正文才放得下
   photo?: PhotoSource | null; // 有就盖在占位封面上；加载失败（404 / 离线）自动退回占位
 };
 
-export function ItineraryCard({ item, position, total, nextStop, width, photo, pending, onMenu }: ItineraryCardProps) {
+export function ItineraryCard({ item, position, total, nextStop, width, photo, pending, onMenu, compact }: ItineraryCardProps) {
   const [failedUri, setFailedUri] = useState<string | null>(null); // 按 uri 记失败，换了景点（replace 原地更新）会重试新图
   const kind = KIND_STYLE[item.kind];
   const time = formatTimeRange(item.start_time, item.end_time);
@@ -36,8 +37,8 @@ export function ItineraryCard({ item, position, total, nextStop, width, photo, p
 
   return (
     <View style={[styles.card, { width }]}>
-      <View style={[styles.cover, { backgroundColor: kind.bg }]}>
-        <Text style={styles.coverEmoji}>{kind.emoji}</Text>
+      <View style={[styles.cover, compact && styles.coverCompact, { backgroundColor: kind.bg }]}>
+        <Text style={[styles.coverEmoji, compact && styles.coverEmojiCompact]}>{kind.emoji}</Text>
         {photo && photo.uri !== failedUri ? (
           <Image
             source={{ uri: photo.uri, headers: photo.headers }}
@@ -96,7 +97,7 @@ export function ItineraryCard({ item, position, total, nextStop, width, photo, p
           </View>
         ) : null}
 
-        {item.notes ? (
+        {item.notes && !compact ? (
           <View style={styles.notes}>
             <Text style={styles.notesText} numberOfLines={3}>
               {item.notes}
@@ -152,6 +153,8 @@ const styles = StyleSheet.create({
   },
   coverImage: { ...StyleSheet.absoluteFill },
   coverEmoji: { fontSize: 64 },
+  coverCompact: { height: 96 },
+  coverEmojiCompact: { fontSize: 36 },
   position: {
     position: 'absolute',
     right: space.md,
