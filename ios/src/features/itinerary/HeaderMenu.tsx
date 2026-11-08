@@ -2,7 +2,7 @@
 // 用透明 Modal 做遮罩 + 按按钮的屏幕位置定位，所以不会被页面布局挤，也不是系统居中的弹窗。
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Modal, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from 'react-native';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
 
 export type HeaderMenuItem = {
@@ -42,16 +42,30 @@ export function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
     });
   }
 
+  // 点选项后的动作要等菜单浮层「完全关掉」再执行：iOS 不能在一个 Modal 还在关闭时弹出系统弹层
+  // （ActionSheet / Alert），弹出来后整个界面的触摸会被卡住（点「导出日历」时就这样死机过）。
+  // iOS 靠 Modal 的 onDismiss；安卓没有这个回调，关掉后直接执行。
+  const pending = useRef<(() => void) | null>(null);
+  function runPending() {
+    const fn = pending.current;
+    pending.current = null;
+    fn?.();
+  }
+
+  function finish(then?: () => void) {
+    setVisible(false);
+    if (!then) return;
+    pending.current = then;
+    if (Platform.OS === 'ios') setTimeout(runPending, 700); // 兜底：onDismiss 万一没触发；runPending 只会执行一次
+    else runPending();
+  }
+
   function close(then?: () => void) {
     if (reduceMotion.current) {
-      setVisible(false);
-      then?.();
+      finish(then);
       return;
     }
-    Animated.parallel(progress.map((p) => Animated.timing(p, { toValue: 0, duration: 120, useNativeDriver: true }))).start(() => {
-      setVisible(false);
-      then?.();
-    });
+    Animated.parallel(progress.map((p) => Animated.timing(p, { toValue: 0, duration: 120, useNativeDriver: true }))).start(() => finish(then));
   }
 
   return (
@@ -68,7 +82,7 @@ export function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
         <Ionicons name="menu" size={26} color={colors.ink} />
       </Pressable>
 
-      <Modal visible={visible} transparent animationType="none" onRequestClose={() => close()} statusBarTranslucent>
+      <Modal visible={visible} transparent animationType="none" onRequestClose={() => close()} onDismiss={runPending} statusBarTranslucent>
         <Pressable style={StyleSheet.absoluteFill} onPress={() => close()} accessibilityLabel="关闭菜单" />
         {anchor ? (
           <View style={[styles.column, { top: anchor.top, right: anchor.right }]} pointerEvents="box-none">

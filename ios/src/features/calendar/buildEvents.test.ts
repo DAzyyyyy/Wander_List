@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ItineraryItem } from '@/core/models';
-import { BOOKING_ALARM_MIN, buildCalendarEvents, calendarTitle, toInstant } from './buildEvents';
+import { BOOKING_ALARM_MIN, buildCalendarEvents, calendarTitle, navigationUrl, toInstant } from './buildEvents';
 
 function item(extra: Partial<ItineraryItem>): ItineraryItem {
   return {
@@ -57,6 +57,15 @@ describe('buildCalendarEvents', () => {
     expect(events[1].title).toBe('用餐 · 陈麻婆豆腐');
   });
 
+  it('用餐标题已经带「午餐 · 」「晚餐 · 」时不再加前缀', () => {
+    const events = buildCalendarEvents(domestic, [
+      item({ id: 'a', kind: 'meal', title: '午餐 · 上井日料' }),
+      item({ id: 'b', kind: 'meal', title: '晚餐 · 叶婆婆', sort_order: 1 }),
+      item({ id: 'c', kind: 'meal', title: '陈麻婆豆腐', sort_order: 2 }),
+    ]);
+    expect(events.map((e) => e.title)).toEqual(['午餐 · 上井日料', '晚餐 · 叶婆婆', '用餐 · 陈麻婆豆腐']);
+  });
+
   it('按天、按 sort_order 排序', () => {
     const events = buildCalendarEvents(domestic, [
       item({ id: 'd2', day_index: 2 }),
@@ -76,7 +85,6 @@ describe('buildCalendarEvents', () => {
     expect(e.notes).toContain('🎫 需提前购票');
     expect(e.notes).toContain('📅 需提前预定');
     expect(e.notes).toContain('https://example.com/book');
-    expect(e.url).toBe('https://example.com/book');
   });
 
   it('不需要预订的没有提醒', () => {
@@ -92,6 +100,27 @@ describe('buildCalendarEvents', () => {
 
   it('地点带城市名', () => {
     expect(buildCalendarEvents(domestic, [item({})])[0].location).toBe('宽窄巷子，成都');
+  });
+});
+
+describe('导航链接', () => {
+  it('iOS 用 Apple 地图按名称 + 城市搜索，不带坐标', () => {
+    const url = navigationUrl('宽窄巷子', '成都', 'ios');
+    expect(url).toBe(`https://maps.apple.com/?q=${encodeURIComponent('宽窄巷子 成都')}`);
+    expect(url).not.toMatch(/ll=/);
+  });
+  it('其他平台用 geo: 交给系统里的地图 App', () => {
+    expect(navigationUrl('东京塔', '东京', 'other')).toBe(`geo:0,0?q=${encodeURIComponent('东京塔 东京')}`);
+  });
+  it('导航链接放在备注里', () => {
+    const [e] = buildCalendarEvents(domestic, [item({})]);
+    expect(e.notes).toContain('导航：https://maps.apple.com/?q=');
+  });
+  it('预订链接和导航链接都只放备注，事件不带 url 字段（设了会闪退）', () => {
+    const [e] = buildCalendarEvents(domestic, [item({ booking_url: 'https://example.com/book' })]);
+    expect(e.notes).toContain('预订链接：https://example.com/book');
+    expect(e.notes).toContain('maps.apple.com');
+    expect('url' in e).toBe(false);
   });
 });
 
