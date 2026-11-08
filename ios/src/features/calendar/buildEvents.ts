@@ -17,8 +17,8 @@ export type EventSpec = {
   /** 目的地时区；undefined = 按手机时区（海外行程库里没有目的地时区） */
   timeZone?: string;
   location: string;
+  /** 预订链接、导航链接都放这里。不设事件的 url 字段：真机（iOS 27 + SDK 58）上设了会闪退（见 exportCalendar.ts） */
   notes: string;
-  url?: string;
   /** 距开始的分钟数，负数 = 提前 */
   alarms: { relativeOffset: number }[];
 };
@@ -91,8 +91,6 @@ export function buildCalendarEvents(trip: CalendarTrip, items: ItineraryItem[], 
         // 加上城市名，系统日历里点地点时才能搜到对的那一家
         location: `${item.title}，${trip.destination_city}`,
         notes: buildNotes(item, navUrl),
-        // 有预订链接用预订链接，没有就填导航链接，日历里点 URL 栏就能跳地图
-        url: item.booking_url ?? navUrl,
         alarms: needsBooking ? [{ relativeOffset: BOOKING_ALARM_MIN }] : [],
       };
     });
