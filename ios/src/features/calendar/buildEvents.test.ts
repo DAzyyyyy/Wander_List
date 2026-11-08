@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ItineraryItem } from '@/core/models';
-import { BOOKING_ALARM_MIN, buildCalendarEvents, calendarTitle, toInstant } from './buildEvents';
+import { BOOKING_ALARM_MIN, buildCalendarEvents, calendarTitle, navigationUrl, toInstant } from './buildEvents';
 
 function item(extra: Partial<ItineraryItem>): ItineraryItem {
   return {
@@ -101,6 +101,27 @@ describe('buildCalendarEvents', () => {
 
   it('地点带城市名', () => {
     expect(buildCalendarEvents(domestic, [item({})])[0].location).toBe('宽窄巷子，成都');
+  });
+});
+
+describe('导航链接', () => {
+  it('iOS 用 Apple 地图按名称 + 城市搜索，不带坐标', () => {
+    const url = navigationUrl('宽窄巷子', '成都', 'ios');
+    expect(url).toBe(`https://maps.apple.com/?q=${encodeURIComponent('宽窄巷子 成都')}`);
+    expect(url).not.toMatch(/ll=/);
+  });
+  it('其他平台用 geo: 交给系统里的地图 App', () => {
+    expect(navigationUrl('东京塔', '东京', 'other')).toBe(`geo:0,0?q=${encodeURIComponent('东京塔 东京')}`);
+  });
+  it('备注里有导航链接；没有预订链接时 URL 栏填导航链接', () => {
+    const [e] = buildCalendarEvents(domestic, [item({})]);
+    expect(e.notes).toContain('导航：https://maps.apple.com/?q=');
+    expect(e.url).toContain('maps.apple.com');
+  });
+  it('有预订链接时 URL 栏仍是预订链接，导航链接只放备注', () => {
+    const [e] = buildCalendarEvents(domestic, [item({ booking_url: 'https://example.com/book' })]);
+    expect(e.url).toBe('https://example.com/book');
+    expect(e.notes).toContain('maps.apple.com');
   });
 });
 

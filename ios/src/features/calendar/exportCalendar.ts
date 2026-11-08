@@ -76,7 +76,7 @@ async function deleteMappedCalendar(Calendar: CalendarLib, tripId: string): Prom
 
 /** 导出：先删掉上次导出的日历再重建，所以重复导出不会越积越多 */
 export async function exportTripToCalendar(tripId: string, trip: CalendarTrip, items: ItineraryItem[]): Promise<ExportResult> {
-  const specs = buildCalendarEvents(trip, items);
+  const specs = buildCalendarEvents(trip, items, Platform.OS === 'ios' ? 'ios' : 'other');
   if (specs.length === 0) throw new CalendarError('NO_EVENTS');
 
   const Calendar = await loadLib();
