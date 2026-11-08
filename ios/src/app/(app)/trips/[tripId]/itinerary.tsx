@@ -8,6 +8,7 @@ import {
   Alert,
   Animated,
   FlatList,
+  KeyboardAvoidingView,
   LayoutAnimation,
   Linking,
   Platform,
@@ -27,7 +28,8 @@ import { ApiError } from '@/core/network/apiClient';
 import { loadItinerary } from '@/features/itinerary/api';
 import { config } from '@/core/config';
 import { supabase } from '@/core/supabase/client';
-import { dayDateLabel, groupByDay, nextStopHint } from '@/features/itinerary/format';
+import { dayDateLabel, groupByDay, nextStopHint, withEmptyDays } from '@/features/itinerary/format';
+import { ItineraryChat } from '@/features/itinerary/ItineraryChat';
 import { CalendarError, deleteTripCalendar, exportTripToCalendar } from '@/features/calendar/exportCalendar';
 import { ACTION_LABEL, canEditCard, menuActions, replanErrorOverride } from '@/features/itinerary/editable';
 import { HeaderMenu } from '@/features/itinerary/HeaderMenu';
@@ -63,6 +65,7 @@ export default function ItineraryScreen() {
   const slots = useRef<Record<string, string>>({}); // 换掉的新 item 沿用旧 item 的 key，列表里才是「原地翻转」而不是销毁重建
   const toast = useToast();
   const [timeTarget, setTimeTarget] = useState<ItineraryItem | null>(null); // 正在调整时间的 item
+  const [chatOpen, setChatOpen] = useState(true); // 下半屏的 AI 对话框；收起后卡片占满
 
   const load = useCallback(async () => {
     setState({ status: 'loading' });
@@ -78,12 +81,29 @@ export default function ItineraryScreen() {
     load();
   }, [load]);
 
+  // AI 对话改了行程：静默重读，不闪 loading
+  const reloadQuietly = useCallback(async () => {
+    try {
+      const data = await loadItinerary(tripId);
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setState({ status: 'ready', data });
+    } catch (e) {
+      console.warn('refresh itinerary failed', e);
+    }
+  }, [tripId]);
+
   // 封面图走带登录态的后端接口，Image 的 header 要手动带 token
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setToken(data.session?.access_token));
   }, []);
 
-  const days = useMemo(() => (state.status === 'ready' ? groupByDay(state.data.items) : []), [state]);
+  const days = useMemo(
+    () =>
+      state.status === 'ready'
+        ? withEmptyDays(groupByDay(state.data.items), state.data.trip.start_date, state.data.trip.end_date)
+        : [],
+    [state],
+  );
   const day = days.find((d) => d.dayIndex === dayIndex) ?? days[0];
 
   const cardWidth = windowWidth - SIDE_PADDING * 2;
@@ -302,7 +322,7 @@ export default function ItineraryScreen() {
       ) : null}
 
       {state.status === 'ready' && day ? (
-        <>
+        <KeyboardAvoidingView style={styles.body} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
               {days.map((d) => {
@@ -327,6 +347,9 @@ export default function ItineraryScreen() {
           </View>
 
           <Animated.View style={[styles.swap, transition.style]}>
+          {day.items.length === 0 ? (
+            <WLEmptyState fill emoji="🛋️" title="这一天自由活动" message="想加点安排，可以去「景点餐厅榜单」加入行程" />
+          ) : (
           <FlatList
             ref={listRef}
             data={day.items}
@@ -353,6 +376,7 @@ export default function ItineraryScreen() {
               />
             )}
           />
+          )}
 
           <View style={styles.dots} accessibilityLabel={`第 ${cardIndex + 1} 张，共 ${day.items.length} 张`}>
             {day.items.map((item, i) => (
@@ -360,7 +384,19 @@ export default function ItineraryScreen() {
             ))}
           </View>
           </Animated.View>
-        </>
+
+          <ItineraryChat
+            itineraryId={state.data.itinerary?.id ?? null}
+            dayIndex={day.dayIndex}
+            disabled={state.data.fromCache || pendingId !== null}
+            onChanged={reloadQuietly}
+            expanded={chatOpen}
+            onToggle={() => {
+              LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+              setChatOpen((v) => !v);
+            }}
+          />
+        </KeyboardAvoidingView>
       ) : null}
       <TimePickerSheet
         visible={timeTarget !== null}
@@ -410,6 +446,7 @@ const styles = StyleSheet.create({
   tabTitleSelected: { color: colors.white },
   tabDate: { ...typography.caption, color: colors.inkSecondary },
   tabDateSelected: { color: colors.white },
+  body: { flex: 1 },
   swap: { flex: 1 },
   list: { flex: 1 },
   listContent: { paddingHorizontal: SIDE_PADDING, paddingVertical: space.md },

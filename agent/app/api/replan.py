@@ -125,32 +125,8 @@ async def replan(
     repo = repo_factory()
     status = "error"  # 意外异常（RepoError 等）也要在日志里看得出来
     try:
-        # 第 1 轮：两个都只需要 itinerary_id
-        itin, rows = await asyncio.gather(
-            repo.get_itinerary(itinerary_id), repo.list_items(itinerary_id)
-        )
-        if not itin:
-            raise AgentError(404, "NOT_FOUND", "行程不存在或你不是成员")
-
-        # 第 2 轮：都只需要 trip_id / agent_run_id；profile 依赖 trip.owner_id，串在 trip 后面
-        async def trip_and_profile():
-            trip = await repo.get_trip(itin["trip_id"])
-            profile = await repo.get_profile(trip["owner_id"]) if trip else None
-            return trip, profile
-
-        run_id = itin.get("agent_run_id")
-        is_member, (trip, profile), run = await asyncio.gather(
-            repo.is_member(itin["trip_id"], user_id),
-            trip_and_profile(),
-            repo.get_run(run_id) if run_id else _none(),
-        )
-        # 并发读到的数据在鉴权通过前不会用到、也不会返回
-        if not is_member or not trip:
-            raise AgentError(404, "NOT_FOUND", "行程不存在或你不是成员")
+        rows, trip, ctx, provider_name = await load_itinerary(repo, itinerary_id, user_id)
         timer.mark("read")
-
-        ctx = trip_to_ctx(trip, profile, fallback_base=_base(run, trip, rows))
-        provider_name = provider_name_for_trip(trip)
 
         try:
             changes, new_poi = await _plan(
@@ -186,6 +162,34 @@ async def replan(
     finally:
         await repo.aclose()
         _report(timer, auth_ms, body.action, status, response)
+
+
+async def load_itinerary(repo, itinerary_id: str, user_id: str):
+    """读行程 + 鉴权（replan 和对话共用）：返回 (items, trip, ctx, provider_name)。"""
+    # 第 1 轮：两个都只需要 itinerary_id
+    itin, rows = await asyncio.gather(
+        repo.get_itinerary(itinerary_id), repo.list_items(itinerary_id)
+    )
+    if not itin:
+        raise AgentError(404, "NOT_FOUND", "行程不存在或你不是成员")
+
+    # 第 2 轮：都只需要 trip_id / agent_run_id；profile 依赖 trip.owner_id，串在 trip 后面
+    async def trip_and_profile():
+        trip = await repo.get_trip(itin["trip_id"])
+        profile = await repo.get_profile(trip["owner_id"]) if trip else None
+        return trip, profile
+
+    run_id = itin.get("agent_run_id")
+    is_member, (trip, profile), run = await asyncio.gather(
+        repo.is_member(itin["trip_id"], user_id),
+        trip_and_profile(),
+        repo.get_run(run_id) if run_id else _none(),
+    )
+    # 并发读到的数据在鉴权通过前不会用到、也不会返回
+    if not is_member or not trip:
+        raise AgentError(404, "NOT_FOUND", "行程不存在或你不是成员")
+    ctx = trip_to_ctx(trip, profile, fallback_base=_base(run, trip, rows))
+    return rows, trip, ctx, provider_name_for_trip(trip)
 
 
 async def _none() -> None:

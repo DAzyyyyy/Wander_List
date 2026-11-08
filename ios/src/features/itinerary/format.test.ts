@@ -9,6 +9,7 @@ import {
   formatTimeRange,
   groupByDay,
   nextStopHint,
+  withEmptyDays,
 } from './format';
 
 function item(partial: Partial<ItineraryItem>): ItineraryItem {
@@ -124,5 +125,19 @@ describe('formatTicketPrice', () => {
     expect(formatTicketPrice(5999)).toBe('¥59.99');
     expect(formatTicketPrice(0)).toBe('免费');
     expect(formatTicketPrice(null)).toBeNull();
+  });
+});
+
+describe('withEmptyDays', () => {
+  it('keeps a cleared day as an empty tab', () => {
+    const days = withEmptyDays(groupByDay([item({ day_index: 1 }), item({ day_index: 3 })]), '2026-10-06', '2026-10-08');
+    expect(days.map((d) => [d.dayIndex, d.items.length])).toEqual([
+      [1, 1],
+      [2, 0],
+      [3, 1],
+    ]);
+  });
+  it('leaves a fully empty itinerary empty', () => {
+    expect(withEmptyDays([], '2026-10-06', '2026-10-08')).toEqual([]);
   });
 });

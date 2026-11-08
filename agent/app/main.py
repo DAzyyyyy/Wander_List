@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.api.chat import router as chat_router
 from app.api.itinerary import router as itinerary_router
 from app.api.rankings import router as rankings_router
 from app.api.replan import router as replan_router
@@ -21,6 +22,7 @@ install_error_handlers(app)
 app.include_router(itinerary_router, prefix="/api")
 app.include_router(replan_router, prefix="/api")
 app.include_router(rankings_router, prefix="/api")
+app.include_router(chat_router, prefix="/api")
 
 
 @app.get("/health")

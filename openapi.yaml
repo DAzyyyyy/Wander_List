@@ -535,6 +535,76 @@ paths:
                         web_fallback: "https://hotels.ctrip.com/..."
         "504": { $ref: "#/components/responses/ProviderTimeout" }
 
+  /api/itinerary/chat:
+    post:
+      tags: [Itinerary]
+      summary: "行程页 AI 对话：一句话改行程"
+      description: |
+        行程页下半部分的对话框用。用户说一句话（「今天累了不想玩了」「第二天的博物馆换一个」），
+        服务端用 LLM 理解成 0–5 个操作，复用 replan 的逻辑逐个执行，返回一句回复。
+        - 支持的操作：clear_day（清空某天没锁定的景点和用餐）、remove、replace、shift_time（用餐不能改时间）
+        - 不支持按名字加新地点：回复里会让用户去榜单「加入行程」
+        - 某个操作失败不影响其他操作，失败原因拼在 reply 里，actions[].ok = false
+        - LLM 不可用时返回 200 + 提示文案，不改行程
+        - 服务端不存对话记录，客户端带最近几轮 history（最多用 6 轮）
+        - 改完后客户端按 affected_item_ids 刷新，或直接重读整个行程
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [itinerary_id, message]
+              properties:
+                itinerary_id: { type: string, format: uuid }
+                message: { type: string, minLength: 1, maxLength: 300, example: "我今天累了不想玩了" }
+                day_index:
+                  type: integer
+                  nullable: true
+                  description: "用户正在看的那一天（1 起），「今天」「这天」指它"
+                history:
+                  type: array
+                  items:
+                    type: object
+                    required: [role, content]
+                    properties:
+                      role: { type: string, enum: [user, assistant] }
+                      content: { type: string }
+      responses:
+        "200":
+          description: "回复 + 执行结果"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reply: { type: string, example: "好的，第 2 天的安排都清空了，好好休息。" }
+                  actions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        op: { type: string, enum: [clear_day, remove, replace, shift_time] }
+                        ok: { type: boolean }
+                        item_id: { type: string, format: uuid, nullable: true }
+                        day: { type: integer, nullable: true }
+                        title: { type: string, nullable: true }
+                        new_title: { type: string, nullable: true, description: "仅 replace：换上的新地点" }
+                        message: { type: string, nullable: true, description: "失败原因" }
+                  affected_item_ids:
+                    type: array
+                    items: { type: string, format: uuid }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404":
+          description: "行程不存在或不是成员"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "message 为空或超过 300 字"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/rankings:
     get:
       tags: [Search]
