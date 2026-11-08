@@ -27,6 +27,9 @@ export type EventSpec = {
 export const BOOKING_ALARM_MIN = -2 * 24 * 60;
 const DEFAULT_DURATION_MIN = 60;
 
+/** 行程里用餐行的标题自己就带「午餐 · 店名」，这种不再加前缀，免得变成「用餐 · 午餐 · 店名」 */
+const MEAL_WORD = /^(早餐|早午餐|午餐|晚餐|夜宵|下午茶)/;
+
 /** 国内行程固定 UTC+8（中国不实行夏令时）；海外没有目的地时区信息，返回 null */
 export function destinationOffset(market: Market): { timeZone: string; offset: string } | null {
   return market === 'domestic' ? { timeZone: 'Asia/Shanghai', offset: '+08:00' } : null;
@@ -68,7 +71,7 @@ export function buildCalendarEvents(trip: CalendarTrip, items: ItineraryItem[]):
       const needsBooking = item.needs_ticket || item.needs_reservation;
       return {
         itemId: item.id,
-        title: item.kind === 'meal' ? `用餐 · ${item.title}` : item.title,
+        title: item.kind === 'meal' && !MEAL_WORD.test(item.title) ? `用餐 · ${item.title}` : item.title,
         startDate,
         endDate: endDate > startDate ? endDate : new Date(startDate.getTime() + DEFAULT_DURATION_MIN * 60_000),
         timeZone: tz?.timeZone,

@@ -57,6 +57,15 @@ describe('buildCalendarEvents', () => {
     expect(events[1].title).toBe('用餐 · 陈麻婆豆腐');
   });
 
+  it('用餐标题已经带「午餐 · 」「晚餐 · 」时不再加前缀', () => {
+    const events = buildCalendarEvents(domestic, [
+      item({ id: 'a', kind: 'meal', title: '午餐 · 上井日料' }),
+      item({ id: 'b', kind: 'meal', title: '晚餐 · 叶婆婆', sort_order: 1 }),
+      item({ id: 'c', kind: 'meal', title: '陈麻婆豆腐', sort_order: 2 }),
+    ]);
+    expect(events.map((e) => e.title)).toEqual(['午餐 · 上井日料', '晚餐 · 叶婆婆', '用餐 · 陈麻婆豆腐']);
+  });
+
   it('按天、按 sort_order 排序', () => {
     const events = buildCalendarEvents(domestic, [
       item({ id: 'd2', day_index: 2 }),
