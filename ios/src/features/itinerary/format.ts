@@ -17,6 +17,16 @@ export function groupByDay(items: ItineraryItem[]): ItineraryDay[] {
     .map(([dayIndex, list]) => ({ dayIndex, items: [...list].sort((a, b) => a.sort_order - b.sort_order) }));
 }
 
+/** 行程有内容时，把整天被清空（AI 对话「今天不想玩了」）的日子补回来，Day tab 不会消失 */
+export function withEmptyDays(days: ItineraryDay[], startDate: string, endDate: string): ItineraryDay[] {
+  if (days.length === 0) return days; // 整个行程都空：交给页面的空状态
+  const total = Math.round((parseISODate(endDate).getTime() - parseISODate(startDate).getTime()) / 86_400_000) + 1;
+  if (!Number.isFinite(total) || total <= 0) return days;
+  const byIndex = new Map(days.map((d) => [d.dayIndex, d]));
+  const last = Math.max(total, ...days.map((d) => d.dayIndex));
+  return Array.from({ length: last }, (_, i) => byIndex.get(i + 1) ?? { dayIndex: i + 1, items: [] });
+}
+
 /** "09:00:00" → "09:00" */
 export function formatTime(time: string | null): string | null {
   return time ? time.slice(0, 5) : null;
