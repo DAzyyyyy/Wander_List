@@ -85,6 +85,7 @@ describe('buildCalendarEvents', () => {
     expect(e.notes).toContain('🎫 需提前购票');
     expect(e.notes).toContain('📅 需提前预定');
     expect(e.notes).toContain('https://example.com/book');
+    expect(e.url).toBe('https://example.com/book');
   });
 
   it('不需要预订的没有提醒', () => {
@@ -112,15 +113,15 @@ describe('导航链接', () => {
   it('其他平台用 geo: 交给系统里的地图 App', () => {
     expect(navigationUrl('东京塔', '东京', 'other')).toBe(`geo:0,0?q=${encodeURIComponent('东京塔 东京')}`);
   });
-  it('导航链接放在备注里', () => {
+  it('备注里有导航链接；没有预订链接时 URL 栏填导航链接', () => {
     const [e] = buildCalendarEvents(domestic, [item({})]);
     expect(e.notes).toContain('导航：https://maps.apple.com/?q=');
+    expect(e.url).toContain('maps.apple.com');
   });
-  it('预订链接和导航链接都只放备注，事件不带 url 字段（设了会闪退）', () => {
+  it('有预订链接时 URL 栏仍是预订链接，导航链接只放备注', () => {
     const [e] = buildCalendarEvents(domestic, [item({ booking_url: 'https://example.com/book' })]);
-    expect(e.notes).toContain('预订链接：https://example.com/book');
+    expect(e.url).toBe('https://example.com/book');
     expect(e.notes).toContain('maps.apple.com');
-    expect('url' in e).toBe(false);
   });
 });
 

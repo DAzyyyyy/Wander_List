@@ -108,8 +108,7 @@ export async function exportTripToCalendar(tripId: string, trip: CalendarTrip, i
         ...(s.timeZone ? { timeZone: s.timeZone } : {}),
         location: s.location,
         notes: s.notes,
-        // 刻意不传 url：设了事件的 url 字段，真机上（iOS 27 + SDK 58）点导出会直接闪退（推断，没拿到崩溃日志），
-        // 预订链接和导航链接都在 notes 里
+        ...(s.url ? { url: s.url } : {}),
         alarms: s.alarms,
       });
       created += 1;
