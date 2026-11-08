@@ -24,6 +24,24 @@ export class CalendarError extends Error {
 export type ExportResult = { calendarTitle: string; created: number; failed: number };
 
 const COLOR = '#4F6BFF';
+
+// TODO(调试用，查完闪退删掉)：原生崩溃 try/catch 抓不到，也没有日志可看。
+// 每一步之前先把步骤名写进本地存储；App 被崩溃杀掉后，下次打开「导出日历」菜单就能读到停在哪一步。
+const TRACE_KEY = 'calendar-trace';
+async function trace(step: string): Promise<void> {
+  console.log('[calendar]', step);
+  await cacheStorage.setItem(TRACE_KEY, step).catch(() => {});
+}
+/** 上次导出没走完（崩溃）时返回停下的步骤，并清掉记录；正常结束返回 null */
+export async function takeCrashedCalendarStep(): Promise<string | null> {
+  try {
+    const step = await cacheStorage.getItem(TRACE_KEY);
+    await cacheStorage.removeItem(TRACE_KEY);
+    return step && step !== 'done' ? step : null;
+  } catch {
+    return null;
+  }
+}
 const mappingKey = (tripId: string) => `calendar-export:${tripId}`;
 
 async function loadLib(): Promise<CalendarLib> {
@@ -79,16 +97,21 @@ export async function exportTripToCalendar(tripId: string, trip: CalendarTrip, i
   const specs = buildCalendarEvents(trip, items);
   if (specs.length === 0) throw new CalendarError('NO_EVENTS');
 
+  await trace('1 加载日历库');
   const Calendar = await loadLib();
+  await trace('2 请求日历权限');
   await ensurePermission(Calendar);
 
+  await trace('3 删除上次导出的日历');
   await deleteMappedCalendar(Calendar, tripId).catch((e) => console.warn('delete old calendar failed', e));
 
+  await trace('4 读取已有日历和账户');
   const existing = await Calendar.getCalendars(Calendar.EntityTypes.EVENT);
   const source = pickSource(Calendar, existing);
   if (!source) throw new CalendarError('NO_SOURCE');
 
   const title = calendarTitle(trip.title);
+  await trace('5 创建日历');
   const calendar = await Calendar.createCalendar({
     title,
     color: COLOR,
@@ -100,6 +123,7 @@ export async function exportTripToCalendar(tripId: string, trip: CalendarTrip, i
   let created = 0;
   let failed = 0;
   for (const s of specs) {
+    await trace(`6 创建第 ${created + failed + 1}/${specs.length} 个事件（${s.title}）`);
     try {
       await calendar.createEvent({
         title: s.title,
@@ -117,6 +141,7 @@ export async function exportTripToCalendar(tripId: string, trip: CalendarTrip, i
       console.warn('createEvent failed', s.itemId, e);
     }
   }
+  await trace('done');
   return { calendarTitle: title, created, failed };
 }
 

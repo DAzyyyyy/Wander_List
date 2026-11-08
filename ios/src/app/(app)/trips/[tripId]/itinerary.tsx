@@ -28,7 +28,7 @@ import { loadItinerary } from '@/features/itinerary/api';
 import { config } from '@/core/config';
 import { supabase } from '@/core/supabase/client';
 import { dayDateLabel, groupByDay, nextStopHint } from '@/features/itinerary/format';
-import { CalendarError, deleteTripCalendar, exportTripToCalendar } from '@/features/calendar/exportCalendar';
+import { CalendarError, deleteTripCalendar, exportTripToCalendar, takeCrashedCalendarStep } from '@/features/calendar/exportCalendar';
 import { ACTION_LABEL, canEditCard, menuActions, replanErrorOverride } from '@/features/itinerary/editable';
 import { HeaderMenu } from '@/features/itinerary/HeaderMenu';
 import { TimePickerSheet } from '@/features/itinerary/TimePickerSheet';
@@ -135,8 +135,14 @@ export default function ItineraryScreen() {
   }, [day, cardIndex]);
 
   // 导出日历（Task 3.7）：每个 trip 一个独立日历，可一键删除
-  function openCalendarMenu() {
+  async function openCalendarMenu() {
     if (state.status !== 'ready') return;
+    // TODO(调试用，查完闪退删掉)：上次导出如果崩了，告诉用户停在哪一步
+    const crashed = await takeCrashedCalendarStep();
+    if (crashed) Alert.alert('上次导出日历闪退了', `停在这一步：
+${crashed}
+
+请截图发给开发者。`);
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
         { title: '日历', options: ['导出到系统日历', '删除已导出的日历', '取消'], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
@@ -264,7 +270,7 @@ export default function ItineraryScreen() {
             items={[
               { icon: 'pricetags-outline', label: '机票酒店比价', onPress: () => router.push({ pathname: '/trips/[tripId]/compare', params: { tripId } }) },
               { icon: 'wallet-outline', label: '预算预览', onPress: () => router.push({ pathname: '/trips/[tripId]/preview', params: { tripId, from: 'itinerary' } }) },
-              { icon: 'calendar-outline', label: '导出日历', onPress: openCalendarMenu },
+              { icon: 'calendar-outline', label: '导出日历', onPress: () => void openCalendarMenu() },
               { icon: 'trophy-outline', label: '景点餐厅榜单', onPress: () => router.push(`/trips/${tripId}/rankings` as Href) },
               { icon: 'map-outline', label: '查看地图', onPress: () => router.push(`/trips/${tripId}/map?day=${day?.dayIndex ?? 1}` as Href) },
               // 成员 / 邀请码 / 记账入口在 D 的成员页
