@@ -1,0 +1,83 @@
+// Home 的「进行中的行程」卡片：左边封面（第一个景点的图），右边标题 / 状态 / 日期 / 两个入口。
+import { useRouter, type Href } from 'expo-router';
+import { useState } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { cardShadow, colors, radius, space, typography, WLButton, WLTag } from '@/core/design-system';
+import type { Trip } from '@/core/models';
+import { tripStatusLabel, tripSubtitle } from '@/features/home/formatTrip';
+import type { PhotoSource } from '@/features/itinerary/photo';
+
+export function HomeTripCard({ trip, photo }: { trip: Trip; photo: PhotoSource | null }) {
+  const router = useRouter();
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const showPhoto = photo && photo.uri !== failedUri;
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.cover}>
+        <Text style={styles.coverEmoji}>🏞️</Text>
+        {showPhoto ? (
+          <Image
+            source={{ uri: photo.uri, headers: photo.headers }}
+            style={styles.coverImage}
+            resizeMode="cover"
+            onError={() => setFailedUri(photo.uri)}
+          />
+        ) : null}
+      </View>
+      <View style={styles.body}>
+        <View style={styles.header}>
+          <Text style={styles.title} numberOfLines={1}>
+            {trip.title}
+          </Text>
+          <WLTag label={tripStatusLabel(trip.status)} tone={trip.status === 'ongoing' ? 'danger' : 'neutral'} />
+        </View>
+        <Text style={styles.subtitle} numberOfLines={2}>
+          {tripSubtitle(trip)}
+        </Text>
+        <View style={styles.actions}>
+          <WLButton
+            label="打开行程"
+            onPress={() => router.push(`/trips/${trip.id}/itinerary` as Href)}
+            style={styles.action}
+          />
+          <WLButton
+            label="机票 / 酒店"
+            variant="secondary"
+            onPress={() => router.push(`/trips/${trip.id}/compare` as Href)}
+            style={styles.action}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    flexDirection: 'row',
+    gap: space.md,
+    padding: space.sm,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    ...cardShadow,
+  },
+  cover: {
+    width: 112,
+    alignSelf: 'stretch',
+    minHeight: 132,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coverEmoji: { fontSize: 36 },
+  coverImage: { ...StyleSheet.absoluteFill },
+  body: { flex: 1, gap: space.xs, paddingVertical: space.xs, paddingRight: space.xs },
+  header: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  title: { ...typography.heading, color: colors.ink, flex: 1 },
+  subtitle: { ...typography.caption, color: colors.inkSecondary },
+  actions: { flexDirection: 'row', gap: space.xs, marginTop: 'auto', paddingTop: space.sm },
+  action: { flex: 1, paddingHorizontal: space.xs },
+});

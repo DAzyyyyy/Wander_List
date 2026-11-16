@@ -31,25 +31,30 @@
 
 ```ts
 // ios/src/core/design-system/tokens.ts
+// v3 水墨主题：石板蓝灰 + 米色纸张底。surface 是卡片/弹层/输入框底色，比页面 bg 亮一档。
 export const colors = {
-  primary: '#4F6BFF',
-  primaryPressed: '#3B52E0',
-  primarySoft: '#E9ECFF',
-  primaryGradientFrom: '#4E91FE',
-  primaryGradientTo: '#4F6BFF',
-  ink: '#1A1A2E',
-  inkSecondary: '#6B6B7A',
-  inkTertiary: '#A6A6B3',
-  bg: '#FFFFFF',
-  bgMuted: '#F4F7FE',
-  border: '#EDEDF2',
-  danger: '#FF3B30',
-  dangerSoft: '#FFEBE9',
-  success: '#2FB380',
-  successSoft: '#E6F7EF',
-  warning: '#FFB020',
+  primary: '#5B6F80',
+  primaryPressed: '#485A69',
+  primarySoft: '#E2E8ED',
+  primaryGradientFrom: '#7D909F',
+  primaryGradientTo: '#5B6F80',
+  ink: '#2A2F36',
+  inkSecondary: '#6D7076',
+  inkTertiary: '#A29E96',
+  bg: '#F6F1E9',
+  surface: '#FCFAF6',
+  bgMuted: '#EEE8DD',
+  border: '#E3DCCF',
+  danger: '#C4604C',
+  dangerSoft: '#F6E2DC',
+  success: '#5E8C6A',
+  successSoft: '#E1EDE4',
+  warning: '#D9A441',
+  white: '#FFFFFF',
 } as const;
 ```
+
+> **v3 改版（UI 更新）**：主题色从靛蓝紫改为水墨风的石板蓝灰，页面背景改米色；卡片等浮起的面用新增的 `color.surface`。上方表格里的色值以这段代码为准。底部导航栏新增 首页 / 行程 / 收藏 三个 tab，行程详情等页面盖住 tab 栏。
 
 > **范围已拍板**：效果图本身是**深藏青背景**的营销 Hero 图，但 A/D 已确认 App 实际界面**不跟着做深色主题**——沿用 `screens.md` 的浅色 UI（白底卡片），只把"主色"从橙换成了效果图里的蓝紫色。下面所有组件实现都按"浅色背景 + 蓝色主题色"走。
 

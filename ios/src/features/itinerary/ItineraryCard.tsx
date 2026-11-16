@@ -10,7 +10,7 @@ import type { PhotoSource } from './photo';
 
 const KIND_STYLE: Record<ItineraryItemKind, { emoji: string; label: string; bg: string }> = {
   poi: { emoji: '📍', label: '景点', bg: colors.primarySoft },
-  meal: { emoji: '🍜', label: '用餐', bg: '#FFF3E0' },
+  meal: { emoji: '🍜', label: '用餐', bg: '#F6EAD9' },
   transit: { emoji: '🚇', label: '交通', bg: colors.bgMuted },
   lodging: { emoji: '🏨', label: '住宿', bg: colors.successSoft },
   free: { emoji: '☕', label: '自由活动', bg: colors.bgMuted },
@@ -137,7 +137,7 @@ function Badge({ label }: { label: string }) {
 const styles = StyleSheet.create({
   card: {
     flex: 1, // 填满 FlipCard 包装层的高度
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.border,
@@ -182,7 +182,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
-    backgroundColor: 'rgba(244,247,254,0.82)',
+    backgroundColor: 'rgba(246,241,233,0.82)',
   },
   pendingText: { ...typography.caption, color: colors.inkSecondary },
   badges: { position: 'absolute', left: space.md, top: space.md, gap: space.xs, alignItems: 'flex-start' },

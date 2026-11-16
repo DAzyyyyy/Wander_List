@@ -130,7 +130,7 @@ const styles = StyleSheet.create({
     paddingBottom: space.sm,
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surface,
   },
   footerMain: { flex: 1 },
 });

@@ -153,7 +153,7 @@ const styles = StyleSheet.create({
   input: {
     ...typography.body,
     color: colors.ink,
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surface,
     borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: colors.border,

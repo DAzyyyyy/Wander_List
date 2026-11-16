@@ -94,7 +94,7 @@ const styles = StyleSheet.create({
     padding: space.md,
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surface,
   },
   error: { ...typography.caption, color: colors.danger, textAlign: 'center' },
   savedTip: { ...typography.caption, color: colors.success, textAlign: 'center' },

@@ -2,22 +2,24 @@
 // 拍板后才能改这个文件；改之前先改 md 再同步过来，不要反着来。
 
 export const colors = {
-  primary: '#4F6BFF',
-  primaryPressed: '#3B52E0',
-  primarySoft: '#E9ECFF',
-  primaryGradientFrom: '#4E91FE',
-  primaryGradientTo: '#4F6BFF',
-  ink: '#1A1A2E',
-  inkSecondary: '#6B6B7A',
-  inkTertiary: '#A6A6B3',
-  bg: '#FFFFFF',
-  bgMuted: '#F4F7FE',
-  border: '#EDEDF2',
-  danger: '#FF3B30',
-  dangerSoft: '#FFEBE9',
-  success: '#2FB380',
-  successSoft: '#E6F7EF',
-  warning: '#FFB020',
+  // 水墨主题：石板蓝灰 + 米色纸张底
+  primary: '#5B6F80',
+  primaryPressed: '#485A69',
+  primarySoft: '#E2E8ED',
+  primaryGradientFrom: '#7D909F',
+  primaryGradientTo: '#5B6F80',
+  ink: '#2A2F36',
+  inkSecondary: '#6D7076',
+  inkTertiary: '#A29E96',
+  bg: '#F6F1E9', // 页面背景（米色纸张）
+  surface: '#FCFAF6', // 卡片 / 弹层 / 输入框底色（比页面背景亮一档）
+  bgMuted: '#EEE8DD',
+  border: '#E3DCCF',
+  danger: '#C4604C',
+  dangerSoft: '#F6E2DC',
+  success: '#5E8C6A',
+  successSoft: '#E1EDE4',
+  warning: '#D9A441',
   white: '#FFFFFF',
 } as const;
 

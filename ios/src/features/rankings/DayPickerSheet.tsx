@@ -72,10 +72,10 @@ export function DayPickerSheet({ visible, title, options, onPick, onCancel, show
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(26,26,46,0.35)' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(42,47,54,0.35)' },
   sheet: {
     maxHeight: '70%',
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surface,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     paddingTop: space.lg,

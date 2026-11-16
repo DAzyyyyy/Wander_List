@@ -141,7 +141,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.sm + 2,
     paddingVertical: space.xs + 1,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(26,26,46,0.78)',
+    backgroundColor: 'rgba(42,47,54,0.78)',
   },
   labelText: { ...typography.caption, color: colors.white },
 });

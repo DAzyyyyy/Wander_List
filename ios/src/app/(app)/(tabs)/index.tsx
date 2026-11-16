@@ -8,23 +8,20 @@ import {
   radius,
   space,
   typography,
-  WLButton,
-  WLCard,
   WLEmptyState,
   WLLoadingState,
-  WLTag,
 } from '@/core/design-system';
 import type { Market } from '@/core/models';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { tripStatusLabel, tripSubtitle } from '@/features/home/formatTrip';
 import { displayNameOf, greetingFor } from '@/features/home/greeting';
+import { HomeTripCard } from '@/features/home/HomeTripCard';
 import { MarketEntryCard } from '@/features/home/MarketEntryCard';
-import { useActiveTrips } from '@/features/home/useActiveTrips';
+import { useLatestTrip } from '@/features/home/useLatestTrip';
 
 export default function HomeScreen() {
   const router = useRouter();
   const { session, profile } = useAuth();
-  const { trips, loading, refreshing, error, refresh } = useActiveTrips();
+  const { trip, photo, loading, refreshing, error, refresh } = useLatestTrip();
 
   const name = displayNameOf(profile, session?.user.email);
   const greeting = greetingFor(new Date().getHours());
@@ -32,18 +29,15 @@ export default function HomeScreen() {
   const startTrip = (market: Market) => router.push({ pathname: '/trips/new', params: { market } });
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}
       >
-        <View style={styles.header}>
-          <View style={styles.headerText}>
-            <Text style={styles.greeting} numberOfLines={2}>
-              {greeting}
-              {name ? `，${name}` : ''}
-            </Text>
-            <Text style={styles.question}>最近要去哪儿？</Text>
+        <View style={styles.topBar}>
+          <View style={styles.brand}>
+            <Ionicons name="triangle" size={20} color={colors.primary} />
+            <Text style={styles.brandText}>WanderList</Text>
           </View>
           <Pressable
             accessibilityRole="button"
@@ -51,54 +45,48 @@ export default function HomeScreen() {
             onPress={() => router.push('/profile')}
             style={({ pressed }) => [styles.profileButton, pressed && styles.pressed]}
           >
-            <Ionicons name="person" size={22} color={colors.white} />
+            <Ionicons name="person" size={20} color={colors.primary} />
           </Pressable>
+        </View>
+
+        <View style={styles.hero}>
+          <View style={styles.heroCircleBig} />
+          <View style={styles.heroCircleSmall} />
+          <Text style={styles.greeting} numberOfLines={2}>
+            {greeting}
+            {name ? `，${name}` : ''}
+          </Text>
+          <Text style={styles.question}>下一站，想去哪里？</Text>
+          <View style={styles.heroAccent} />
         </View>
 
         <View style={styles.entries}>
           <MarketEntryCard emoji="🏯" title="国内" caption="高铁、自驾、周末游" onPress={() => startTrip('domestic')} />
-          <MarketEntryCard emoji="✈️" title="国外" caption="机票、签证、跨时区" onPress={() => startTrip('overseas')} />
+          <MarketEntryCard emoji="✈️" title="国外" tone="sand" caption="机票、签证、跨时区" onPress={() => startTrip('overseas')} />
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>进行中的行程</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="查看全部行程"
+            onPress={() => router.navigate('/trips' as Href)}
+            style={styles.sectionHeader}
+          >
+            <Text style={styles.sectionTitle}>进行中的行程</Text>
+            <Ionicons name="chevron-forward" size={20} color={colors.inkTertiary} />
+          </Pressable>
           {loading ? (
             <WLLoadingState message="正在加载行程…" />
           ) : error ? (
             <WLEmptyState emoji="📡" title={error} actionLabel="重试" onAction={refresh} />
-          ) : trips.length === 0 ? (
+          ) : !trip ? (
             <WLEmptyState
               emoji="🧳"
               title="还没有进行中的行程"
               message="选上面的国内或国外，几分钟排好一趟旅行"
             />
           ) : (
-            <View style={styles.tripList}>
-              {trips.map((trip) => (
-                <WLCard key={trip.id}>
-                  <View style={styles.tripHeader}>
-                    <Text style={styles.tripTitle} numberOfLines={1}>
-                      {trip.title}
-                    </Text>
-                    <WLTag label={tripStatusLabel(trip.status)} tone={trip.status === 'ongoing' ? 'primary' : 'neutral'} />
-                  </View>
-                  <Text style={styles.tripSubtitle}>{tripSubtitle(trip)}</Text>
-                  <View style={styles.tripActions}>
-                    <WLButton
-                      label="查看行程"
-                      variant="secondary"
-                      onPress={() => router.push(`/trips/${trip.id}/itinerary` as Href)}
-                      style={styles.tripAction}
-                    />
-                    <WLButton
-                      label="机票 / 酒店"
-                      onPress={() => router.push(`/trips/${trip.id}/compare` as Href)}
-                      style={styles.tripAction}
-                    />
-                  </View>
-                </WLCard>
-              ))}
-            </View>
+            <HomeTripCard trip={trip} photo={photo} />
           )}
         </View>
 
@@ -127,28 +115,53 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space.md, gap: space.lg, paddingBottom: space.xl },
-  header: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingTop: space.sm },
-  headerText: { flex: 1, gap: space.xs },
+  topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  brandText: { ...typography.heading, color: colors.ink },
   profileButton: {
-    width: 48,
-    height: 48,
+    width: 40,
+    height: 40,
     borderRadius: radius.pill,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pressed: { opacity: 0.7 },
-  greeting: { ...typography.title, color: colors.ink },
-  question: { ...typography.body, color: colors.inkSecondary },
+  hero: {
+    overflow: 'hidden',
+    borderRadius: radius.lg,
+    backgroundColor: colors.primary,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.xl,
+    gap: space.sm,
+  },
+  heroCircleBig: {
+    position: 'absolute',
+    right: -40,
+    top: -50,
+    width: 180,
+    height: 180,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primaryGradientFrom,
+    opacity: 0.45,
+  },
+  heroCircleSmall: {
+    position: 'absolute',
+    right: 50,
+    bottom: -60,
+    width: 120,
+    height: 120,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primaryGradientFrom,
+    opacity: 0.3,
+  },
+  greeting: { ...typography.title, color: colors.white },
+  question: { ...typography.body, color: colors.white, opacity: 0.9 },
+  heroAccent: { width: 44, height: 3, borderRadius: 2, backgroundColor: colors.danger },
   entries: { flexDirection: 'row', gap: space.md },
   section: { gap: space.md },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sectionTitle: { ...typography.heading, color: colors.ink },
-  tripList: { gap: space.md },
-  tripHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  tripTitle: { ...typography.heading, color: colors.ink, flex: 1 },
-  tripSubtitle: { ...typography.caption, color: colors.inkSecondary, marginTop: space.xs },
-  tripActions: { flexDirection: 'row', gap: space.sm, marginTop: space.md },
-  tripAction: { flex: 1 },
   devLinks: { gap: space.sm, paddingTop: space.md, borderTopWidth: 1, borderTopColor: colors.border },
   devTitle: { ...typography.caption, color: colors.inkTertiary },
   devLink: { ...typography.body, color: colors.primary },

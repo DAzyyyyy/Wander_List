@@ -92,7 +92,7 @@ export default function TripMembersScreen() {
           <Text selectable style={styles.inviteCode}>{trip.invite_code}</Text>
           <View accessibilityLabel={`邀请码二维码 ${trip.invite_code}`} style={styles.qrWrap}>
             <QRCode
-              backgroundColor={colors.bg}
+              backgroundColor={colors.surface}
               color={colors.ink}
               size={156}
               value={`wanderlist://trips/join?code=${encodeURIComponent(trip.invite_code)}`}
