@@ -208,7 +208,7 @@ export default function SettlementScreen() {
 
 const styles = StyleSheet.create({
   container: { padding: space.lg, gap: space.md, paddingBottom: space.xxl, backgroundColor: colors.bgMuted, flexGrow: 1 },
-  shareCard: { backgroundColor: colors.bg, borderRadius: radius.lg, padding: space.lg, gap: space.md },
+  shareCard: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.lg, gap: space.md },
   tripTitle: { ...typography.heading, color: colors.ink, textAlign: 'center' },
   hero: { alignItems: 'center', gap: space.sm, paddingVertical: space.lg },
   emoji: { fontSize: 42 },

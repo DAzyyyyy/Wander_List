@@ -65,7 +65,7 @@ export function WLCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: space.md,
     borderWidth: 1,

@@ -208,7 +208,7 @@ const styles = StyleSheet.create({
   input: {
     ...typography.body,
     color: colors.ink,
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surface,
     borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: colors.border,
@@ -231,7 +231,7 @@ const styles = StyleSheet.create({
     padding: space.md,
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surface,
   },
   error: { ...typography.caption, color: colors.danger, textAlign: 'center' },
 });

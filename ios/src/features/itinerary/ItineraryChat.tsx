@@ -138,7 +138,7 @@ const styles = StyleSheet.create({
   panel: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surface,
   },
   panelExpanded: { flex: 0.9 }, // 和卡片区（flex 1）大约对半分，卡片稍大一点
   header: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xs },

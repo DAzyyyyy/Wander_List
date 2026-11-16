@@ -192,7 +192,7 @@ const styles = StyleSheet.create({
   title: { ...typography.title, color: colors.ink },
   subtitle: { ...typography.caption, color: colors.inkSecondary },
   card: {
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.border,

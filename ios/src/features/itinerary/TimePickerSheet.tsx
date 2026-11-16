@@ -73,9 +73,9 @@ export function TimePickerSheet({ visible, title, initial, onCancel, onConfirm }
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(26,26,46,0.35)' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(42,47,54,0.35)' },
   sheet: {
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surface,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     paddingBottom: space.xl,

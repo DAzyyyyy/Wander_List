@@ -264,7 +264,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.7 },
   error: { ...typography.caption, color: colors.danger },
   card: {
-    backgroundColor: colors.bg,
+    backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: space.md,
     borderWidth: 1,

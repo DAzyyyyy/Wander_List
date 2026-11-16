@@ -356,7 +356,7 @@ function distanceLabel(meters: number): string {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bgMuted },
   container: { padding: space.lg, paddingBottom: space.xxl, gap: space.md },
-  notice: { backgroundColor: colors.bg, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.warning, padding: space.md },
+  notice: { backgroundColor: colors.surface, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.warning, padding: space.md },
   noticeText: { ...typography.caption, color: colors.warning },
   tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   filterTitle: { ...typography.body, fontWeight: '600', color: colors.ink, marginBottom: space.md },
