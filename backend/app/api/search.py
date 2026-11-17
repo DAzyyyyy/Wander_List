@@ -7,6 +7,7 @@ from app.auth import current_user
 from app.supabase_client import get_supabase
 from providers.flight import DeepLinkFlightProvider
 from providers.hotel import DeepLinkHotelProvider
+from providers.iata import search_airports
 from providers.models import Quote
 
 router = APIRouter(tags=["Search"])
@@ -83,6 +84,16 @@ def _hotel_quote_to_api(q: Quote) -> dict:
         "deep_link": q.deep_link,
         "web_fallback": q.web_fallback,
     }
+
+
+@router.get("/search/airports")
+async def search_airports_endpoint(
+    q: str = Query(min_length=1),
+    user_id: str = Depends(current_user),
+) -> dict:
+    # 真机测试反馈：机票搜索框之前只能直接输三字码（JFK/EWR），现在按地名模糊搜，
+    # 一个城市命中多个机场的话全部返回，iOS 那边做成候选列表让用户选（见 providers/iata.py）。
+    return {"airports": search_airports(q)}
 
 
 @router.get("/search/flights")

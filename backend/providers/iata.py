@@ -78,6 +78,26 @@ _OVERSEAS_CITY_TO_IATA: dict[str, str] = {
 _CITY_TO_IATA: dict[str, str] = {**_DOMESTIC_CITY_TO_IATA, **_OVERSEAS_CITY_TO_IATA}
 _DOMESTIC_CODES: set[str] = set(_DOMESTIC_CITY_TO_IATA.values())
 
+# 上面两个表给 city_to_iata() 用，一个城市只要一个"默认机场"。真机测试反馈：输入框不该强制
+# 用户直接打三字码，要能按地名模糊搜、一个城市可能有多个机场要列出来给用户挑（纽约
+# JFK/EWR/LGA 这种）。这两个表只覆盖 demo 会提到的几个大城市，不是完整数据库。
+_OVERSEAS_CITY_EN_NAMES: dict[str, str] = {
+    "东京": "Tokyo", "大阪": "Osaka", "首尔": "Seoul", "巴黎": "Paris", "伦敦": "London",
+    "纽约": "New York", "洛杉矶": "Los Angeles", "新加坡": "Singapore", "曼谷": "Bangkok",
+    "悉尼": "Sydney",
+}
+_CN_CITY_TO_CODE: dict[str, str] = {
+    **_DOMESTIC_CITY_TO_IATA,
+    **{cn: _OVERSEAS_CITY_TO_IATA[cn] for cn in _OVERSEAS_CITY_EN_NAMES},
+}
+_EXTRA_AIRPORTS: dict[str, list[str]] = {
+    "北京": ["PKX"],
+    "上海": ["SHA"],
+    "东京": ["HND"],
+    "伦敦": ["LGW"],
+    "纽约": ["EWR", "LGA"],
+}
+
 
 def city_to_iata(city: str) -> str | None:
     return _CITY_TO_IATA.get(city.strip())
@@ -85,3 +105,51 @@ def city_to_iata(city: str) -> str | None:
 
 def is_domestic_iata(code: str) -> bool:
     return code.upper() in _DOMESTIC_CODES
+
+
+def search_airports(query: str, limit: int = 8) -> list[dict]:
+    """按地名（中文/英文）或机场码模糊搜索候选机场，给前端的地名输入框用。
+
+    跟 city_to_iata() 不一样：那个是精确匹配、一个城市只给一个默认机场；这个是子串模糊
+    匹配，同一个城市命中会把 _EXTRA_AIRPORTS 里的其他机场也一起返回，让用户自己挑
+    （比如搜"纽约"会同时给 JFK/EWR/LGA 三个）。
+    """
+    q = query.strip().lower()
+    if not q:
+        return []
+
+    seen: set[str] = set()
+    results: list[dict] = []
+
+    def _add(code: str, city_cn: str) -> None:
+        if code in seen:
+            return
+        seen.add(code)
+        results.append(
+            {
+                "code": code,
+                "city": city_cn,
+                "city_en": _OVERSEAS_CITY_EN_NAMES.get(city_cn),
+                "domestic": code in _DOMESTIC_CODES,
+            }
+        )
+
+    for city_cn, code in _CN_CITY_TO_CODE.items():
+        city_en = _OVERSEAS_CITY_EN_NAMES.get(city_cn, "")
+        extras = _EXTRA_AIRPORTS.get(city_cn, [])
+
+        if q in city_cn.lower() or q in city_en.lower():
+            # 按地名搜：这个城市所有机场都给，用户自己挑
+            _add(code, city_cn)
+            for extra_code in extras:
+                _add(extra_code, city_cn)
+            continue
+
+        # 按机场码搜：只给命中的那一个，不连带同城其他机场
+        if q in code.lower():
+            _add(code, city_cn)
+        for extra_code in extras:
+            if q in extra_code.lower():
+                _add(extra_code, city_cn)
+
+    return results[:limit]
