@@ -11,6 +11,11 @@ def test_overseas_city_lookup_cn_and_en():
     assert city_to_iata("Tokyo") == "NRT"
 
 
+def test_domestic_city_lookup_in_english():
+    assert city_to_iata("Beijing") == "PEK"
+    assert city_to_iata("Shanghai") == "PVG"
+
+
 def test_unknown_city_returns_none():
     assert city_to_iata("不存在的地方") is None
 
@@ -41,7 +46,13 @@ def test_search_airports_english_substring_matches_city():
 
 def test_search_airports_single_airport_city():
     results = search_airports("成都")
-    assert results == [{"code": "CTU", "city": "成都", "city_en": None, "domestic": True}]
+    assert results == [{"code": "CTU", "city": "成都", "city_en": "Chengdu", "domestic": True}]
+
+
+def test_search_airports_domestic_english_returns_all_city_airports():
+    results = search_airports("Beijing")
+    assert {r["code"] for r in results} == {"PEK", "PKX"}
+    assert all(r["domestic"] is True for r in results)
 
 
 def test_search_airports_matches_by_code():

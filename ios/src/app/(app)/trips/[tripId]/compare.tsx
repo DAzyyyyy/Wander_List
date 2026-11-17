@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Platform, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -14,10 +14,11 @@ import {
 import {
   bestValueHotelIndex, cheapestPricedIndex, destinationIata, priceLabel, providerLabel,
 } from '@/features/price-compare/format';
-import { normalizeAirportCode, validAirportCode } from '@/features/price-compare/airport';
+import { validAirportCode } from '@/features/price-compare/airport';
 import {
   getSavedDepartureAirport, saveDepartureAirport,
 } from '@/features/price-compare/departureAirportStorage';
+import { AirportSearchField } from '@/features/price-compare/AirportSearchField';
 import { openQuoteLink, type QuoteLink } from '@/features/price-compare/openQuoteLink';
 import { hotelBasePayload } from '@/features/price-compare/selection';
 import { PageHeader } from '@/features/profile/PageHeader';
@@ -205,31 +206,25 @@ export default function CompareScreen() {
           <WLCard>
             <Text style={styles.filterTitle}>{trip?.destination_city ?? '目的地'} · {trip?.start_date ?? ''}</Text>
             <View style={styles.airports}>
-              <View style={styles.airportField}>
-                <Text style={styles.fieldLabel}>出发机场（自动记住）</Text>
-                <TextInput
-                  value={from}
-                  onChangeText={(value) => setFrom(normalizeAirportCode(value))}
-                  autoCapitalize="characters"
-                  autoCorrect={false}
-                  maxLength={3}
-                  placeholder="例如 PVG"
-                  style={styles.input}
-                />
+              <AirportSearchField
+                label="出发城市或机场（自动记住）"
+                value={from}
+                onChange={setFrom}
+                placeholder="例如：北京、Beijing 或 PEK"
+              />
+              <View style={styles.routeConnector}>
+                <View style={styles.routeLine} />
+                <View style={styles.routeIcon}>
+                  <Text style={styles.arrow}>↓</Text>
+                </View>
+                <View style={styles.routeLine} />
               </View>
-              <Text style={styles.arrow}>→</Text>
-              <View style={styles.airportField}>
-                <Text style={styles.fieldLabel}>到达机场</Text>
-                <TextInput
-                  value={to}
-                  onChangeText={(value) => setTo(value.replace(/[^a-z]/gi, '').toUpperCase().slice(0, 3))}
-                  autoCapitalize="characters"
-                  autoCorrect={false}
-                  maxLength={3}
-                  placeholder="NRT"
-                  style={styles.input}
-                />
-              </View>
+              <AirportSearchField
+                label="到达城市或机场"
+                value={to}
+                onChange={setTo}
+                placeholder="例如：东京、Tokyo 或 NRT"
+              />
             </View>
             <WLButton label="重新查价" variant="secondary" onPress={() => runSearch('flight')} style={styles.searchButton} />
           </WLCard>
@@ -360,11 +355,11 @@ const styles = StyleSheet.create({
   noticeText: { ...typography.caption, color: colors.warning },
   tabs: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   filterTitle: { ...typography.body, fontWeight: '600', color: colors.ink, marginBottom: space.md },
-  airports: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm },
-  airportField: { flex: 1 },
-  fieldLabel: { ...typography.caption, color: colors.inkSecondary, marginBottom: space.xs },
-  input: { ...typography.heading, color: colors.ink, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: space.sm, textAlign: 'center' },
-  arrow: { ...typography.heading, color: colors.inkSecondary, paddingBottom: space.sm },
+  airports: { gap: space.xs },
+  routeConnector: { height: 24, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg },
+  routeLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+  routeIcon: { width: 28, height: 24, alignItems: 'center', justifyContent: 'center' },
+  arrow: { ...typography.body, color: colors.primary, fontWeight: '700' },
   searchButton: { marginTop: space.md },
   cardHeader: { flexDirection: 'row', gap: space.md, marginBottom: space.md },
   grow: { flex: 1, gap: space.xs },
