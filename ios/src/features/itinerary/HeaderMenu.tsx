@@ -9,6 +9,7 @@ export type HeaderMenuItem = {
   icon: keyof typeof Ionicons.glyphMap;
   label: string;
   onPress: () => void;
+  destructive?: boolean; // 删除类操作：图标和圆圈用 danger 色
 };
 
 const CIRCLE = 44;
@@ -109,9 +110,9 @@ export function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
                     accessibilityRole="button"
                     accessibilityLabel={item.label}
                     onPress={() => close(item.onPress)}
-                    style={({ pressed }) => [styles.circle, pressed && styles.circlePressed]}
+                    style={({ pressed }) => [styles.circle, item.destructive && styles.circleDanger, pressed && styles.circlePressed]}
                   >
-                    <Ionicons name={item.icon} size={22} color={colors.primary} />
+                    <Ionicons name={item.icon} size={22} color={item.destructive ? colors.danger : colors.primary} />
                   </Pressable>
                 </Animated.View>
               );
@@ -136,6 +137,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     ...cardShadow,
   },
+  circleDanger: { backgroundColor: colors.dangerSoft },
   circlePressed: { backgroundColor: colors.primarySoft },
   label: {
     paddingHorizontal: space.sm + 2,

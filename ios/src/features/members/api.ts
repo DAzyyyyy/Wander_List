@@ -26,3 +26,8 @@ export async function getTripMembers(tripId: string): Promise<TripMember[]> {
 export async function leaveTrip(tripId: string): Promise<void> {
   await api.delete(`/api/trips/${tripId}/members/me`);
 }
+
+/** 删除整个行程（仅创建者；级联删除行程项、成员、账单，不可恢复） */
+export async function deleteTrip(tripId: string): Promise<void> {
+  await api.delete(`/api/trips/${tripId}`);
+}

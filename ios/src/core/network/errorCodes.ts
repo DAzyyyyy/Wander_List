@@ -4,6 +4,7 @@
 export const ERROR_CODES = [
   'UNAUTHENTICATED',
   'NOT_TRIP_MEMBER',
+  'NOT_TRIP_OWNER',
   'NOT_FOUND',
   'INVALID_CODE',
   'ALREADY_MEMBER',
@@ -31,6 +32,7 @@ export type ErrorCode = (typeof ERROR_CODES)[number] | ClientErrorCode;
 export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   UNAUTHENTICATED: '登录已过期，请重新登录',
   NOT_TRIP_MEMBER: '你还不是这个行程的成员',
+  NOT_TRIP_OWNER: '只有行程创建者可以删除行程',
   NOT_FOUND: '内容不存在或已被删除',
   INVALID_CODE: '邀请码不存在，检查一下再试',
   ALREADY_MEMBER: '你已经在这个行程里了',

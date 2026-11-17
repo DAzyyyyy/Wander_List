@@ -42,6 +42,8 @@ import { poiPhotoSource } from '@/features/itinerary/photo';
 import { useDayTransition } from '@/features/itinerary/useDayTransition';
 import { formatCachedAgo, type LoadResult } from '@/features/itinerary/offlineCache';
 import { PageHeader } from '@/features/profile/PageHeader';
+import { useAuth } from '@/features/auth/AuthProvider';
+import { deleteTrip } from '@/features/members/api';
 
 const SIDE_PADDING = space.lg;
 const CARD_GAP = space.md;
@@ -64,6 +66,7 @@ export default function ItineraryScreen() {
   const [pendingId, setPendingId] = useState<string | null>(null); // 正在一键修改的 item；同一时间只允许一个，避免同日时间互相踩
   const slots = useRef<Record<string, string>>({}); // 换掉的新 item 沿用旧 item 的 key，列表里才是「原地翻转」而不是销毁重建
   const toast = useToast();
+  const { session } = useAuth();
   const [timeTarget, setTimeTarget] = useState<ItineraryItem | null>(null); // 正在调整时间的 item
   const [chatOpen, setChatOpen] = useState(false); // 下半屏的 AI 对话框；默认收起，卡片占满；展开后卡片区只有半屏，卡片切成 compact
 
@@ -273,7 +276,32 @@ export default function ItineraryScreen() {
     }
   }
 
+  // 删除整个行程：只有创建者能删（后端也会校验）。先弹确认，确认后删掉并回首页。
+  // 菜单的 onPress 已经等菜单浮层关完才执行，这里可以直接弹 Alert。
+  function confirmDeleteTrip() {
+    const name = state.status === 'ready' ? state.data.trip.title : '这个行程';
+    Alert.alert(
+      '删除整个行程？',
+      `「${name}」的行程安排、同行成员和记账数据都会被永久删除，无法恢复。`,
+      [
+        { text: '取消', style: 'cancel' },
+        { text: '删除', style: 'destructive', onPress: () => void runDeleteTrip() },
+      ],
+    );
+  }
+
+  async function runDeleteTrip() {
+    try {
+      await deleteTrip(tripId);
+      router.dismissTo('/');
+    } catch (e) {
+      console.warn('delete trip failed', e);
+      toast.show(e instanceof ApiError ? e.userMessage : '删除失败，请重试');
+    }
+  }
+
   const title = state.status === 'ready' ? state.data.trip.title : '行程';
+  const isOwner = state.status === 'ready' && state.data.trip.owner_id === session?.user.id;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -289,6 +317,7 @@ export default function ItineraryScreen() {
               { icon: 'map-outline', label: '查看地图', onPress: () => router.push(`/trips/${tripId}/map?day=${day?.dayIndex ?? 1}` as Href) },
               // 成员 / 邀请码 / 记账入口在 D 的成员页
               { icon: 'people-outline', label: '同行成员', onPress: () => router.push(`/trips/${tripId}/members` as Href) },
+              ...(isOwner ? [{ icon: 'trash-outline' as const, label: '删除行程', onPress: confirmDeleteTrip, destructive: true }] : []),
             ]}
           />
         }
