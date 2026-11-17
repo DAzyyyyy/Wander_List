@@ -85,6 +85,8 @@ async def test_travelpayouts_returns_cached_reference_price():
         assert request.url.params["origin"] == "JFK"
         assert request.url.params["destination"] == "NRT"
         assert request.url.params["departure_at"] == "2026-12-25"
+        assert request.url.params["return_at"] == "2027-01-03"
+        assert request.url.params["one_way"] == "false"
         assert request.url.params["currency"] == "cny"
         assert "token" not in request.url.params
         return httpx.Response(
@@ -113,7 +115,9 @@ async def test_travelpayouts_returns_cached_reference_price():
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         provider = TravelpayoutsFlightProvider(token="secret-token", client=client)
-        quotes = await provider.search("jfk", "nrt", date(2026, 12, 25), 2)
+        quotes = await provider.search(
+            "jfk", "nrt", date(2026, 12, 25), 2, date(2027, 1, 3)
+        )
 
     assert len(quotes) == 1
     quote = quotes[0]

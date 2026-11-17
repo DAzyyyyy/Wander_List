@@ -18,7 +18,12 @@ class POIProvider(Protocol):
 
 class FlightProvider(Protocol):
     async def search(
-        self, origin: str, dest: str, depart_date: date, pax: int
+        self,
+        origin: str,
+        dest: str,
+        depart_date: date,
+        pax: int,
+        return_date: date | None = None,
     ) -> list[Quote]: ...
 
 

@@ -97,7 +97,11 @@ export default function CompareScreen() {
         }
         await saveDepartureAirport(from);
         setFlights(await searchFlights({
-          from, to: destination, date: currentTrip.start_date, pax: currentTrip.party_size,
+          from,
+          to: destination,
+          date: currentTrip.start_date,
+          return_date: currentTrip.end_date,
+          pax: currentTrip.party_size,
         }));
       } else {
         setHotels(await searchHotels({

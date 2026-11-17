@@ -67,15 +67,27 @@ def _ctrip_flight_deep_link(origin: str, dest: str, depart_date: date, pax: int)
     return f"ctrip://wireless/flight_inquire?{query}", web_fallback
 
 
-def _google_flights_search_url(origin: str, dest: str, depart_date: date) -> str:
-    return (
-        "https://www.google.com/travel/flights/search?q="
-        f"Flights%20from%20{origin}%20to%20{dest}%20on%20{depart_date.isoformat()}"
-    )
+def _google_flights_search_url(
+    origin: str,
+    dest: str,
+    depart_date: date,
+    return_date: date | None = None,
+) -> str:
+    query = f"Flights%20from%20{origin}%20to%20{dest}%20on%20{depart_date.isoformat()}"
+    if return_date is not None:
+        query += f"%20returning%20{return_date.isoformat()}"
+    return f"https://www.google.com/travel/flights/search?q={query}"
 
 
 class DeepLinkFlightProvider:
-    async def search(self, origin: str, dest: str, depart_date: date, pax: int) -> list[Quote]:
+    async def search(
+        self,
+        origin: str,
+        dest: str,
+        depart_date: date,
+        pax: int,
+        return_date: date | None = None,
+    ) -> list[Quote]:
         origin, dest = origin.upper(), dest.upper()
 
         if is_domestic_iata(origin) and is_domestic_iata(dest):
@@ -115,7 +127,7 @@ class DeepLinkFlightProvider:
                 for q in fixed
             ]
 
-        search_url = _google_flights_search_url(origin, dest, depart_date)
+        search_url = _google_flights_search_url(origin, dest, depart_date, return_date)
         fixed = _OVERSEAS_FIXED_QUOTES.get((origin, dest), [])
         if not fixed:
             # 没准备这条航线的假数据，退回和国内一样的"只给搜索链接"策略
@@ -195,27 +207,40 @@ class TravelpayoutsFlightProvider:
         self._client = client
         self._timeout_seconds = timeout_seconds
 
-    async def search(self, origin: str, dest: str, depart_date: date, pax: int) -> list[Quote]:
+    async def search(
+        self,
+        origin: str,
+        dest: str,
+        depart_date: date,
+        pax: int,
+        return_date: date | None = None,
+    ) -> list[Quote]:
         origin, dest = origin.upper(), dest.upper()
         if not self._token:
-            return await self._fallback.search(origin, dest, depart_date, pax)
+            return await self._fallback.search(origin, dest, depart_date, pax, return_date)
 
         try:
-            payload = await self._fetch(origin, dest, depart_date)
-            quotes = self._parse_quotes(payload, origin, dest, depart_date, pax)
+            payload = await self._fetch(origin, dest, depart_date, return_date)
+            quotes = self._parse_quotes(payload, origin, dest, depart_date, return_date, pax)
         except (httpx.HTTPError, TypeError, ValueError):
             quotes = []
 
         if quotes:
             return quotes
-        return await self._fallback.search(origin, dest, depart_date, pax)
+        return await self._fallback.search(origin, dest, depart_date, pax, return_date)
 
-    async def _fetch(self, origin: str, dest: str, depart_date: date) -> dict:
+    async def _fetch(
+        self,
+        origin: str,
+        dest: str,
+        depart_date: date,
+        return_date: date | None,
+    ) -> dict:
         params = {
             "origin": origin,
             "destination": dest,
             "departure_at": depart_date.isoformat(),
-            "one_way": "true",
+            "one_way": "false" if return_date is not None else "true",
             "direct": "false",
             "sorting": "price",
             "unique": "false",
@@ -223,6 +248,8 @@ class TravelpayoutsFlightProvider:
             "limit": 30,
             "page": 1,
         }
+        if return_date is not None:
+            params["return_at"] = return_date.isoformat()
         headers = {
             "X-Access-Token": self._token,
             "Accept-Encoding": "gzip, deflate",
@@ -253,12 +280,13 @@ class TravelpayoutsFlightProvider:
         origin: str,
         dest: str,
         depart_date: date,
+        return_date: date | None,
         pax: int,
     ) -> list[Quote]:
         if payload.get("success") is not True or not isinstance(payload.get("data"), list):
             return []
 
-        fallback_url = _google_flights_search_url(origin, dest, depart_date)
+        fallback_url = _google_flights_search_url(origin, dest, depart_date, return_date)
         quotes: list[Quote] = []
         for item in payload["data"]:
             if not isinstance(item, dict):
@@ -289,6 +317,7 @@ class TravelpayoutsFlightProvider:
                         "carrier": carrier,
                         "flight_number": flight_number,
                         "depart": _departure_time(item.get("departure_at")),
+                        "return_depart": _departure_time(item.get("return_at")),
                         "arrive": None,
                         "stops": item.get("transfers"),
                         "duration_min": item.get("duration_to") or item.get("duration"),

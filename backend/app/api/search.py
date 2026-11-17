@@ -105,11 +105,14 @@ async def search_flights(
     origin: str = Query(alias="from"),
     dest: str = Query(alias="to"),
     depart_date: date = Query(alias="date"),
+    return_date: date | None = None,
     pax: int = Query(gt=0),
     user_id: str = Depends(current_user),
     supabase: httpx.AsyncClient = Depends(get_supabase),
 ) -> dict:
-    quotes = _sort_by_price(await _flight_provider.search(origin, dest, depart_date, pax))
+    quotes = _sort_by_price(
+        await _flight_provider.search(origin, dest, depart_date, pax, return_date)
+    )
     await _record_quotes(supabase, quotes)
     return {"options": [_flight_quote_to_api(q) for q in quotes]}
 

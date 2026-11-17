@@ -52,6 +52,7 @@ export async function searchFlights(input: {
   from: string;
   to: string;
   date: string;
+  return_date?: string;
   pax: number;
 }, signal?: AbortSignal): Promise<FlightQuote[]> {
   const result = await api.get<OptionsResponse<FlightQuote>>('/api/search/flights', {

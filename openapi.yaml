@@ -512,6 +512,11 @@ paths:
           in: query
           required: true
           schema: { type: string, format: date, example: "2026-10-01" }
+        - name: return_date
+          in: query
+          required: false
+          description: 往返行程的返程日期；传入后报价源会查询往返票
+          schema: { type: string, format: date, example: "2026-10-05" }
         - name: pax
           in: query
           required: true
