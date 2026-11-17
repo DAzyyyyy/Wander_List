@@ -12,6 +12,13 @@ export type FlightQuote = {
   web_fallback: string;
 };
 
+export type AirportOption = {
+  code: string;
+  city: string;
+  city_en: string | null;
+  domestic: boolean;
+};
+
 export type HotelQuote = {
   provider: string;
   title: string;
@@ -32,6 +39,14 @@ export type TripBaseHotel = {
 };
 
 type OptionsResponse<T> = { options: T[] };
+
+export async function searchAirports(query: string, signal?: AbortSignal): Promise<AirportOption[]> {
+  const result = await api.get<{ airports: AirportOption[] }>('/api/search/airports', {
+    query: { q: query.trim() },
+    signal,
+  });
+  return result.airports;
+}
 
 export async function searchFlights(input: {
   from: string;
