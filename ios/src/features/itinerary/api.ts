@@ -6,7 +6,7 @@ import { loadWithCache, type LoadResult } from './offlineCache';
 
 export type TripHeader = Pick<
   Trip,
-  'title' | 'market' | 'base_hotel_name' | 'base_lat' | 'base_lng' | 'destination_city' | 'start_date' | 'end_date' | 'party_size' | 'budget_cents'
+  'title' | 'owner_id' | 'market' | 'base_hotel_name' | 'base_lat' | 'base_lng' | 'destination_city' | 'start_date' | 'end_date' | 'party_size' | 'budget_cents'
 >;
 
 export type LoadedItinerary = {
@@ -22,7 +22,7 @@ export function loadItinerary(tripId: string): Promise<LoadResult> {
 
 async function fetchItinerary(tripId: string): Promise<LoadedItinerary> {
   const [tripRes, itinRes] = await Promise.all([
-    supabase.from('trips').select('title,market,base_hotel_name,base_lat,base_lng,destination_city,start_date,end_date,party_size,budget_cents').eq('id', tripId).single(),
+    supabase.from('trips').select('title,owner_id,market,base_hotel_name,base_lat,base_lng,destination_city,start_date,end_date,party_size,budget_cents').eq('id', tripId).single(),
     supabase
       .from('itineraries')
       .select('*')

@@ -204,6 +204,26 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
+  /api/trips/{tripId}:
+    delete:
+      tags: [Trips]
+      summary: 删除整个行程（仅创建者，级联删除，不可恢复）
+      operationId: deleteTrip
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      responses:
+        "204": { description: 已删除 }
+        "403":
+          description: 不是行程创建者
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: 行程不存在
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /api/trips/{tripId}/base:
     patch:
       tags: [Trips]

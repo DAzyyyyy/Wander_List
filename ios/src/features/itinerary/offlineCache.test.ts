@@ -13,7 +13,7 @@ function memoryStore(): CacheStore & { data: Map<string, string> } {
   };
 }
 
-const trip = { title: '成都', market: 'domestic' as const, base_hotel_name: null, base_lat: null, base_lng: null, destination_city: '成都', start_date: '2026-10-01', end_date: '2026-10-03', party_size: 2, budget_cents: null };
+const trip = { title: '成都', owner_id: 'user-1', market: 'domestic' as const, base_hotel_name: null, base_lat: null, base_lng: null, destination_city: '成都', start_date: '2026-10-01', end_date: '2026-10-03', party_size: 2, budget_cents: null };
 const loaded = (items: LoadedItinerary['items'] = []): LoadedItinerary => ({
   trip,
   itinerary: { id: 'i1' } as LoadedItinerary['itinerary'],

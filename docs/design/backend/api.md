@@ -46,6 +46,10 @@ Base URL：`https://api.wanderlist.app`（Cloud Run 自定义域）
 当前用户退出行程。创建者不能直接退出；存在支出但尚无全程结算时禁止退出。
 错误码：NOT_TRIP_MEMBER / OWNER_CANNOT_LEAVE / UNSETTLED_EXPENSES
 
+### DELETE `/api/trips/:tripId`
+删除整个行程（仅创建者）。行程、行程项、成员、账单、结算等子表级联删除，不可恢复。
+错误码：NOT_FOUND / NOT_TRIP_OWNER
+
 ### PATCH `/api/trips/:tripId/base`
 选定住宿后回写，route 起点会变。
 ```json

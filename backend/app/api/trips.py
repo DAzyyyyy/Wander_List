@@ -208,6 +208,26 @@ async def leave_trip(
     delete_resp.raise_for_status()
 
 
+
+@router.delete("/trips/{trip_id}", status_code=204)
+async def delete_trip(
+    trip_id: str,
+    user_id: str = Depends(current_user),
+    supabase: httpx.AsyncClient = Depends(get_supabase),
+) -> None:
+    """删除整个行程（仅创建者）。行程、行程项、成员、账单、结算等子表靠外键 ON DELETE CASCADE 一起删。"""
+    resp = await supabase.get("/trips", params={"id": f"eq.{trip_id}", "select": "owner_id"})
+    resp.raise_for_status()
+    rows = resp.json()
+    if not rows:
+        raise APIError("NOT_FOUND", "trip 不存在", status_code=404)
+    if rows[0]["owner_id"] != user_id:
+        raise APIError("NOT_TRIP_OWNER", "只有行程创建者可以删除行程", status_code=403)
+
+    delete_resp = await supabase.delete("/trips", params={"id": f"eq.{trip_id}"})
+    delete_resp.raise_for_status()
+
+
 @router.patch("/trips/{trip_id}/base")
 async def update_trip_base(
     trip_id: str,

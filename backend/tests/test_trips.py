@@ -272,6 +272,31 @@ def test_leave_trip_without_expenses(client_for):
     ]
 
 
+
+
+def test_delete_trip_by_owner(client_for):
+    client, scripted = client_for([_response(200, [{"owner_id": TEST_USER}]), _response(204, None)])
+    resp = client.delete("/api/trips/trip-1", headers={"Authorization": "Bearer x"})
+    assert resp.status_code == 204
+    assert scripted.calls == [("GET", "/rest/v1/trips"), ("DELETE", "/rest/v1/trips")]
+
+
+def test_delete_trip_rejects_non_owner(client_for):
+    client, scripted = client_for([_response(200, [{"owner_id": OTHER_USER}])])
+    resp = client.delete("/api/trips/trip-1", headers={"Authorization": "Bearer x"})
+    assert resp.status_code == 403
+    assert resp.json()["error"]["code"] == "NOT_TRIP_OWNER"
+    assert scripted.calls == [("GET", "/rest/v1/trips")]
+
+
+def test_delete_trip_not_found(client_for):
+    client, scripted = client_for([_response(200, [])])
+    resp = client.delete("/api/trips/trip-1", headers={"Authorization": "Bearer x"})
+    assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "NOT_FOUND"
+    assert scripted.calls == [("GET", "/rest/v1/trips")]
+
+
 def test_update_base_not_member(client_for):
     client, _ = client_for([_response(200, [])])
     resp = client.patch(
