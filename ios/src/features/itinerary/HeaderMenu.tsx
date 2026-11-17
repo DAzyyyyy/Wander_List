@@ -1,7 +1,7 @@
 // 行程页顶栏的菜单：一个按钮，点开后在按钮正下方竖直排开几个小圆按钮（左边带文字标签）。
 // 用透明 Modal 做遮罩 + 按按钮的屏幕位置定位，所以不会被页面布局挤，也不是系统居中的弹窗。
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from 'react-native';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
 
@@ -21,7 +21,8 @@ export function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
   const buttonRef = useRef<ViewInstance>(null);
   const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
   const [visible, setVisible] = useState(false);
-  const progress = useRef(items.map(() => new Animated.Value(0))).current;
+  // 每个菜单项一个动画值；菜单项数量会变（比如加载完才出现「删除行程」），所以按数量重新生成
+  const progress = useMemo(() => Array.from({ length: items.length }, () => new Animated.Value(0)), [items.length]);
   const reduceMotion = useRef(false);
 
   useEffect(() => {
