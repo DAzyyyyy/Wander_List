@@ -4,15 +4,19 @@ import httpx
 from fastapi import APIRouter, Depends, Query
 
 from app.auth import current_user
+from app.config import get_settings
 from app.supabase_client import get_supabase
-from providers.flight import DeepLinkFlightProvider
+from providers.flight import DeepLinkFlightProvider, TravelpayoutsFlightProvider
 from providers.hotel import DeepLinkHotelProvider
 from providers.iata import search_airports
 from providers.models import Quote
 
 router = APIRouter(tags=["Search"])
 
-_flight_provider = DeepLinkFlightProvider()
+_flight_provider = TravelpayoutsFlightProvider(
+    token=get_settings().travelpayouts_api_token,
+    fallback=DeepLinkFlightProvider(),
+)
 _hotel_provider = DeepLinkHotelProvider()
 
 _QUOTE_RECORD_TTL_MINUTES = 30

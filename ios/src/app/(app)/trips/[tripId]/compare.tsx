@@ -273,11 +273,12 @@ function FlightCard({ quote, cheapest, opening, onOpen }: {
 }) {
   const provider = providerLabel(quote.provider);
   const fallback = quote.price_cents === null;
+  const cachedReference = quote.provider === 'travelpayouts';
   return (
     <WLCard>
       <View style={styles.cardHeader}>
         <View style={styles.grow}>
-          <Text style={styles.provider}>{provider}</Text>
+          <Text style={styles.provider}>{provider}{cachedReference ? ' · 近期缓存参考价' : ''}</Text>
           <Text style={styles.detail}>
             {quote.carrier || '搜索页'} · {quote.depart && quote.arrive ? `${quote.depart}–${quote.arrive}` : '时间以供应商为准'}
           </Text>
@@ -285,11 +286,13 @@ function FlightCard({ quote, cheapest, opening, onOpen }: {
         </View>
         <View style={styles.priceBlock}>
           {cheapest ? <WLTag label="最便宜" tone="primary" /> : null}
-          <Text style={[styles.price, fallback && styles.pendingPrice]}>{priceLabel(quote.price_cents, quote.currency)}</Text>
+          <Text style={[styles.price, fallback && styles.pendingPrice]}>
+            {priceLabel(quote.price_cents, quote.currency)}{cachedReference && !fallback ? '/人' : ''}
+          </Text>
         </View>
       </View>
       <WLButton
-        label={opening ? '正在打开…' : fallback ? `去${provider}查价` : `去${provider}预订`}
+        label={opening ? '正在打开…' : fallback ? `去${provider}查价` : cachedReference ? `去${provider}查看` : `去${provider}预订`}
         disabled={opening}
         onPress={onOpen}
       />

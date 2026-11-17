@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     supabase_jwt_secret: str = ""
     amap_key: str = ""
     google_places_key: str = ""
+    travelpayouts_api_token: str = ""
 
     model_config = {"env_file": ".env"}
 
