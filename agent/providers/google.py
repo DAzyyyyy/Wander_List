@@ -83,6 +83,8 @@ class GooglePlacesProvider:
             "textQuery": text_query,
             "includedType": included_type,
             "maxResultCount": min(limit, 20),  # searchText 单次上限 20
+            # 没有中文名时 Google 会自动退回地名本身的语言，不用再额外判断兜底逻辑
+            "languageCode": "zh-CN",
         }
         data = await self._post("/v1/places:searchText", body, _SEARCH_FIELD_MASK)
         return [self._parse_poi(item) for item in data.get("places", [])][:limit]
@@ -99,6 +101,7 @@ class GooglePlacesProvider:
                     "radius": min(radius_m, 50000),
                 }
             },
+            "languageCode": "zh-CN",
         }
         data = await self._post("/v1/places:searchNearby", body, _SEARCH_FIELD_MASK)
         pois = [self._parse_poi(item) for item in data.get("places", [])]

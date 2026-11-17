@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -34,6 +36,13 @@ _SEARCH_RESPONSE = {
             "location": {"latitude": 35.66, "longitude": 139.70},
             "primaryType": "cafe",
         },
+        {
+            # 没有中文翻译，Google 退回店名本身语言（这里是日文店名），不是系统 bug
+            "id": "ChIJ789",
+            "displayName": {"text": "Bistro Rigoletto", "languageCode": "en"},
+            "location": {"latitude": 35.661, "longitude": 139.701},
+            "primaryType": "restaurant",
+        },
     ]
 }
 
@@ -51,17 +60,19 @@ async def test_search_parses_and_validates_against_shared_model():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/places:searchText"
         assert request.headers["X-Goog-FieldMask"]  # 必须显式声明，否则按最贵档计费
+        assert json.loads(request.content)["languageCode"] == "zh-CN"
         return httpx.Response(200, json=_SEARCH_RESPONSE)
 
     provider = GooglePlacesProvider("fake-key", client=_client_with_handler(handler))
     pois = await provider.search("Tokyo", "attraction", None, 10)
 
-    assert len(pois) == 2
+    assert len(pois) == 3
     for p in pois:
         POI.model_validate(p.model_dump())  # 同一个 model 两边都过
 
     first = pois[0]
     assert first.rating == 4.6
+    assert first.name == "东京塔"  # 请求 zh-CN 后 Google 返回中文名
     assert first.lat == 35.6586  # Google 已经是 WGS-84，不需要坐标转换
     assert first.opening_hours == {"mon": [["09:00", "23:00"]]}  # 缺 close 的那条被跳过
 
@@ -69,11 +80,15 @@ async def test_search_parses_and_validates_against_shared_model():
     assert second.rating is None
     assert second.category == "restaurant"  # cafe 归到 restaurant
 
+    third = pois[2]
+    assert third.name == "Bistro Rigoletto"  # 没有中文翻译，保留 Google 退回的原名
+
 
 @pytest.mark.asyncio
 async def test_nearby_filters_by_min_rating_but_keeps_unrated():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/places:searchNearby"
+        assert json.loads(request.content)["languageCode"] == "zh-CN"
         return httpx.Response(200, json=_SEARCH_RESPONSE)
 
     provider = GooglePlacesProvider("fake-key", client=_client_with_handler(handler))
@@ -98,7 +113,7 @@ async def test_retries_once_then_succeeds():
     pois = await provider.search("Tokyo", "attraction", None, 10)
 
     assert calls["n"] == 2
-    assert len(pois) == 2
+    assert len(pois) == 3
 
 
 @pytest.mark.asyncio

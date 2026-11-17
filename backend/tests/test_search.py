@@ -44,6 +44,24 @@ def client_for() -> Iterator:
     app.dependency_overrides.clear()
 
 
+def test_search_airports_by_city_name_returns_candidates(client_for):
+    client, _ = client_for([])
+
+    resp = client.get("/api/search/airports", params={"q": "纽约"})
+
+    assert resp.status_code == 200
+    codes = {a["code"] for a in resp.json()["airports"]}
+    assert codes == {"JFK", "EWR", "LGA"}  # 一个城市多个机场，全部给出来让用户挑
+
+
+def test_search_airports_requires_non_empty_query(client_for):
+    client, _ = client_for([])
+
+    resp = client.get("/api/search/airports", params={"q": ""})
+
+    assert resp.status_code == 422
+
+
 def test_domestic_flight_search_has_no_price_and_skips_recording(client_for):
     client, scripted = client_for([])  # 没准备 price_quotes 的响应：不该有写请求
 

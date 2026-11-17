@@ -425,6 +425,55 @@ paths:
                       food: { type: integer, example: 90000 }
                   per_person_cents: { type: integer, example: 180666 }
 
+  /api/search/airports:
+    get:
+      tags: [Search]
+      summary: 机场模糊搜索（按地名/机场码），给机票搜索框的地名输入做候选机场建议
+      description: |
+        真机测试反馈：机票搜索框之前要求直接输入三字码（JFK/EWR 这种），改成按地名模糊
+        搜索。按城市名搜（中文或英文）会把这个城市所有已知机场都返回，比如搜"纽约"会同时
+        给 JFK/EWR/LGA 三个，由用户自己选；按机场码搜只给命中的那一个，不连带同城其他
+        机场。只覆盖 demo 会提到的几个城市，不是完整机场数据库。
+      operationId: searchAirports
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, example: 纽约 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  airports:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        code: { type: string, example: JFK }
+                        city: { type: string, example: 纽约 }
+                        city_en: { type: string, nullable: true, example: New York }
+                        domestic: { type: boolean, example: false }
+              examples:
+                default:
+                  value:
+                    airports:
+                      - code: JFK
+                        city: 纽约
+                        city_en: New York
+                        domestic: false
+                      - code: EWR
+                        city: 纽约
+                        city_en: New York
+                        domestic: false
+                      - code: LGA
+                        city: 纽约
+                        city_en: New York
+                        domestic: false
+
   /api/search/flights:
     get:
       tags: [Search]
