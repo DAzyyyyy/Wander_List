@@ -6,7 +6,7 @@
 是粗估，不是报价：
 - 两家 Provider 都不给门票价、餐厅人均（2026-10 实测），用下面的常见价位表；
   POI 自己带 ticket_price_cents 时优先用。
-- 交通只算市内（景点之间 + 每天回住处）：trip 里没有出发城市，城际机票 / 高铁由比价页（Phase 4）负责。
+- 市内交通按路线粗估；比价页保存了城际机票 / 高铁预算时，再把用户确认的总价加进交通。
 - 内部统一按人民币算，trip.currency 不是 CNY 时按 CNY_TO 粗略换算（App 建 trip 目前固定传 CNY）。
 
 不调 LLM、不调网络：纯函数，和排期一样确定性。
@@ -145,8 +145,10 @@ def estimate_budget(plan: Plan, trip: dict) -> BudgetEstimate:
             )
 
     nights = max(len(plan.days) - 1, 0)
+    intercity_transport = max(int(trip.get("intercity_transport_cents") or 0), 0)
     parts = {
-        "transport": _convert(transport_cny, currency),
+        # intercity_transport_cents 已经按 trip.currency 保存，不再做人民币换算。
+        "transport": _convert(transport_cny, currency) + intercity_transport,
         "lodging": _convert(lodging_cny(trip, nights), currency),
         "tickets": tickets,
         "food": _convert(food_cny, currency),

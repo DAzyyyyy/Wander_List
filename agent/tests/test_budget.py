@@ -91,3 +91,11 @@ def test_budget_check(plan):
     tight = b.budget_check(est, trip(budget_cents=est.total // 2))
     assert tight["over_budget"] is True and tight["over_ratio"] == pytest.approx(2, rel=0.01)
     assert b.budget_check(est, trip(budget_cents=est.total))["over_budget"] is False
+
+
+def test_user_confirmed_intercity_transport_is_added(plan):
+    base = b.estimate_budget(plan, trip())
+    with_train = b.estimate_budget(plan, trip(intercity_transport_cents=221_200))
+
+    assert with_train.transport == base.transport + 221_200
+    assert with_train.total == base.total + 221_200

@@ -38,6 +38,13 @@ export type TripBaseHotel = {
   base_lng: number;
 };
 
+export type TripTransportEstimate = {
+  transport_mode: 'flight' | 'train' | 'other';
+  departure_place: string;
+  arrival_place: string;
+  intercity_transport_cents: number;
+};
+
 type OptionsResponse<T> = { options: T[] };
 
 export async function searchAirports(query: string, signal?: AbortSignal): Promise<AirportOption[]> {
@@ -78,4 +85,11 @@ export async function searchHotels(input: {
 
 export async function updateTripBaseHotel(tripId: string, hotel: TripBaseHotel): Promise<void> {
   await api.patch(`/api/trips/${tripId}/base`, hotel);
+}
+
+export async function updateTripTransport(
+  tripId: string,
+  estimate: TripTransportEstimate,
+): Promise<void> {
+  await api.patch(`/api/trips/${tripId}/transport`, estimate);
 }

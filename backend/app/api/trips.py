@@ -1,4 +1,5 @@
 import random
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends
@@ -35,6 +36,13 @@ class TripBaseUpdate(BaseModel):
     base_hotel_name: str | None = None
     base_lat: float | None = None
     base_lng: float | None = None
+
+
+class TripTransportUpdate(BaseModel):
+    transport_mode: Literal["flight", "train", "other"]
+    departure_place: str = Field(min_length=1, max_length=100)
+    arrival_place: str = Field(min_length=1, max_length=100)
+    intercity_transport_cents: int = Field(ge=0)
 
 
 class TripJoinRequest(BaseModel):
@@ -249,4 +257,27 @@ async def update_trip_base(
     if not rows:
         raise APIError("NOT_FOUND", "trip 不存在", status_code=404)
 
+    return {"trip": rows[0]}
+
+
+@router.patch("/trips/{trip_id}/transport")
+async def update_trip_transport(
+    trip_id: str,
+    body: TripTransportUpdate,
+    user_id: str = Depends(current_user),
+    supabase: httpx.AsyncClient = Depends(get_supabase),
+) -> dict:
+    """Save a user-confirmed intercity estimate; no unofficial 12306 API is called."""
+    await _require_member(supabase, trip_id, user_id)
+
+    resp = await supabase.patch(
+        "/trips",
+        params={"id": f"eq.{trip_id}"},
+        json=body.model_dump(),
+        headers={"Prefer": "return=representation"},
+    )
+    resp.raise_for_status()
+    rows = resp.json()
+    if not rows:
+        raise APIError("NOT_FOUND", "trip 不存在", status_code=404)
     return {"trip": rows[0]}

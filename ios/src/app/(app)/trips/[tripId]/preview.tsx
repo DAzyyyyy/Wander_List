@@ -98,7 +98,7 @@ export default function PreviewScreen() {
             <SegmentRow key={row.key} row={row} />
           ))}
           {estimate.source === 'partial' ? (
-            <Text style={styles.footnote}>交通、住宿、餐饮的估算即将上线，现在先显示能确定的门票（票价 × 人数）。</Text>
+            <Text style={styles.footnote}>交通包含市内路线粗估，以及你在比价页确认保存的城际机票或火车预算。</Text>
           ) : (
             <Text style={styles.footnote}>以上为估算，实际花费以预订时的价格为准。</Text>
           )}

@@ -251,6 +251,35 @@ paths:
                 properties:
                   trip: { $ref: "#/components/schemas/Trip" }
 
+  /api/trips/{tripId}/transport:
+    patch:
+      tags: [Trips]
+      summary: 保存用户确认的城际交通预算
+      operationId: updateTripTransport
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [transport_mode, departure_place, arrival_place, intercity_transport_cents]
+              properties:
+                transport_mode: { type: string, enum: [flight, train, other] }
+                departure_place: { type: string, example: "北京南站" }
+                arrival_place: { type: string, example: "上海虹桥站" }
+                intercity_transport_cents: { type: integer, minimum: 0, example: 221200 }
+      responses:
+        "200":
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trip: { $ref: "#/components/schemas/Trip" }
+
   /api/itinerary/generate:
     post:
       tags: [Itinerary]
@@ -1100,6 +1129,10 @@ components:
         base_hotel_name: { type: string, nullable: true }
         base_lat: { type: number, format: double, nullable: true }
         base_lng: { type: number, format: double, nullable: true }
+        transport_mode: { type: string, enum: [flight, train, other], nullable: true }
+        departure_place: { type: string, nullable: true }
+        arrival_place: { type: string, nullable: true }
+        intercity_transport_cents: { type: integer, nullable: true }
 
     TripMember:
       type: object
