@@ -14,6 +14,7 @@ from app.graph.candidates import (
     candidate_target,
     fetch_candidates,
     normalize_opening_hours,
+    parse_picks,
     poi_cache_rows,
     provider_name_for_trip,
     to_agent_poi,
@@ -208,6 +209,38 @@ def test_llm_picks_are_verified_by_provider_and_outrank_filler():
     assert meta["picks"]["proposed"] == 3 and meta["picks"]["resolved"] == 2
     assert "filler" not in meta
     assert not any(call[2] in AMAP_HOT_KEYWORDS for call in provider.calls)  # 没跑补位的通用搜索
+
+
+def test_llm_hours_become_visit_duration_and_are_clamped():
+    """11-16：所有景点都按 90 分钟算，大雁塔和一条小街一样长。v2 让 LLM 给 hours。"""
+    provider = FakeProvider(
+        {
+            "陕西历史博物馆": [ppoi("museum")],
+            "钟楼": [ppoi("bell")],
+            "大唐不夜城": [ppoi("night")],
+            "回民街": [ppoi("street")],
+        }
+    )
+    llm = FakeLLM(
+        {
+            "city_query": "西安",
+            "attractions": [
+                {"name": "陕西历史博物馆", "tags": [], "hours": 3},
+                {"name": "钟楼", "tags": [], "hours": 0.4},  # 太短 → 30 分钟
+                {"name": "大唐不夜城", "tags": [], "hours": 12},  # 离谱 → 4 小时
+                {"name": "回民街", "tags": [], "hours": "两小时"},  # 不是数字 → 默认 90
+            ],
+        }
+    )
+    out, meta = run(fetch_candidates(provider, "amap", ctx(days=2), llm))
+    minutes = {p.poi_id: p.duration_min for p in out}
+    assert minutes == {"museum": 180, "bell": 30, "night": 240, "street": 90}
+    assert meta["picks"]["with_hours"] == 3
+
+
+def test_parse_picks_rejects_bool_hours():
+    _, picks = parse_picks(json.dumps({"attractions": [{"name": "a", "hours": True}]}))
+    assert picks[0].minutes is None
 
 
 def test_filler_tops_up_but_recommended_still_ranks_first():

@@ -52,6 +52,11 @@ MAX_WAIT_MIN = 90
 # 餐厅选在上一站 1km 内（insert_restaurants），步行几分钟，算在这 60 分钟里，不单独计通勤
 
 BRUTE_FORCE_MAX_N = 6  # n ≤ 6 时全排列（6! = 720），更大才需要启发式
+# 11-16 西安测试：「不想太累」= 每天 2 个景点 × 90 分钟，9 点到 12 点玩完，下午空着。
+# 景点数只是下限：最后一站结束得比这个早，就从附近再补，直到排到这个时间
+FILL_UNTIL = {"chill": "14:30", "balanced": "16:00", "packed": "17:30"}
+FILL_RADIUS_KM = 6.0  # 补位的景点离这一天的其他景点不能太远
+FILL_TRIES = 8  # 每天最多试这么多个补位候选，控制全排列的耗时
 
 
 def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -334,18 +339,37 @@ def _schedule_one_day(
         pool.append(victim)  # 放回池子，别的日子可能排得下（例如周一闭馆的博物馆）
         result = _best_order(current, ctx, day_index) if current else ([], [], 0)
 
-    # 补位：按距这一天簇中心的距离，依次尝试
-    if len(current) < ctx.items_per_day and pool:
+    # 补位：按距这一天簇中心的距离，依次尝试。先补够景点数，再补到 FILL_UNTIL
+    fill_until = to_min(FILL_UNTIL.get(ctx.pace, FILL_UNTIL["balanced"]))
+    max_items = min(BRUTE_FORCE_MAX_N, ctx.items_per_day + 2)
+
+    def ends_early(res) -> bool:
+        items = res[0] if res else []
+        return not items or items[-1].end_min < fill_until
+
+    def wants_more() -> bool:
+        if len(current) < ctx.items_per_day:
+            return True
+        return len(current) < max_items and ends_early(result)
+
+    if wants_more() and pool:
         if current:
             c_lat = sum(p.lat for p in current) / len(current)
             c_lng = sum(p.lng for p in current) / len(current)
         else:
             c_lat, c_lng = ctx.base_lat, ctx.base_lng
+        extra_tries = 0
         for cand in sorted(
             pool, key=lambda p: (haversine_km(c_lat, c_lng, p.lat, p.lng), p.poi_id)
         ):
-            if len(current) >= ctx.items_per_day:
+            if not wants_more():
                 break
+            if len(current) >= ctx.items_per_day:  # 已经够数，只是想把下午填上
+                if haversine_km(c_lat, c_lng, cand.lat, cand.lng) > FILL_RADIUS_KM:
+                    break  # 按距离排过序，后面的只会更远
+                extra_tries += 1
+                if extra_tries > FILL_TRIES:
+                    break
             trial = _best_order(current + [cand], ctx, day_index)
             if trial is not None:
                 current.append(cand)

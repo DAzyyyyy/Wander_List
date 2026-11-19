@@ -190,7 +190,7 @@ def test_generate_then_poll_succeeds(env):
     assert run["itinerary_id"] == "itin-1"
 
     pois = [i for i in db["items"] if i["kind"] == "poi"]
-    assert len(pois) == 9
+    assert len(pois) >= 9  # 每天至少 3 个，下午空着会再补（11-16）
     stored = db["runs"][body["run_id"]]
     assert stored["model"] == "template"
     assert stored["prompt_version"] == "format_reason@v2"
@@ -247,7 +247,7 @@ def test_real_provider_city_generates_and_caches_selected_pois(env):
     assert run["status"] == "succeeded", db["runs"]
 
     pois = [i for i in db["items"] if i["kind"] == "poi"]
-    assert len(pois) == 9
+    assert len(pois) >= 9
     assert all(i["poi_id"].startswith("tokyo-") for i in pois)
     assert {i["day_index"] for i in db["items"]} == {1, 2, 3}
 
@@ -582,7 +582,9 @@ def test_note_changes_pace_and_is_recorded(env):
     for i in db["items"]:
         if i["kind"] == "poi":
             per_day[i["day_index"]] = per_day.get(i["day_index"], 0) + 1
-    assert set(per_day.values()) == {2}  # chill：每天 2 个
+    assert set(per_day.values()) == {
+        3
+    }  # chill：每天 3 个，排到下午两点半左右就收（11-16 前是 2 个，下午全空）
     intent = db["runs"][r.json()["run_id"]]["node_timings"]["intent"]
     assert intent["source"] == "rules" and intent["pace"] == "chill"
     assert intent["food_keywords"] == ["拉面"]

@@ -22,12 +22,19 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
 from app.graph.format_output import template_reason
 from app.graph.models import POI, PlannedItem, TripContext, to_hhmm, to_min
-from app.graph.nodes import _simulate, haversine_km, priority, travel_min
+from app.graph.nodes import (
+    BRUTE_FORCE_MAX_N,
+    _best_order,
+    _simulate,
+    haversine_km,
+    priority,
+    travel_min,
+)
 from app.graph.persist import MEAL_TITLE, meal_kind, restaurant_meal_values
 
 REPLACE_TRIES = 10  # 最多试 10 个候选，控制在 P50 < 3s 内
@@ -114,6 +121,88 @@ def locked_pins(rows: list[dict]) -> dict[str, tuple[int, int]]:
         for r in poi_rows(rows)
         if r.get("locked") and r.get("start_time") and r.get("end_time")
     }
+
+
+# ---- 某一天只有半天（AI 对话「第一天 3 点才到」「最后一天 4 点去机场」） --------------
+# 记成这一天的一张交通卡（kind = transit），排期读它决定这一天从几点排到几点，之后再改这天也不会排回上午
+
+ARRIVE_PREFIX = "抵达"
+LEAVE_PREFIX = "离开"
+
+
+def window_row(rows: list[dict], prefix: str) -> dict | None:
+    return next(
+        (r for r in rows if r["kind"] == "transit" and (r.get("title") or "").startswith(prefix)),
+        None,
+    )
+
+
+def day_ctx(rows: list[dict], ctx: TripContext) -> TripContext:
+    """当天有「抵达」/「离开」卡时，只在两者之间排；否则原样返回。rows 是这一天的行。"""
+    start, end = ctx.daily_start, ctx.daily_end
+    arrive, leave = window_row(rows, ARRIVE_PREFIX), window_row(rows, LEAVE_PREFIX)
+    if arrive and arrive.get("start_time"):
+        start = max(start, _hhmm(arrive["start_time"]))
+    if leave and leave.get("start_time"):
+        end = min(end, _hhmm(leave["start_time"]))
+    if (start, end) == (ctx.daily_start, ctx.daily_end):
+        return ctx
+    return replace(ctx, daily_start=start, daily_end=end)
+
+
+def plan_reflow(
+    rows: list[dict], ctx: TripContext, day0: int, provider: str, itinerary_id: str, day_index: int
+) -> tuple[Changes, list[dict]]:
+    """按（变短了的）这一天重排，尽量多留景点。
+
+    排不下时每次去掉一站：优先去掉「去掉它剩下的就排得下」的站里优先级最低的；
+    没有这样的站，才去掉整体优先级最低的再继续。没锁定的站可以换顺序。
+    返回 (改动, 去掉的行)。只剩锁定的还排不下 → DAY_FULL。
+    """
+    keep = list(poi_rows(rows))
+    pins = locked_pins(rows)
+    dropped: list[dict] = []
+
+    def rank(r: dict):
+        return (priority(row_to_poi(r, provider), ctx.interests), -r["sort_order"])
+
+    def fit(rs: list[dict]) -> Sim | None:
+        pois = [row_to_poi(r, provider) for r in rs]
+        if not pois:
+            return _sim([], ctx, day0, pins)
+        if pins or len(pois) > BRUTE_FORCE_MAX_N:
+            return _sim(pois, ctx, day0, pins)  # 有锁定的站：保持原顺序
+        return _best_order(pois, ctx, day0)
+
+    sim = fit(keep)
+    while sim is None:
+        movable = [r for r in keep if not r.get("locked")]
+        if not movable:
+            raise ReplanError(409, "DAY_FULL", "锁定的安排和这个时间冲突，先解锁再改")
+        enough = [r for r in movable if fit([x for x in keep if x is not r]) is not None]
+        victim = min(enough or movable, key=rank)
+        keep.remove(victim)
+        dropped.append(victim)
+        sim = fit(keep)
+    items, meals, travel = sim
+    # 饭点超出这一天的时间（比如 13:00 要走，午饭排到 12:55–13:55）就不吃了，diff_day 会删掉那一行
+    lo, hi = to_min(ctx.daily_start), to_min(ctx.daily_end)
+    sim = (items, [m for m in meals if m[1] >= lo and m[2] <= hi], travel)
+    ch = diff_day(rows, sim, itinerary_id, day_index)
+    ch.deletes.extend(r["id"] for r in dropped)
+    return ch, dropped
+
+
+def plan_add(
+    rows: list[dict], ranked: list[POI], ctx: TripContext, day0: int, provider: str
+) -> tuple[POI, Sim]:
+    """给这一天加一站：候选按顺序试，第一个排得进去的就用（plan_insert 自己挑最顺路的位置）。"""
+    for cand in ranked[:REPLACE_TRIES]:
+        try:
+            return cand, plan_insert(rows, cand, ctx, day0, provider)
+        except ReplanError:
+            continue
+    raise ReplanError(409, "DAY_FULL", "这一天附近没有还能排进去的景点了")
 
 
 def _sim(pois: list[POI], ctx: TripContext, day0: int, pins: dict) -> Sim | None:

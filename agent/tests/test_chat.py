@@ -209,3 +209,114 @@ def test_view_marks_locked_items():
     flat = [i for d in view for i in d["items"]]
     assert any(i["locked"] for i in flat)
     assert all(i["kind"] in ("poi", "meal") for i in flat)
+
+
+# ---- 11-16 西安测试：「第一天 3 点才到」被理解成清空；也不会自己加景点 ----------------------
+
+
+def stops(db, day):
+    return [r for r in editable(db, day) if r["kind"] == "poi"]
+
+
+def starts(db, day):
+    return [r["start_time"][:5] for r in editable(db, day)]
+
+
+def test_late_arrival_keeps_the_afternoon_and_records_it(env):
+    client, db, state = env
+    before = {r["id"] for r in stops(db, 1)}
+    state["llm"] = FakeLLM(
+        {
+            "reply": "好的，第一天下午再开始。",
+            "actions": [{"op": "start_after", "day": 1, "start_time": "15:00"}],
+        }
+    )
+    r = say(client, "第一天下午3点才到", day_index=1)
+    assert r.status_code == 200, r.json()
+    act = r.json()["actions"][0]
+    assert act["ok"] and act["op"] == "start_after"
+    marker = [x for x in db["items"] if x["day_index"] == 1 and x["kind"] == "transit"]
+    assert len(marker) == 1 and marker[0]["title"] == "抵达成都"
+    assert marker[0]["start_time"][:5] == "15:00"
+    assert all(t >= "15:00" for t in starts(db, 1))  # 上午的安排不在了，午饭也没了
+    assert stops(db, 1), "下午能排的还留着，不是整天清空"
+    gone = before - {x["id"] for x in stops(db, 1)}
+    assert gone and "时间不够，去掉了" in r.json()["reply"]
+
+
+def test_later_edits_on_that_day_stay_after_arrival(env):
+    client, db, state = env
+    state["llm"] = FakeLLM(
+        {"reply": "好", "actions": [{"op": "start_after", "day": 1, "start_time": "13:00"}]},
+        {"reply": "好", "actions": [{"op": "remove", "ref": "D1-1"}]},
+    )
+    assert say(client, "1点到", day_index=1).status_code == 200
+    assert len(stops(db, 1)) >= 2
+    assert say(client, "第一站不去了", day_index=1).status_code == 200
+    assert all(t >= "13:00" for t in starts(db, 1))  # 重排也不会挪回上午
+
+
+def test_arriving_twice_moves_the_marker_instead_of_adding_another(env):
+    client, db, state = env
+    act = lambda t: {"reply": "好", "actions": [{"op": "start_after", "day": 2, "start_time": t}]}
+    state["llm"] = FakeLLM(act("12:00"), act("14:00"))
+    say(client, "中午到", day_index=2)
+    say(client, "改成两点到", day_index=2)
+    marker = [x for x in db["items"] if x["day_index"] == 2 and x["kind"] == "transit"]
+    assert len(marker) == 1 and marker[0]["start_time"][:5] == "14:00"
+
+
+def test_leave_by_trims_the_evening(env):
+    client, db, state = env
+    state["llm"] = FakeLLM(
+        {
+            "reply": "好的，最后一天早点收。",
+            "actions": [{"op": "leave_by", "day": 3, "start_time": "13:00"}],
+        }
+    )
+    r = say(client, "最后一天两点半去机场", day_index=3)
+    assert r.json()["actions"][0]["ok"], r.json()
+    assert all(r["end_time"][:5] <= "13:00" for r in editable(db, 3))
+    marker = [x for x in db["items"] if x["day_index"] == 3 and x["kind"] == "transit"]
+    assert marker[0]["title"] == "离开成都"
+
+
+def test_add_fills_an_empty_afternoon_with_a_nearby_sight(env):
+    client, db, state = env
+    late = stops(db, 3)[-1]
+    post_remove = FakeLLM({"reply": "好", "actions": [{"op": "remove", "ref": "D3-5"}]})
+    state["llm"] = post_remove
+    say(client, "最后那个不去了", day_index=3)
+    assert all(x["id"] != late["id"] for x in db["items"])
+    center = stops(db, 3)[0]
+    state["provider"] = FakeNearby(
+        [ppoi("new-park", lat=center["lat"] + 0.003, lng=center["lng"], name="浣花溪公园")]
+    )
+    state["llm"] = FakeLLM(
+        {"reply": "给你再加一个地方逛逛。", "actions": [{"op": "add", "day": 3}]}
+    )
+    r = say(client, "下午太空了，再加点", day_index=3)
+    act = r.json()["actions"][0]
+    assert act["ok"] and act["added"] == ["浣花溪公园"], r.json()
+    assert "加上了：浣花溪公园" in r.json()["reply"]
+    assert any(x.get("poi_id") == "new-park" and x["day_index"] == 3 for x in db["items"])
+
+
+def test_add_with_nothing_nearby_fails_gracefully(env):
+    client, _, state = env
+    state["llm"] = FakeLLM({"reply": "好", "actions": [{"op": "add", "day": 2}]})
+    r = say(client, "再加点", day_index=2)
+    assert r.status_code == 200
+    assert r.json()["actions"][0]["ok"] is False and "没改成" in r.json()["reply"]
+
+
+def test_view_shows_day_window_to_the_model(env):
+    client, _, state = env
+    state["llm"] = llm = FakeLLM(
+        {"reply": "好", "actions": [{"op": "start_after", "day": 1, "start_time": "15:00"}]},
+        {"reply": "好", "actions": []},
+    )
+    say(client, "3点到", day_index=1)
+    say(client, "现在第一天几点开始", day_index=1)
+    day1 = llm.payloads[1]["itinerary"][0]
+    assert day1["day"] == 1 and day1["starts_after"] == "15:00"
