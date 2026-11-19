@@ -5,7 +5,10 @@ import { api } from '@/core/network/apiClient';
 import type { ChatTurn } from './chatState';
 
 export type ChatActionResult = {
-  op: 'clear_day' | 'remove' | 'replace' | 'shift_time';
+  op: 'clear_day' | 'remove' | 'replace' | 'shift_time' | 'start_after' | 'leave_by' | 'add';
+  /** start_after / leave_by：时间不够被去掉的景点；add：加上的景点 */
+  dropped?: string[];
+  added?: string[];
   ok: boolean;
   item_id?: string | null;
   day?: number | null;

@@ -33,14 +33,30 @@ from app.api.replan import (
     _flag_new_poi,
     _plan,
     _Timer,
+    _usable,
     _uuid,
     load_itinerary,
 )
 from app.errors import AgentError
+from app.graph.candidates import to_agent_poi
 from app.graph.persist import PlanningError
-from app.graph.replan import Changes, ReplanError
+from app.graph.replan import (
+    ARRIVE_PREFIX,
+    LEAVE_PREFIX,
+    Changes,
+    ReplanError,
+    day_ctx,
+    day_rows,
+    diff_day,
+    plan_add,
+    plan_reflow,
+    poi_rows,
+    rank_replacements,
+    window_row,
+)
 from app.llm.prompts import get_prompt
 from app.llm.router import LLMRouter, LLMUnavailable
+from providers import ProviderError
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -52,6 +68,10 @@ CHAT_TIMEOUT_S = 12.0
 EDITABLE_KINDS = ("poi", "meal")
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _REF = re.compile(r"^D(\d+)-(\d+)$")
+
+ADD_MAX = 2  # 一次「再加点」最多加两站
+ADD_RADIUS_M = 5000  # 加景点：在这一天其他景点附近找
+ADD_MIN_RATING = 4.0
 
 UNAVAILABLE_REPLY = "AI 助手暂时不可用，可以先点卡片右上角的 ⋯ 手动修改。"
 
@@ -69,10 +89,11 @@ class ChatRequest(BaseModel):
 
 
 class ChatAction(BaseModel):
-    op: Literal["clear_day", "remove", "replace", "shift_time"]
+    op: Literal["clear_day", "remove", "replace", "shift_time", "start_after", "leave_by", "add"]
     ref: str | None = None
     day: int | None = None
-    start_time: str | None = None
+    start_time: str | None = None  # shift_time 的新开始时间；start_after / leave_by 的时间
+    count: int = Field(default=1, ge=1, le=ADD_MAX)  # add：加几站
 
     @field_validator("start_time")
     @classmethod
@@ -112,10 +133,14 @@ def _hhmm(v) -> str:
 
 def itinerary_view(rows: list[dict], refs: dict[str, dict]) -> list[dict]:
     by_id = {r["id"]: ref for ref, r in refs.items()}
-    days: dict[int, list[dict]] = {}
-    for r in sorted(rows, key=lambda r: (r["day_index"], r.get("sort_order") or 0)):
-        if r["id"] in by_id:
-            days.setdefault(r["day_index"], []).append(
+    out = []
+    for d in sorted({r["day_index"] for r in rows}):
+        rs = sorted(
+            (r for r in rows if r["day_index"] == d), key=lambda r: r.get("sort_order") or 0
+        )
+        entry: dict = {
+            "day": d,
+            "items": [
                 {
                     "ref": by_id[r["id"]],
                     "kind": r["kind"],
@@ -123,8 +148,16 @@ def itinerary_view(rows: list[dict], refs: dict[str, dict]) -> list[dict]:
                     "time": f"{_hhmm(r.get('start_time'))}-{_hhmm(r.get('end_time'))}",
                     "locked": bool(r.get("locked")),
                 }
-            )
-    return [{"day": d, "items": items} for d, items in sorted(days.items())]
+                for r in rs
+                if r["id"] in by_id
+            ],
+        }
+        if (a := window_row(rs, ARRIVE_PREFIX)) and a.get("start_time"):
+            entry["starts_after"] = _hhmm(a["start_time"])
+        if (lv := window_row(rs, LEAVE_PREFIX)) and lv.get("start_time"):
+            entry["ends_before"] = _hhmm(lv["start_time"])
+        out.append(entry)
+    return out
 
 
 # ---- LLM -------------------------------------------------------------------------
@@ -226,6 +259,14 @@ async def chat(
                 rows = await repo.list_items(itinerary_id)  # 下一个操作基于改完的行程排期
 
         reply = plan.reply.strip()[:120] or ("好的，已经改好了。" if results else "")
+        if reply and reply[-1] not in "。！？!?.":
+            reply += "。"
+        dropped = [t for r in results if r["ok"] for t in r.get("dropped") or []]
+        if dropped:
+            reply += f"时间不够，去掉了：{'、'.join(dropped)}。"
+        added = [t for r in results if r["ok"] for t in r.get("added") or []]
+        if added:
+            reply += f"加上了：{'、'.join(added)}。"
         failed = [r for r in results if not r["ok"]]
         if failed:
             reason = "；".join(f"{r['title'] or '这一项'}：{r['message']}" for r in failed)
@@ -252,6 +293,13 @@ async def _run_action(
         await repo.delete_items(list(ch.deletes))
         return {"op": "clear_day", "day": day, "title": f"第 {day} 天", "ok": True,
                 "_affected": list(ch.deletes)}  # fmt: skip
+
+    if action.op in ("start_after", "leave_by"):
+        return await _set_window(action, rows, itinerary_id, ctx, provider_name, repo)
+    if action.op == "add":
+        return await _add_stops(
+            action, rows, itinerary_id, ctx, provider_name, trip, repo, poi_provider_factory
+        )
 
     target_ref = refs.get(action.ref or "")
     if target_ref is None:
@@ -285,6 +333,99 @@ async def _run_action(
         "ok": True,
         "_affected": affected,
     }
+
+
+async def _set_window(action, rows, itinerary_id, ctx, provider_name, repo) -> dict:
+    """「第一天 3 点才到」：记一张抵达卡，这一天只在那之后排，排不下的景点去掉。"""
+    day, at = action.day, action.start_time
+    label = f"第 {day} 天" if day else None
+    if day is None or not 1 <= day <= ctx.days:
+        return _fail(action, None, "没找到这一天")
+    if not at:
+        return _fail(action, label, "没说几点")
+    arriving = action.op == "start_after"
+    prefix = ARRIVE_PREFIX if arriving else LEAVE_PREFIX
+    rs = day_rows(rows, day)
+    existing = window_row(rs, prefix)
+    marker = {
+        "start_time": at,
+        "end_time": at,
+        "duration_min": 0,
+        "notes": f"{at} 之后再开始玩" if arriving else f"{at} 之前结束游玩",
+    }
+    if existing:
+        await repo.update_item(existing["id"], marker)
+    else:
+        await repo.insert_items(
+            [
+                {
+                    "itinerary_id": itinerary_id,
+                    "day_index": day,
+                    "kind": "transit",
+                    "title": f"{prefix}{ctx.city}",
+                    "sort_order": 0 if arriving else 999,
+                    "locked": False,
+                    **marker,
+                }
+            ]
+        )
+    rows = await repo.list_items(itinerary_id)
+    rs = day_rows(rows, day)
+    try:
+        ch, dropped = plan_reflow(rs, day_ctx(rs, ctx), day - 1, provider_name, itinerary_id, day)
+        _, affected = await _apply(repo, ch, rows, None, ctx.city)
+    except ReplanError as e:
+        return _fail(action, label, e.message)
+    return {
+        "op": action.op,
+        "day": day,
+        "title": label,
+        "ok": True,
+        "dropped": [r["title"] for r in dropped],
+        "_affected": affected,
+    }
+
+
+async def _add_stops(
+    action, rows, itinerary_id, ctx, provider_name, trip, repo, poi_provider_factory
+) -> dict:
+    """「下午太空了，再加点」：在这一天其他景点附近找评分高、排得进去的景点补上。"""
+    day = action.day
+    label = f"第 {day} 天" if day else None
+    if day is None or not 1 <= day <= ctx.days:
+        return _fail(action, None, "没找到这一天")
+    rs = day_rows(rows, day)
+    stops = poi_rows(rs)
+    if stops:
+        lat = sum(r["lat"] for r in stops) / len(stops)
+        lng = sum(r["lng"] for r in stops) / len(stops)
+    else:
+        lat, lng = ctx.base_lat, ctx.base_lng
+    try:
+        provider = poi_provider_factory(trip, repo)
+        found = await provider.nearby(lat, lng, ADD_RADIUS_M, "attraction", ADD_MIN_RATING)
+    except ProviderError:
+        return _fail(action, label, "地图服务暂时不可用")
+    pool = [to_agent_poi(p, []) for p in found if p.category == "attraction" and _usable(p)]
+    added: list[str] = []
+    affected: list[str] = []
+    for _ in range(action.count):
+        rs = day_rows(rows, day)
+        exclude = {r["poi_id"] for r in rows if r.get("poi_id")}
+        ranked = rank_replacements(pool, {"lat": lat, "lng": lng}, exclude, ctx)
+        try:
+            new_poi, sim = plan_add(rs, ranked, day_ctx(rs, ctx), day - 1, provider_name)
+        except ReplanError as e:
+            if added:
+                break  # 加了一站，第二站排不下就算了
+            return _fail(action, label, e.message)
+        ch = diff_day(rs, sim, itinerary_id, day)
+        _, aff = await _apply(repo, ch, rows, new_poi, ctx.city)
+        added.append(new_poi.name)
+        affected += aff
+        rows = await repo.list_items(itinerary_id)
+    return {"op": "add", "day": day, "title": label, "ok": True, "added": added,
+            "_affected": affected}  # fmt: skip
 
 
 def _fail(action: ChatAction, title: str | None, message: str) -> dict:

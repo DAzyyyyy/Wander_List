@@ -612,7 +612,12 @@ paths:
         行程页下半部分的对话框用。用户说一句话（「今天累了不想玩了」「第二天的博物馆换一个」），
         服务端用 LLM 理解成 0–5 个操作，复用 replan 的逻辑逐个执行，返回一句回复。
         - 支持的操作：clear_day（清空某天没锁定的景点和用餐）、remove、replace、shift_time（用餐不能改时间）
-        - 不支持按名字加新地点：回复里会让用户去榜单「加入行程」
+        - 11-16 起新增：
+          - start_after / leave_by：某天几点后才开始 / 几点前要结束（晚到、赶飞机）。在这一天插一张
+            kind = transit 的卡（标题「抵达<城市>」/「离开<城市>」），排不下的景点和饭自动去掉（见 dropped）。
+            之后对这一天的任何修改（包括 /replan）都只在这段时间里排
+          - add：在这一天其他景点附近再加 1–2 个景点（见 added）
+        - 不支持按名字加指定地点：回复里会让用户去榜单「加入行程」
         - 某个操作失败不影响其他操作，失败原因拼在 reply 里，actions[].ok = false
         - LLM 不可用时返回 200 + 提示文案，不改行程
         - 服务端不存对话记录，客户端带最近几轮 history（最多用 6 轮）
@@ -653,13 +658,21 @@ paths:
                     items:
                       type: object
                       properties:
-                        op: { type: string, enum: [clear_day, remove, replace, shift_time] }
+                        op: { type: string, enum: [clear_day, remove, replace, shift_time, start_after, leave_by, add] }
                         ok: { type: boolean }
                         item_id: { type: string, format: uuid, nullable: true }
                         day: { type: integer, nullable: true }
                         title: { type: string, nullable: true }
                         new_title: { type: string, nullable: true, description: "仅 replace：换上的新地点" }
                         message: { type: string, nullable: true, description: "失败原因" }
+                        dropped:
+                          type: array
+                          items: { type: string }
+                          description: "仅 start_after / leave_by：时间不够被去掉的景点名"
+                        added:
+                          type: array
+                          items: { type: string }
+                          description: "仅 add：加上的景点名"
                   affected_item_ids:
                     type: array
                     items: { type: string, format: uuid }
