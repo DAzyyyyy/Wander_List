@@ -76,7 +76,7 @@ jobs:
             --allow-unauthenticated \
             --min-instances 1 \
             --max-instances 4 \
-            --set-secrets SUPABASE_URL=SUPABASE_URL:latest,SUPABASE_ANON_KEY=SUPABASE_ANON_KEY:latest,SUPABASE_SERVICE_ROLE_KEY=SUPABASE_SERVICE_ROLE_KEY:latest,SUPABASE_JWT_SECRET=SUPABASE_JWT_SECRET:latest,AMAP_KEY=amap-web-key:latest,GOOGLE_PLACES_KEY=google-places-key:latest
+            --set-secrets SUPABASE_URL=SUPABASE_URL:latest,SUPABASE_ANON_KEY=SUPABASE_ANON_KEY:latest,SUPABASE_SERVICE_ROLE_KEY=SUPABASE_SERVICE_ROLE_KEY:latest,SUPABASE_JWT_SECRET=SUPABASE_JWT_SECRET:latest,AMAP_KEY=amap-web-key:latest,GOOGLE_PLACES_KEY=google-places-key:latest,TRAVELPAYOUTS_API_TOKEN=travelpayouts-api-token:latest
 
   ios:
     name: ios (typecheck + export)

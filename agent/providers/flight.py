@@ -1,6 +1,11 @@
-"""FlightProvider 实现，见 docs/design/backend/providers.md 的 Amadeus 降级说明
-（自助开发者门户 2026-07-17 起关停，海外也拿不到真实报价 API 了）与
-docs/implementation_plans/phase-4-price-compare.md 的 Task 4.1。
+"""FlightProvider implementations.
+
+Travelpayouts provides cached reference prices from recent Aviasales searches. It is used when
+``TRAVELPAYOUTS_API_TOKEN`` is configured. The old deep-link provider remains the safe fallback
+when the token is missing, the route has no cached data, or the upstream request fails.
+
+Important: Travelpayouts Data API is not live inventory. UI copy must continue to say that the
+third-party page is authoritative.
 
 国内联盟 API 假设拿不到（providers.md 携程/去哪儿一节），海外 Amadeus 又已经关停，
 所以国内和海外默认都是"不接真实报价"策略，只是表现形式不同：
@@ -15,7 +20,10 @@ docs/implementation_plans/phase-4-price-compare.md 的 Task 4.1。
 国内联盟 API 已经真的接通了——没在表里的国内城市仍然走原来的"只给链接"兜底。
 """
 
-from datetime import date
+from datetime import date, datetime
+from urllib.parse import urljoin
+
+import httpx
 
 from providers.iata import is_domestic_iata
 from providers.models import Quote
@@ -59,15 +67,27 @@ def _ctrip_flight_deep_link(origin: str, dest: str, depart_date: date, pax: int)
     return f"ctrip://wireless/flight_inquire?{query}", web_fallback
 
 
-def _google_flights_search_url(origin: str, dest: str, depart_date: date) -> str:
-    return (
-        "https://www.google.com/travel/flights/search?q="
-        f"Flights%20from%20{origin}%20to%20{dest}%20on%20{depart_date.isoformat()}"
-    )
+def _google_flights_search_url(
+    origin: str,
+    dest: str,
+    depart_date: date,
+    return_date: date | None = None,
+) -> str:
+    query = f"Flights%20from%20{origin}%20to%20{dest}%20on%20{depart_date.isoformat()}"
+    if return_date is not None:
+        query += f"%20returning%20{return_date.isoformat()}"
+    return f"https://www.google.com/travel/flights/search?q={query}"
 
 
 class DeepLinkFlightProvider:
-    async def search(self, origin: str, dest: str, depart_date: date, pax: int) -> list[Quote]:
+    async def search(
+        self,
+        origin: str,
+        dest: str,
+        depart_date: date,
+        pax: int,
+        return_date: date | None = None,
+    ) -> list[Quote]:
         origin, dest = origin.upper(), dest.upper()
 
         if is_domestic_iata(origin) and is_domestic_iata(dest):
@@ -107,7 +127,7 @@ class DeepLinkFlightProvider:
                 for q in fixed
             ]
 
-        search_url = _google_flights_search_url(origin, dest, depart_date)
+        search_url = _google_flights_search_url(origin, dest, depart_date, return_date)
         fixed = _OVERSEAS_FIXED_QUOTES.get((origin, dest), [])
         if not fixed:
             # 没准备这条航线的假数据，退回和国内一样的"只给搜索链接"策略
@@ -143,3 +163,170 @@ class DeepLinkFlightProvider:
             )
             for q in fixed
         ]
+
+
+_TRAVELPAYOUTS_PRICES_URL = (
+    "https://api.travelpayouts.com/aviasales/v3/prices_for_dates"
+)
+_AVIASALES_BASE_URL = "https://www.aviasales.com/"
+
+
+def _departure_time(value: object) -> str | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value).strftime("%H:%M")
+    except ValueError:
+        return None
+
+
+def _price_cents(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return None
+    return round(value * 100)
+
+
+def _aviasales_link(value: object, fallback: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        return fallback
+    return urljoin(_AVIASALES_BASE_URL, value)
+
+
+class TravelpayoutsFlightProvider:
+    """Fetch cached Aviasales reference prices without exposing the API token to iOS."""
+
+    def __init__(
+        self,
+        token: str,
+        fallback: DeepLinkFlightProvider | None = None,
+        client: httpx.AsyncClient | None = None,
+        timeout_seconds: float = 5.0,
+    ) -> None:
+        self._token = token.strip()
+        self._fallback = fallback or DeepLinkFlightProvider()
+        self._client = client
+        self._timeout_seconds = timeout_seconds
+
+    async def search(
+        self,
+        origin: str,
+        dest: str,
+        depart_date: date,
+        pax: int,
+        return_date: date | None = None,
+    ) -> list[Quote]:
+        origin, dest = origin.upper(), dest.upper()
+        if not self._token:
+            return await self._fallback.search(origin, dest, depart_date, pax, return_date)
+
+        try:
+            payload = await self._fetch(origin, dest, depart_date, return_date)
+            quotes = self._parse_quotes(payload, origin, dest, depart_date, return_date, pax)
+        except (httpx.HTTPError, TypeError, ValueError):
+            quotes = []
+
+        if quotes:
+            return quotes
+        return await self._fallback.search(origin, dest, depart_date, pax, return_date)
+
+    async def _fetch(
+        self,
+        origin: str,
+        dest: str,
+        depart_date: date,
+        return_date: date | None,
+    ) -> dict:
+        params = {
+            "origin": origin,
+            "destination": dest,
+            "departure_at": depart_date.isoformat(),
+            "one_way": "false" if return_date is not None else "true",
+            "direct": "false",
+            "sorting": "price",
+            "unique": "false",
+            "currency": "cny",
+            "limit": 30,
+            "page": 1,
+        }
+        if return_date is not None:
+            params["return_at"] = return_date.isoformat()
+        headers = {
+            "X-Access-Token": self._token,
+            "Accept-Encoding": "gzip, deflate",
+        }
+        if self._client is not None:
+            response = await self._client.get(
+                _TRAVELPAYOUTS_PRICES_URL,
+                params=params,
+                headers=headers,
+                timeout=self._timeout_seconds,
+            )
+        else:
+            async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
+                response = await client.get(
+                    _TRAVELPAYOUTS_PRICES_URL,
+                    params=params,
+                    headers=headers,
+                )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise TypeError("Travelpayouts response must be a JSON object")
+        return payload
+
+    @staticmethod
+    def _parse_quotes(
+        payload: dict,
+        origin: str,
+        dest: str,
+        depart_date: date,
+        return_date: date | None,
+        pax: int,
+    ) -> list[Quote]:
+        if payload.get("success") is not True or not isinstance(payload.get("data"), list):
+            return []
+
+        fallback_url = _google_flights_search_url(origin, dest, depart_date, return_date)
+        quotes: list[Quote] = []
+        for item in payload["data"]:
+            if not isinstance(item, dict):
+                continue
+            price_cents = _price_cents(item.get("price"))
+            if price_cents is None:
+                continue
+
+            carrier = item.get("airline") if isinstance(item.get("airline"), str) else None
+            flight_number = (
+                str(item["flight_number"])
+                if item.get("flight_number") is not None
+                else None
+            )
+            deep_link = _aviasales_link(item.get("link"), fallback_url)
+            quotes.append(
+                Quote(
+                    provider="travelpayouts",
+                    kind="flight",
+                    title=f"{carrier or 'Flight'} {origin} → {dest}",
+                    price_cents=price_cents,
+                    currency=str(item.get("currency") or payload.get("currency") or "CNY").upper(),
+                    detail={
+                        "origin": origin,
+                        "dest": dest,
+                        "origin_airport": item.get("origin_airport"),
+                        "destination_airport": item.get("destination_airport"),
+                        "carrier": carrier,
+                        "flight_number": flight_number,
+                        "depart": _departure_time(item.get("departure_at")),
+                        "return_depart": _departure_time(item.get("return_at")),
+                        "arrive": None,
+                        "stops": item.get("transfers"),
+                        "duration_min": item.get("duration_to") or item.get("duration"),
+                        "passengers": pax,
+                        "price_scope": "per_person",
+                        "cached_reference_price": True,
+                    },
+                    deep_link=deep_link,
+                    web_fallback=deep_link,
+                )
+            )
+        return quotes

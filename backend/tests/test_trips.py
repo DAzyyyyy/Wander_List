@@ -326,3 +326,49 @@ def test_update_base_success(client_for):
     assert resp.status_code == 200
     assert resp.json()["trip"]["base_hotel_name"] == "成都太古里亚朵"
     assert scripted.calls == [("GET", "/rest/v1/trip_members"), ("PATCH", "/rest/v1/trips")]
+
+
+def test_update_transport_success(client_for):
+    saved = {
+        "id": "trip-1",
+        "transport_mode": "train",
+        "departure_place": "北京南站",
+        "arrival_place": "上海虹桥站",
+        "intercity_transport_cents": 221_200,
+    }
+    client, scripted = client_for(
+        [_response(200, [{"user_id": TEST_USER}]), _response(200, [saved])]
+    )
+
+    resp = client.patch(
+        "/api/trips/trip-1/transport",
+        json={
+            "transport_mode": "train",
+            "departure_place": "北京南站",
+            "arrival_place": "上海虹桥站",
+            "intercity_transport_cents": 221_200,
+        },
+        headers={"Authorization": "Bearer x"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["trip"]["intercity_transport_cents"] == 221_200
+    assert scripted.calls == [("GET", "/rest/v1/trip_members"), ("PATCH", "/rest/v1/trips")]
+
+
+def test_update_transport_rejects_negative_total(client_for):
+    client, scripted = client_for([])
+
+    resp = client.patch(
+        "/api/trips/trip-1/transport",
+        json={
+            "transport_mode": "train",
+            "departure_place": "北京南站",
+            "arrival_place": "上海虹桥站",
+            "intercity_transport_cents": -1,
+        },
+        headers={"Authorization": "Bearer x"},
+    )
+
+    assert resp.status_code == 422
+    assert scripted.calls == []

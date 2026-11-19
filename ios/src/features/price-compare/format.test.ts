@@ -12,6 +12,7 @@ describe('price compare formatting', () => {
 
   it('maps providers and demo destination airports', () => {
     expect(providerLabel('google_flights')).toBe('Google Flights');
+    expect(providerLabel('travelpayouts')).toBe('Aviasales');
     expect(destinationIata('东京')).toBe('NRT');
   });
 

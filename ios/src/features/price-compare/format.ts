@@ -3,6 +3,7 @@ import type { HotelQuote } from './api';
 const providerNames: Record<string, string> = {
   ctrip: '携程',
   google_flights: 'Google Flights',
+  travelpayouts: 'Aviasales',
   booking: 'Booking.com',
   booking_com: 'Booking.com',
   amadeus: 'Amadeus',
