@@ -39,6 +39,7 @@ from app.graph.persist import PlanningError, trip_base, trip_to_ctx
 from app.graph.replan import (
     Changes,
     ReplanError,
+    day_ctx,
     day_rows,
     diff_day,
     meal_anchor,
@@ -271,6 +272,7 @@ async def _plan(
         found_poi = ProviderPOI.model_validate(payload)
         day0 = body.day_index - 1
         rs = day_rows(rows, body.day_index)
+        ctx = day_ctx(rs, ctx)  # 这一天只有半天（抵达 / 离开）时只在那段时间里排
         if is_restaurant(found_poi):  # 餐厅榜「加入行程」：排成一顿饭，不当景点
             new_poi = to_agent_poi(found_poi, ["restaurant"])
             ch = plan_meal_insert(rs, new_poi, ctx, day0, provider_name, itinerary_id, body.meal)
@@ -287,6 +289,7 @@ async def _plan(
         raise AgentError(409, "ITEM_LOCKED", "这一站已锁定，先解锁再修改")
     day_index, day0 = target["day_index"], target["day_index"] - 1
     rs = day_rows(rows, day_index)
+    ctx = day_ctx(rs, ctx)
     if target["kind"] == "meal":
         return await _plan_meal(
             body, target, rows, rs, ctx, day0, trip, repo, poi_provider_factory, timer

@@ -27,6 +27,7 @@ import logging
 import os
 import statistics
 from datetime import UTC, datetime
+from typing import NamedTuple
 
 from app.graph.models import POI, WEEKDAY_KEYS, TripContext
 from app.graph.nodes import haversine_km, priority
@@ -73,6 +74,8 @@ INTEREST_LIMIT = 10
 LOOKUP_LIMIT = 5
 # 让 LLM 推荐 2 × 坑位数：够排期挑选和替补；再多只是拉长输出（实测 25 个名字 hy3 要 5.6s）
 MAX_PICKS = 24
+# LLM 给的建议游玩时长（pick_attractions v2 的 hours）：夹在这个范围内，防止离谱值把一天占满
+PICK_DURATION_MIN, PICK_DURATION_MAX = 30, 240
 MAX_CONCURRENT = 3
 PICK_TIMEOUT_S = 10.0
 # 离出发点太远的候选不要：都江堰 / 青城山这种一日游放进市内行程，单日通勤会超硬约束，
@@ -183,8 +186,8 @@ def candidate_target(ctx: TripContext) -> int:
 
 async def propose_attractions(
     llm: LLMRouter, ctx: TripContext, provider_name: str, count: int
-) -> tuple[str | None, list[tuple[str, list[str]]], dict]:
-    """返回 (city_query, [(景点名, tags)], meta)。LLM 不可用或输出不合法时返回空列表。"""
+) -> tuple[str | None, list[Pick], dict]:
+    """返回 (city_query, [Pick(景点名, tags, 游玩分钟)], meta)。LLM 不可用或输出不合法时返回空列表。"""
     prompt = get_prompt("pick_attractions")
     meta: dict = {"prompt": prompt.tag}
     payload = {
@@ -220,10 +223,23 @@ async def propose_attractions(
     )
     city_query, picks = parse_picks(result.text)
     meta["proposed"] = len(picks)
+    meta["with_hours"] = sum(1 for p in picks if p.minutes)
     return city_query, picks[:count], meta
 
 
-def parse_picks(text: str) -> tuple[str | None, list[tuple[str, list[str]]]]:
+class Pick(NamedTuple):
+    name: str
+    tags: list[str]
+    minutes: int | None = None  # LLM 估的游玩时长；没给就按 category 默认（90 分钟）
+
+
+def _pick_minutes(v) -> int | None:
+    if isinstance(v, bool) or not isinstance(v, int | float) or v <= 0:
+        return None
+    return int(max(PICK_DURATION_MIN, min(PICK_DURATION_MAX, round(v * 60 / 15) * 15)))
+
+
+def parse_picks(text: str) -> tuple[str | None, list[Pick]]:
     cleaned = text.strip()
     if cleaned.startswith("```"):
         cleaned = cleaned.strip("`")
@@ -236,7 +252,7 @@ def parse_picks(text: str) -> tuple[str | None, list[tuple[str, list[str]]]]:
     if not isinstance(data, dict):
         return None, []
     city_query = data.get("city_query") if isinstance(data.get("city_query"), str) else None
-    picks: list[tuple[str, list[str]]] = []
+    picks: list[Pick] = []
     seen: set[str] = set()
     for item in data.get("attractions") or []:
         if not isinstance(item, dict):
@@ -246,7 +262,7 @@ def parse_picks(text: str) -> tuple[str | None, list[tuple[str, list[str]]]]:
             continue
         tags = [t for t in item.get("tags") or [] if t in INTEREST_VOCAB]
         seen.add(name.strip())
-        picks.append((name.strip(), tags))
+        picks.append(Pick(name.strip(), tags, _pick_minutes(item.get("hours"))))
     return (city_query.strip() or None) if city_query else None, picks
 
 
@@ -328,9 +344,9 @@ async def fetch_candidates(
             # 「art museum in 东京」会搜到纽约；Google 用英文城市名
             search_city = city_query
         results = await _gather_searches(
-            provider, [(search_city, ANY_CATEGORY, name, LOOKUP_LIMIT, name) for name, _ in picks]
+            provider, [(search_city, ANY_CATEGORY, p.name, LOOKUP_LIMIT, p.name) for p in picks]
         )
-        tags_by_name = dict(picks)
+        by_name = {p.name: p for p in picks}
         resolved = 0
         for r in results:
             if isinstance(r, BaseException):
@@ -339,7 +355,10 @@ async def fetch_candidates(
             name, pois = r
             match = best_match(name, pois)
             if match is not None:
-                add(match, [*tags_by_name.get(name, []), PICK_TAG])
+                pick = by_name.get(name)
+                if pick and pick.minutes and not match.avg_duration_min:
+                    match = match.model_copy(update={"avg_duration_min": pick.minutes})
+                add(match, [*(pick.tags if pick else []), PICK_TAG])
                 resolved += 1
         pick_meta["resolved"] = resolved
         meta["picks"] = pick_meta

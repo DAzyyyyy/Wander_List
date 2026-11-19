@@ -21,10 +21,35 @@ def test_fixture_has_15_pois_with_provider_fields():
     assert all(isinstance(p, POI) and p.provider == "amap" for p in pois)
 
 
-def test_three_days_three_items_each():
+def test_three_days_at_least_three_items_each():
     plan = _plan()
     assert len(plan.days) == 3
-    assert [len(d.items) for d in plan.days] == [3, 3, 3]
+    assert all(len(d.items) >= 3 for d in plan.days)
+
+
+def test_afternoons_are_not_left_empty():
+    """11-16 西安测试：每天 9 点到 12 点玩完，下午只剩饭。现在至少排到 FILL_UNTIL 附近。"""
+    from app.graph.models import to_min
+    from app.graph.nodes import FILL_UNTIL
+
+    for pace in ("chill", "balanced", "packed"):
+        pois, _ = load_fixture("chengdu")
+        ctx = chengdu_demo_ctx(MONDAY)
+        ctx.pace = pace
+        plan = plan_itinerary(ctx, pois)
+        for d in plan.days:
+            assert d.items[-1].end_min >= to_min(FILL_UNTIL[pace]) - 60, (pace, d.day_index)
+
+
+def test_chill_days_end_earlier_than_packed():
+    ends = {}
+    for pace in ("chill", "packed"):
+        pois, _ = load_fixture("chengdu")
+        ctx = chengdu_demo_ctx(MONDAY)
+        ctx.pace = pace
+        plan = plan_itinerary(ctx, pois)
+        ends[pace] = sum(len(d.items) for d in plan.days)
+    assert ends["chill"] < ends["packed"]
 
 
 def test_no_constraint_violations():

@@ -75,7 +75,25 @@ _OVERSEAS_CITY_TO_IATA: dict[str, str] = {
     "Sydney": "SYD",
 }
 
-_CITY_TO_IATA: dict[str, str] = {**_DOMESTIC_CITY_TO_IATA, **_OVERSEAS_CITY_TO_IATA}
+_DOMESTIC_CITY_EN_NAMES: dict[str, str] = {
+    "北京": "Beijing", "上海": "Shanghai", "广州": "Guangzhou", "深圳": "Shenzhen",
+    "成都": "Chengdu", "杭州": "Hangzhou", "西安": "Xi'an", "重庆": "Chongqing",
+    "武汉": "Wuhan", "南京": "Nanjing", "厦门": "Xiamen", "青岛": "Qingdao",
+    "三亚": "Sanya", "昆明": "Kunming", "长沙": "Changsha", "天津": "Tianjin",
+    "郑州": "Zhengzhou", "济南": "Jinan", "沈阳": "Shenyang", "大连": "Dalian",
+    "哈尔滨": "Harbin", "长春": "Changchun", "太原": "Taiyuan", "石家庄": "Shijiazhuang",
+    "合肥": "Hefei", "南昌": "Nanchang", "福州": "Fuzhou", "南宁": "Nanning",
+    "贵阳": "Guiyang", "兰州": "Lanzhou", "乌鲁木齐": "Urumqi", "呼和浩特": "Hohhot",
+    "银川": "Yinchuan", "西宁": "Xining", "拉萨": "Lhasa", "海口": "Haikou",
+    "桂林": "Guilin", "珠海": "Zhuhai", "宁波": "Ningbo", "无锡": "Wuxi",
+    "烟台": "Yantai", "香港": "Hong Kong", "台北": "Taipei",
+}
+
+_CITY_TO_IATA: dict[str, str] = {
+    **_DOMESTIC_CITY_TO_IATA,
+    **{en: _DOMESTIC_CITY_TO_IATA[cn] for cn, en in _DOMESTIC_CITY_EN_NAMES.items()},
+    **_OVERSEAS_CITY_TO_IATA,
+}
 _DOMESTIC_CODES: set[str] = set(_DOMESTIC_CITY_TO_IATA.values())
 
 # 上面两个表给 city_to_iata() 用，一个城市只要一个"默认机场"。真机测试反馈：输入框不该强制
@@ -86,6 +104,7 @@ _OVERSEAS_CITY_EN_NAMES: dict[str, str] = {
     "纽约": "New York", "洛杉矶": "Los Angeles", "新加坡": "Singapore", "曼谷": "Bangkok",
     "悉尼": "Sydney",
 }
+_CITY_EN_NAMES: dict[str, str] = {**_DOMESTIC_CITY_EN_NAMES, **_OVERSEAS_CITY_EN_NAMES}
 _CN_CITY_TO_CODE: dict[str, str] = {
     **_DOMESTIC_CITY_TO_IATA,
     **{cn: _OVERSEAS_CITY_TO_IATA[cn] for cn in _OVERSEAS_CITY_EN_NAMES},
@@ -97,6 +116,12 @@ _EXTRA_AIRPORTS: dict[str, list[str]] = {
     "伦敦": ["LGW"],
     "纽约": ["EWR", "LGA"],
 }
+_DOMESTIC_CODES.update(
+    code
+    for city, codes in _EXTRA_AIRPORTS.items()
+    if city in _DOMESTIC_CITY_TO_IATA
+    for code in codes
+)
 
 
 def city_to_iata(city: str) -> str | None:
@@ -129,13 +154,13 @@ def search_airports(query: str, limit: int = 8) -> list[dict]:
             {
                 "code": code,
                 "city": city_cn,
-                "city_en": _OVERSEAS_CITY_EN_NAMES.get(city_cn),
+                "city_en": _CITY_EN_NAMES.get(city_cn),
                 "domestic": code in _DOMESTIC_CODES,
             }
         )
 
     for city_cn, code in _CN_CITY_TO_CODE.items():
-        city_en = _OVERSEAS_CITY_EN_NAMES.get(city_cn, "")
+        city_en = _CITY_EN_NAMES.get(city_cn, "")
         extras = _EXTRA_AIRPORTS.get(city_cn, [])
 
         if q in city_cn.lower() or q in city_en.lower():
