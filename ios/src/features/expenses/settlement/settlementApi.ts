@@ -30,6 +30,26 @@ export type SettlementTrip = {
   currency: string;
 };
 
+export type SettlementExpenseCategory =
+  | 'food' | 'transport' | 'ticket' | 'lodging' | 'shopping' | 'other';
+
+export type SettlementExpenseShare = {
+  user_id: string;
+  share_cents: number;
+};
+
+export type SettlementExpense = {
+  id: string;
+  expense_date: string;
+  category: SettlementExpenseCategory;
+  title: string;
+  amount_cents: number;
+  currency: string;
+  payer_id: string;
+  created_at: string;
+  expense_shares: SettlementExpenseShare[];
+};
+
 export async function getSettlement(
   tripId: string,
   scope: 'daily' | 'final',
@@ -39,6 +59,7 @@ export async function getSettlement(
   profiles: SettlementProfile[];
   trip: SettlementTrip;
   expenseCount: number;
+  expenses: SettlementExpense[];
 }> {
   let settlementQuery = supabase.from('settlements').select('*')
     .eq('trip_id', tripId).eq('scope', scope);
@@ -49,7 +70,23 @@ export async function getSettlement(
   if (error) throw error;
 
   const typed = settlement as SettlementResult;
-  const userIds = Object.keys(typed.net_balances);
+  let expenseQuery = supabase.from('expenses')
+    .select('id,expense_date,category,title,amount_cents,currency,payer_id,created_at,expense_shares(user_id,share_cents)')
+    .eq('trip_id', tripId)
+    .order('expense_date', { ascending: true })
+    .order('created_at', { ascending: true });
+  if (scope === 'daily') expenseQuery = expenseQuery.eq('expense_date', billDate!);
+  const { data: expenseRows, error: expenseError } = await expenseQuery;
+  if (expenseError) throw expenseError;
+  const expenses = (expenseRows ?? []) as SettlementExpense[];
+
+  const userIds = [...new Set([
+    ...Object.keys(typed.net_balances),
+    ...expenses.flatMap((expense) => [
+      expense.payer_id,
+      ...expense.expense_shares.map((share) => share.user_id),
+    ]),
+  ])];
   const [profilesResult, tripResult] = await Promise.all([
     userIds.length
       ? supabase.from('profiles').select('id,display_name,avatar_url').in('id', userIds)
@@ -59,17 +96,12 @@ export async function getSettlement(
   if (profilesResult.error) throw profilesResult.error;
   if (tripResult.error) throw tripResult.error;
 
-  let expenseQuery = supabase.from('expenses')
-    .select('*', { count: 'exact', head: true }).eq('trip_id', tripId);
-  if (scope === 'daily') expenseQuery = expenseQuery.eq('expense_date', billDate!);
-  const { count, error: countError } = await expenseQuery;
-  if (countError) throw countError;
-
   return {
     settlement: typed,
     profiles: (profilesResult.data ?? []) as SettlementProfile[],
     trip: tripResult.data as SettlementTrip,
-    expenseCount: count ?? 0,
+    expenseCount: expenses.length,
+    expenses,
   };
 }
 
