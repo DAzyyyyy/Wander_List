@@ -1,42 +1,87 @@
-// 行程卡片：首页「进行中的行程」和「行程」tab 共用。
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter, type Href } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
-import { colors, space, typography, WLButton, WLCard, WLTag } from '@/core/design-system';
+import { useState } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import { cardShadow, colors, radius, space, typography, WLButton, WLTag } from '@/core/design-system';
 import type { Trip } from '@/core/models';
-import { tripStatusLabel, tripSubtitle } from '@/features/home/formatTrip';
+import { tripSubtitle } from '@/features/home/formatTrip';
+import { localDateKey, tripPeriod } from '@/features/home/tripTimeline';
+import type { PhotoSource } from '@/features/itinerary/photo';
 
-export function TripCard({ trip }: { trip: Trip }) {
+export function TripCard({ trip, photo, favorite = false }: {
+  trip: Trip;
+  photo: PhotoSource | null;
+  favorite?: boolean;
+}) {
   const router = useRouter();
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const period = tripPeriod(trip, localDateKey());
+  const showPhoto = photo && photo.uri !== failedUri;
+  const status = period === 'ongoing' ? '进行中' : period === 'future' ? '待出发' : '已结束';
+
   return (
-    <WLCard>
-      <View style={styles.header}>
-        <Text style={styles.title} numberOfLines={1}>
-          {trip.title}
-        </Text>
-        <WLTag label={tripStatusLabel(trip.status)} tone={trip.status === 'ongoing' ? 'primary' : 'neutral'} />
+    <View style={styles.card}>
+      <View style={styles.cover}>
+        <Text style={styles.coverEmoji}>🏯</Text>
+        {showPhoto ? (
+          <Image
+            source={{ uri: photo.uri, headers: photo.headers }}
+            style={styles.coverImage}
+            resizeMode="cover"
+            onError={() => setFailedUri(photo.uri)}
+          />
+        ) : null}
       </View>
-      <Text style={styles.subtitle}>{tripSubtitle(trip)}</Text>
-      <View style={styles.actions}>
-        <WLButton
-          label="查看行程"
-          variant="secondary"
-          onPress={() => router.push(`/trips/${trip.id}/itinerary` as Href)}
-          style={styles.action}
-        />
-        <WLButton
-          label="机票 / 酒店"
-          onPress={() => router.push(`/trips/${trip.id}/compare` as Href)}
-          style={styles.action}
-        />
+      <View style={styles.body}>
+        <View style={styles.header}>
+          <Text style={styles.title} numberOfLines={1}>{trip.title}</Text>
+          {favorite ? <Ionicons name="heart" size={16} color={colors.danger} /> : null}
+          <WLTag label={status} tone={period === 'ongoing' ? 'danger' : 'neutral'} />
+        </View>
+        <Text style={styles.subtitle} numberOfLines={2}>{tripSubtitle(trip)}</Text>
+        <View style={styles.actions}>
+          <WLButton
+            label="查看行程"
+            variant="secondary"
+            onPress={() => router.push(`/trips/${trip.id}/itinerary` as Href)}
+            style={styles.action}
+          />
+          <WLButton
+            label="机票 / 酒店"
+            onPress={() => router.push(`/trips/${trip.id}/compare` as Href)}
+            style={styles.action}
+          />
+        </View>
       </View>
-    </WLCard>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  card: {
+    minHeight: 142,
+    flexDirection: 'row',
+    gap: space.md,
+    padding: space.sm,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    ...cardShadow,
+  },
+  cover: {
+    width: 108,
+    alignSelf: 'stretch',
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coverEmoji: { fontSize: 34 },
+  coverImage: { ...StyleSheet.absoluteFill },
+  body: { flex: 1, gap: space.xs, paddingVertical: space.xs, paddingRight: space.xs },
+  header: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   title: { ...typography.heading, color: colors.ink, flex: 1 },
-  subtitle: { ...typography.caption, color: colors.inkSecondary, marginTop: space.xs },
-  actions: { flexDirection: 'row', gap: space.sm, marginTop: space.md },
-  action: { flex: 1 },
+  subtitle: { ...typography.caption, color: colors.inkSecondary },
+  actions: { flexDirection: 'row', gap: space.xs, marginTop: 'auto', paddingTop: space.sm },
+  action: { flex: 1, paddingHorizontal: space.xs },
 });

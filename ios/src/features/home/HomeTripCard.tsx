@@ -5,12 +5,14 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { cardShadow, colors, radius, space, typography, WLButton, WLTag } from '@/core/design-system';
 import type { Trip } from '@/core/models';
 import { tripStatusLabel, tripSubtitle } from '@/features/home/formatTrip';
+import { localDateKey, tripPeriod } from '@/features/home/tripTimeline';
 import type { PhotoSource } from '@/features/itinerary/photo';
 
 export function HomeTripCard({ trip, photo }: { trip: Trip; photo: PhotoSource | null }) {
   const router = useRouter();
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const showPhoto = photo && photo.uri !== failedUri;
+  const period = tripPeriod(trip, localDateKey());
 
   return (
     <View style={styles.card}>
@@ -30,7 +32,10 @@ export function HomeTripCard({ trip, photo }: { trip: Trip; photo: PhotoSource |
           <Text style={styles.title} numberOfLines={1}>
             {trip.title}
           </Text>
-          <WLTag label={tripStatusLabel(trip.status)} tone={trip.status === 'ongoing' ? 'danger' : 'neutral'} />
+          <WLTag
+            label={period === 'ongoing' ? '进行中' : tripStatusLabel(trip.status)}
+            tone={period === 'ongoing' ? 'danger' : 'neutral'}
+          />
         </View>
         <Text style={styles.subtitle} numberOfLines={2}>
           {tripSubtitle(trip)}

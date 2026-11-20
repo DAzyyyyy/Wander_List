@@ -29,16 +29,24 @@ def trip(**kw):
 
 def test_four_segments_add_up_and_match_ios_keys(plan):
     est = b.estimate_budget(plan, trip())
-    assert set(est.breakdown()) == {"transport", "lodging", "tickets", "food"}  # A 的 estimate.ts
-    assert est.total == sum(est.breakdown().values())
+    parts = est.breakdown()
+    assert {"transport", "lodging", "tickets", "food"} <= set(parts)
+    assert parts["lodging"] is None and parts["intercity_transport"] is None
+    assert parts["complete"] is False
+    assert est.total == sum(parts[key] or 0 for key in ("transport", "lodging", "tickets", "food"))
     assert est.per_person == est.total // 2
-    assert all(isinstance(v, int) and v > 0 for v in est.breakdown().values())
 
 
-def test_lodging_is_nights_times_rooms_times_rate(plan):
-    est = b.estimate_budget(plan, trip(party_size=3, lodging_pref="bnb"))
-    nights, rooms = len(plan.days) - 1, 2  # 3 人 2 间
-    assert est.lodging == nights * rooms * b.LODGING_ROOM_NIGHT["CN"]["bnb"]
+def test_lodging_is_only_counted_after_user_confirmation(plan):
+    unknown = b.estimate_budget(plan, trip(party_size=3, lodging_pref="bnb"))
+    confirmed = b.estimate_budget(
+        plan,
+        trip(party_size=3, lodging_pref="bnb", lodging_budget_cents=188_000,
+             lodging_budget_source="manual"),
+    )
+    assert unknown.lodging is None
+    assert confirmed.lodging == 188_000
+    assert confirmed.lodging_source == "manual"
 
 
 def test_food_counts_actual_meals(plan):
@@ -73,10 +81,9 @@ def test_more_people_cost_more_but_less_per_person(plan):
 def test_overseas_rates_and_currency_conversion(plan):
     cny = b.estimate_budget(plan, trip(market="overseas", destination_country="JP"))
     jpy = b.estimate_budget(plan, trip(market="overseas", destination_country="JP", currency="JPY"))
-    assert cny.lodging == 2 * 1 * b.LODGING_ROOM_NIGHT["JP"]["hotel"]
-    assert jpy.currency == "JPY" and jpy.lodging == round(cny.lodging * b.CNY_TO["JPY"])
-    other = b.estimate_budget(plan, trip(market="overseas", destination_country="FR"))
-    assert other.lodging == 2 * b.LODGING_ROOM_NIGHT["*"]["hotel"]  # 没有单独价位的国家用默认
+    assert cny.lodging is None and jpy.lodging is None
+    assert jpy.currency == "JPY"
+    assert jpy.food == round(cny.food * b.CNY_TO["JPY"])
 
 
 def test_min_budget_is_below_any_real_estimate(plan):
@@ -95,7 +102,11 @@ def test_budget_check(plan):
 
 def test_user_confirmed_intercity_transport_is_added(plan):
     base = b.estimate_budget(plan, trip())
-    with_train = b.estimate_budget(plan, trip(intercity_transport_cents=221_200))
+    with_train = b.estimate_budget(
+        plan,
+        trip(intercity_transport_cents=221_200, intercity_transport_source="manual"),
+    )
 
     assert with_train.transport == base.transport + 221_200
     assert with_train.total == base.total + 221_200
+    assert with_train.intercity_transport_source == "manual"

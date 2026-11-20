@@ -6,7 +6,7 @@
 是粗估，不是报价：
 - 两家 Provider 都不给门票价、餐厅人均（2026-10 实测），用下面的常见价位表；
   POI 自己带 ticket_price_cents 时优先用。
-- 市内交通按路线粗估；比价页保存了城际机票 / 高铁预算时，再把用户确认的总价加进交通。
+- 市内交通按路线粗估；城际交通和住宿只有用户确认/保存后才计入。
 - 内部统一按人民币算，trip.currency 不是 CNY 时按 CNY_TO 粗略换算（App 建 trip 目前固定传 CNY）。
 
 不调 LLM、不调网络：纯函数，和排期一样确定性。
@@ -21,12 +21,6 @@ from app.graph.models import Plan
 from app.graph.nodes import CITY_SPEED_KMH, FIXED_OVERHEAD_MIN, travel_min
 
 # ---- 参考价位（人民币，分）。key：国家代码，"*" 是其他海外 -----------------------------------
-# 住宿：每间每晚，按 trips.lodging_pref（hotel / bnb / hostel / any）
-LODGING_ROOM_NIGHT = {
-    "CN": {"hostel": 12_000, "bnb": 30_000, "hotel": 45_000, "any": 35_000},
-    "JP": {"hostel": 25_000, "bnb": 60_000, "hotel": 90_000, "any": 70_000},
-    "*": {"hostel": 30_000, "bnb": 70_000, "hotel": 100_000, "any": 80_000},
-}
 # 餐饮：每人每顿
 MEAL_PER_PERSON = {
     "CN": {"lunch": 6_000, "dinner": 9_000},
@@ -38,7 +32,6 @@ TICKET_PER_PERSON = {"CN": 6_000, "JP": 8_000, "*": 15_000}
 # 市内交通：国内打车（每车起步 + 每公里），4 人一车；海外按公共交通每人每段
 TAXI_FLAG, TAXI_PER_KM, PEOPLE_PER_CAR = 1_400, 260, 4
 TRANSIT_PER_PERSON_LEG = {"JP": 1_500, "*": 2_000}
-PEOPLE_PER_ROOM = 2
 
 # 1 元人民币 ≈ 多少外币（粗估，只用于 trip.currency 不是 CNY 的情况）
 CNY_TO = {
@@ -53,7 +46,7 @@ CNY_TO = {
     "HKD": 1.1,
 }
 
-# 最低预算：最便宜的住宿、每顿按 60%、市内交通按一半、不买门票（「至少要这么多」）
+# 最低预算：餐饮按 60%、市内交通按一半，再加用户已确认的城际交通和住宿。
 MIN_FOOD_RATIO, MIN_TRANSPORT_RATIO = 0.6, 0.5
 # 硬约束：估算超过预算这么多算超支（agent-design.md）
 OVER_BUDGET_RATIO = 1.1
@@ -62,17 +55,28 @@ OVER_BUDGET_RATIO = 1.1
 @dataclass
 class BudgetEstimate:
     transport: int
-    lodging: int
+    lodging: int | None
     tickets: int
     food: int
     total: int
     per_person: int
     currency: str
+    local_transport: int
+    intercity_transport: int | None
+    intercity_transport_source: str | None
+    lodging_source: str | None
 
     def breakdown(self) -> dict:
         """写进 itineraries.est_breakdown 的形状（A 的 estimate.ts 读这四个 key）。"""
         d = asdict(self)
-        return {k: d[k] for k in ("transport", "lodging", "tickets", "food")}
+        return {
+            **{k: d[k] for k in ("transport", "lodging", "tickets", "food")},
+            "local_transport": d["local_transport"],
+            "intercity_transport": d["intercity_transport"],
+            "intercity_transport_source": d["intercity_transport_source"],
+            "lodging_source": d["lodging_source"],
+            "complete": d["intercity_transport"] is not None and d["lodging"] is not None,
+        }
 
 
 def _table(table: dict, country: str):
@@ -100,12 +104,6 @@ def _days(trip: dict, plan: Plan | None) -> int:
 
 def _convert(cny_cents: float, currency: str) -> int:
     return round(cny_cents * CNY_TO.get(currency, 1.0))
-
-
-def lodging_cny(trip: dict, nights: int, pref: str | None = None) -> int:
-    rooms = math.ceil(_party(trip) / PEOPLE_PER_ROOM)
-    rates = _table(LODGING_ROOM_NIGHT, trip_country(trip))
-    return nights * rooms * rates.get(pref or trip.get("lodging_pref") or "any", rates["any"])
 
 
 def _leg_cost_cny(minutes: int, trip: dict) -> int:
@@ -144,30 +142,42 @@ def estimate_budget(plan: Plan, trip: dict) -> BudgetEstimate:
                 travel_min(last.lat, last.lng, ctx.base_lat, ctx.base_lng), trip
             )
 
-    nights = max(len(plan.days) - 1, 0)
-    intercity_transport = max(int(trip.get("intercity_transport_cents") or 0), 0)
+    raw_intercity = trip.get("intercity_transport_cents")
+    intercity_transport = max(int(raw_intercity), 0) if raw_intercity is not None else None
+    raw_lodging = trip.get("lodging_budget_cents")
+    lodging = max(int(raw_lodging), 0) if raw_lodging is not None else None
+    local_transport = _convert(transport_cny, currency)
     parts = {
-        # intercity_transport_cents 已经按 trip.currency 保存，不再做人民币换算。
-        "transport": _convert(transport_cny, currency) + intercity_transport,
-        "lodging": _convert(lodging_cny(trip, nights), currency),
+        # Confirmed amounts are already stored in trip.currency; do not convert them again.
+        "transport": local_transport + (intercity_transport or 0),
+        "lodging": lodging,
         "tickets": tickets,
         "food": _convert(food_cny, currency),
     }
-    total = sum(parts.values())
-    return BudgetEstimate(**parts, total=total, per_person=total // party, currency=currency)
+    total = sum(value for value in parts.values() if value is not None)
+    return BudgetEstimate(
+        **parts,
+        total=total,
+        per_person=total // party,
+        currency=currency,
+        local_transport=local_transport,
+        intercity_transport=intercity_transport,
+        intercity_transport_source=trip.get("intercity_transport_source"),
+        lodging_source=trip.get("lodging_budget_source"),
+    )
 
 
 def min_budget_cents(trip: dict) -> int:
     """排行程之前就能算的「至少要多少钱」（行程币种，分）：预算比这还低就不用排了。"""
     country, party = trip_country(trip), _party(trip)
     days = _days(trip, None)
-    nights = max(days - 1, 0)
     meals = _table(MEAL_PER_PERSON, country)
     food = days * party * (meals["lunch"] + meals["dinner"]) * MIN_FOOD_RATIO
     # 市内交通：每天大约 4 段、每段约 20 分钟车程
     transport = days * 4 * _leg_cost_cny(20, trip) * MIN_TRANSPORT_RATIO
-    lodging = lodging_cny(trip, nights, pref="hostel")
-    return _convert(food + transport + lodging, trip.get("currency") or "CNY")
+    confirmed_lodging = max(int(trip.get("lodging_budget_cents") or 0), 0)
+    confirmed_intercity = max(int(trip.get("intercity_transport_cents") or 0), 0)
+    return _convert(food + transport, trip.get("currency") or "CNY") + confirmed_lodging + confirmed_intercity
 
 
 def budget_check(est: BudgetEstimate, trip: dict) -> dict:
@@ -179,4 +189,5 @@ def budget_check(est: BudgetEstimate, trip: dict) -> dict:
         "budget_cents": budget,
         "over_ratio": round(est.total / budget, 3),
         "over_budget": est.total > budget * OVER_BUDGET_RATIO,
+        "estimate_complete": est.lodging is not None and est.intercity_transport is not None,
     }

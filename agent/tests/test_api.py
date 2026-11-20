@@ -495,8 +495,11 @@ def test_generation_writes_budget_estimate(env):
     assert client.get(f"/api/agent/runs/{r.json()['run_id']}").json()["status"] == "succeeded"
     itin = db["itineraries"][-1]
     parts = itin["est_breakdown"]
-    assert set(parts) == {"transport", "lodging", "tickets", "food"}
-    assert itin["est_total_cents"] == sum(parts.values())
+    assert {"transport", "lodging", "tickets", "food", "complete"} <= set(parts)
+    assert parts["lodging"] is None and parts["complete"] is False
+    assert itin["est_total_cents"] == sum(
+        parts[key] or 0 for key in ("transport", "lodging", "tickets", "food")
+    )
     stored = db["runs"][r.json()["run_id"]]["node_timings"]["budget"]
     assert stored["over_budget"] is False and stored["per_person"] == itin["est_total_cents"] // 2
 

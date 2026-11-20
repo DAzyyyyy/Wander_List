@@ -43,6 +43,12 @@ class TripTransportUpdate(BaseModel):
     departure_place: str = Field(min_length=1, max_length=100)
     arrival_place: str = Field(min_length=1, max_length=100)
     intercity_transport_cents: int = Field(ge=0)
+    intercity_transport_source: Literal["manual", "travelpayouts"]
+
+
+class TripLodgingBudgetUpdate(BaseModel):
+    lodging_budget_cents: int = Field(gt=0)
+    lodging_budget_source: Literal["manual"] = "manual"
 
 
 class TripJoinRequest(BaseModel):
@@ -270,6 +276,28 @@ async def update_trip_transport(
     """Save a user-confirmed intercity estimate; no unofficial 12306 API is called."""
     await _require_member(supabase, trip_id, user_id)
 
+    resp = await supabase.patch(
+        "/trips",
+        params={"id": f"eq.{trip_id}"},
+        json=body.model_dump(),
+        headers={"Prefer": "return=representation"},
+    )
+    resp.raise_for_status()
+    rows = resp.json()
+    if not rows:
+        raise APIError("NOT_FOUND", "trip 不存在", status_code=404)
+    return {"trip": rows[0]}
+
+
+@router.patch("/trips/{trip_id}/lodging-budget")
+async def update_trip_lodging_budget(
+    trip_id: str,
+    body: TripLodgingBudgetUpdate,
+    user_id: str = Depends(current_user),
+    supabase: httpx.AsyncClient = Depends(get_supabase),
+) -> dict:
+    """Save the total lodging amount after the user verifies it on a booking site."""
+    await _require_member(supabase, trip_id, user_id)
     resp = await supabase.patch(
         "/trips",
         params={"id": f"eq.{trip_id}"},

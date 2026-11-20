@@ -1,6 +1,6 @@
 // 预算预览（Task 2.14）的数据整理：四段 breakdown + 人均 + 和用户预算的差。金额全程整数分。
 // 数据来源：Agent 写进 itineraries.est_total_cents / est_breakdown（Task 2.10）。
-// Agent 还没写时退回「部分估算」：只有门票能从 itinerary_items.ticket_price_cents × 人数算出来，其余待估算。
+// Agent 还没写时退回「部分估算」；只展示已知小计，不把缺失的城际交通/住宿冒充为 0。
 import type { Itinerary, ItineraryItem } from '@/core/models';
 
 export type BudgetKey = 'transport' | 'lodging' | 'tickets' | 'food';
@@ -18,18 +18,20 @@ export type BudgetRow = {
   emoji: string;
   cents: number | null; // null = 待估算
   share: number; // 占总额的比例 0–1，画条用；总额未知时为 0
+  sourceLabel: string | null;
 };
 
 export type BudgetEstimate = {
-  /** agent = Agent 给的完整估算；partial = 只算得出门票 */
+  /** agent = 含 Agent 估算；partial = 只含客户端能确认的部分金额 */
   source: 'agent' | 'partial';
-  totalCents: number | null; // partial 时为 null（不拿一段冒充总额）
+  totalCents: number | null; // 已知部分的小计；是否完整由 complete 明确标记
   perPersonCents: number | null;
   rows: BudgetRow[];
   /** 用户设的总预算；没设为 null */
   budgetCents: number | null;
   /** 估算 − 预算：正数 = 超了，负数 = 有富余；任一未知为 null */
   overBudgetCents: number | null;
+  complete: boolean;
 };
 
 function isCents(v: unknown): v is number {
@@ -46,40 +48,58 @@ export function ticketsSubtotalCents(items: ItineraryItem[], partySize: number):
 export function buildEstimate(
   itinerary: Pick<Itinerary, 'est_total_cents' | 'est_breakdown'>,
   items: ItineraryItem[],
-  trip: { party_size: number; budget_cents: number | null },
+  trip: {
+    party_size: number;
+    budget_cents: number | null;
+    intercity_transport_cents: number | null;
+    intercity_transport_source: 'manual' | 'travelpayouts' | null;
+    lodging_budget_cents: number | null;
+    lodging_budget_source: 'manual' | null;
+  },
 ): BudgetEstimate {
   const breakdown = itinerary.est_breakdown ?? {};
-  const hasAgentEstimate = BUDGET_SEGMENTS.some((s) => isCents(breakdown[s.key]));
   const budgetCents = isCents(trip.budget_cents) ? trip.budget_cents : null;
-
-  if (!hasAgentEstimate) {
-    const tickets = ticketsSubtotalCents(items, trip.party_size);
-    return {
-      source: 'partial',
-      totalCents: null,
-      perPersonCents: null,
-      rows: BUDGET_SEGMENTS.map((s) => ({ ...s, cents: s.key === 'tickets' ? tickets : null, share: 0 })),
-      budgetCents,
-      overBudgetCents: null,
-    };
-  }
-
-  const amounts = BUDGET_SEGMENTS.map((s) => (isCents(breakdown[s.key]) ? (breakdown[s.key] as number) : null));
-  const sum = amounts.reduce<number>((acc, v) => acc + (v ?? 0), 0);
-  // 以 Agent 给的总额为准；没给就用四段之和
-  const totalCents = isCents(itinerary.est_total_cents) ? itinerary.est_total_cents : sum;
+  const localTransport = isCents(breakdown.local_transport)
+    ? breakdown.local_transport
+    : isCents(breakdown.transport) ? breakdown.transport : null;
+  const intercity = isCents(trip.intercity_transport_cents) ? trip.intercity_transport_cents : null;
+  const lodging = isCents(trip.lodging_budget_cents) ? trip.lodging_budget_cents : null;
+  const tickets = isCents(breakdown.tickets)
+    ? breakdown.tickets
+    : ticketsSubtotalCents(items, trip.party_size);
+  const food = isCents(breakdown.food) ? breakdown.food : null;
+  const transport = localTransport !== null ? localTransport + (intercity ?? 0) : intercity;
+  const amounts = [transport, lodging, tickets, food];
+  const hasAgentEstimate = localTransport !== null || food !== null;
+  const hasKnownAmount = amounts.some((amount) => amount !== null);
+  const totalCents = hasKnownAmount
+    ? amounts.reduce<number>((sum, amount) => sum + (amount ?? 0), 0)
+    : null;
+  const complete = amounts.every((amount) => amount !== null) && intercity !== null && lodging !== null;
+  const sourceLabels: Record<BudgetKey, string | null> = {
+    transport: intercity === null
+      ? (localTransport === null ? null : '仅含市内交通估算 · 城际待填写')
+      : trip.intercity_transport_source === 'travelpayouts'
+        ? '市内估算 + Travelpayouts 缓存参考价'
+        : '市内估算 + 手动输入',
+    lodging: lodging === null ? null : '用户手动输入',
+    tickets: tickets === null ? null : '系统估算',
+    food: food === null ? null : '系统估算',
+  };
 
   return {
-    source: 'agent',
+    source: hasAgentEstimate ? 'agent' : 'partial',
     totalCents,
-    perPersonCents: Math.floor(totalCents / trip.party_size),
+    perPersonCents: totalCents === null ? null : Math.floor(totalCents / trip.party_size),
     rows: BUDGET_SEGMENTS.map((s, i) => ({
       ...s,
       cents: amounts[i],
-      share: totalCents > 0 && amounts[i] !== null ? Math.min(1, (amounts[i] as number) / totalCents) : 0,
+      share: (totalCents ?? 0) > 0 && amounts[i] !== null ? Math.min(1, (amounts[i] as number) / totalCents!) : 0,
+      sourceLabel: sourceLabels[s.key],
     })),
     budgetCents,
-    overBudgetCents: budgetCents !== null ? totalCents - budgetCents : null,
+    overBudgetCents: complete && budgetCents !== null && totalCents !== null ? totalCents - budgetCents : null,
+    complete,
   };
 }
 

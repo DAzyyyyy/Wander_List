@@ -9,7 +9,7 @@ import {
 import { ApiError } from '@/core/network/apiClient';
 import { supabase } from '@/core/supabase/client';
 import {
-  searchFlights, searchHotels, updateTripBaseHotel, updateTripTransport,
+  searchFlights, searchHotels, updateTripBaseHotel, updateTripLodgingBudget, updateTripTransport,
   type FlightQuote, type HotelQuote,
 } from '@/features/price-compare/api';
 import {
@@ -33,10 +33,14 @@ type TripSearch = {
   end_date: string;
   party_size: number;
   lodging_pref: string | null;
+  market: 'domestic' | 'overseas';
   transport_mode: 'flight' | 'train' | 'other' | null;
   departure_place: string | null;
   arrival_place: string | null;
   intercity_transport_cents: number | null;
+  intercity_transport_source: 'manual' | 'travelpayouts' | null;
+  lodging_budget_cents: number | null;
+  lodging_budget_source: 'manual' | null;
 };
 
 const tabs: { value: CompareTab; label: string }[] = [
@@ -64,6 +68,11 @@ export default function CompareScreen() {
   const [trainTo, setTrainTo] = useState('');
   const [trainBudgetYuan, setTrainBudgetYuan] = useState('');
   const [savingTrain, setSavingTrain] = useState(false);
+  const [flightBudgetYuan, setFlightBudgetYuan] = useState('');
+  const [savingFlight, setSavingFlight] = useState(false);
+  const [savingFlightQuote, setSavingFlightQuote] = useState<string | null>(null);
+  const [lodgingBudgetYuan, setLodgingBudgetYuan] = useState('');
+  const [savingLodging, setSavingLodging] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -78,7 +87,7 @@ export default function CompareScreen() {
 
   const loadTrip = useCallback(async () => {
     const result = await supabase.from('trips')
-      .select('title,destination_city,start_date,end_date,party_size,lodging_pref,transport_mode,departure_place,arrival_place,intercity_transport_cents')
+      .select('title,destination_city,start_date,end_date,party_size,lodging_pref,market,transport_mode,departure_place,arrival_place,intercity_transport_cents,intercity_transport_source,lodging_budget_cents,lodging_budget_source')
       .eq('id', tripId).single();
     if (result.error) throw result.error;
     const next = result.data as TripSearch;
@@ -90,6 +99,14 @@ export default function CompareScreen() {
       next.transport_mode === 'train' && next.intercity_transport_cents
         ? String(Math.round(next.intercity_transport_cents / next.party_size / 100))
         : ''
+    ));
+    setFlightBudgetYuan((current) => current || (
+      next.transport_mode === 'flight' && next.intercity_transport_cents
+        ? String(Math.round(next.intercity_transport_cents / next.party_size / 100))
+        : ''
+    ));
+    setLodgingBudgetYuan((current) => current || (
+      next.lodging_budget_cents ? String(Math.round(next.lodging_budget_cents / 100)) : ''
     ));
     return next;
   }, [tripId]);
@@ -232,12 +249,81 @@ export default function CompareScreen() {
         departure_place: trainFrom.trim(),
         arrival_place: trainTo.trim(),
         intercity_transport_cents: Math.round(perPersonYuan * 100) * trip.party_size,
+        intercity_transport_source: 'manual',
       });
       Alert.alert('已计入交通预算', `共 ${trip.party_size} 人，合计约 ¥${Math.round(perPersonYuan * trip.party_size).toLocaleString('zh-CN')}`);
     } catch (e) {
       Alert.alert('保存失败', e instanceof ApiError ? e.userMessage : '暂时无法保存火车预算');
     } finally {
       setSavingTrain(false);
+    }
+  }
+
+  async function saveFlightEstimate() {
+    const perPersonYuan = Number(flightBudgetYuan);
+    if (!validAirportCode(from) || !validAirportCode(to)) {
+      Alert.alert('请先选择机场', '出发和到达机场都需要选择三位机场代码');
+      return;
+    }
+    if (!Number.isFinite(perPersonYuan) || perPersonYuan <= 0 || !trip) {
+      Alert.alert('请输入有效金额', '请填写你在第三方页面看到的每人往返总价');
+      return;
+    }
+    setSavingFlight(true);
+    try {
+      await updateTripTransport(tripId, {
+        transport_mode: 'flight',
+        departure_place: from,
+        arrival_place: to,
+        intercity_transport_cents: Math.round(perPersonYuan * 100) * trip.party_size,
+        intercity_transport_source: 'manual',
+      });
+      Alert.alert('已计入交通预算', `来源：手动输入 · ${trip.party_size} 人合计约 ¥${Math.round(perPersonYuan * trip.party_size).toLocaleString('zh-CN')}`);
+    } catch (e) {
+      Alert.alert('保存失败', e instanceof ApiError ? e.userMessage : '暂时无法保存机票预算');
+    } finally {
+      setSavingFlight(false);
+    }
+  }
+
+  async function useFlightQuote(quote: FlightQuote) {
+    if (quote.price_cents === null || !trip) return;
+    const key = `${quote.provider}-${quote.carrier}-${quote.depart}`;
+    setSavingFlightQuote(key);
+    try {
+      await updateTripTransport(tripId, {
+        transport_mode: 'flight',
+        departure_place: from,
+        arrival_place: to,
+        intercity_transport_cents: quote.price_cents * trip.party_size,
+        intercity_transport_source: 'travelpayouts',
+      });
+      setFlightBudgetYuan(String(Math.round(quote.price_cents / 100)));
+      Alert.alert('已采用缓存参考价', `来源：Travelpayouts · ${trip.party_size} 人合计约 ¥${Math.round(quote.price_cents * trip.party_size / 100).toLocaleString('zh-CN')}`);
+    } catch (e) {
+      Alert.alert('保存失败', e instanceof ApiError ? e.userMessage : '暂时无法保存机票预算');
+    } finally {
+      setSavingFlightQuote(null);
+    }
+  }
+
+  async function saveLodgingEstimate() {
+    const totalYuan = Number(lodgingBudgetYuan);
+    if (!Number.isFinite(totalYuan) || totalYuan <= 0) {
+      Alert.alert('请输入有效金额', '请填写所有房间、整个行程的住宿合计');
+      return;
+    }
+    setSavingLodging(true);
+    try {
+      await updateTripLodgingBudget(tripId, {
+        lodging_budget_cents: Math.round(totalYuan * 100),
+        lodging_budget_source: 'manual',
+      });
+      Alert.alert('已计入住宿预算', `来源：手动输入 · 全程合计 ¥${Math.round(totalYuan).toLocaleString('zh-CN')}`);
+    } catch (e) {
+      Alert.alert('保存失败', e instanceof ApiError ? e.userMessage : '暂时无法保存住宿预算');
+    } finally {
+      setSavingLodging(false);
     }
   }
 
@@ -265,31 +351,47 @@ export default function CompareScreen() {
         </View>
 
         {tab === 'flight' ? (
-          <WLCard>
-            <Text style={styles.filterTitle}>{trip?.destination_city ?? '目的地'} · {trip?.start_date ?? ''}</Text>
-            <View style={styles.airports}>
-              <AirportSearchField
-                label="出发城市或机场（自动记住）"
-                value={from}
-                onChange={setFrom}
-                placeholder="例如：北京、Beijing 或 PEK"
-              />
-              <View style={styles.routeConnector}>
-                <View style={styles.routeLine} />
-                <View style={styles.routeIcon}>
-                  <Text style={styles.arrow}>↓</Text>
+          <>
+            <WLCard>
+              <Text style={styles.filterTitle}>{trip?.destination_city ?? '目的地'} · {trip?.start_date ?? ''}</Text>
+              <View style={styles.airports}>
+                <AirportSearchField
+                  label="出发城市或机场（自动记住）"
+                  value={from}
+                  onChange={setFrom}
+                  placeholder="例如：北京、Beijing 或 PEK"
+                />
+                <View style={styles.routeConnector}>
+                  <View style={styles.routeLine} />
+                  <View style={styles.routeIcon}>
+                    <Text style={styles.arrow}>↓</Text>
+                  </View>
+                  <View style={styles.routeLine} />
                 </View>
-                <View style={styles.routeLine} />
+                <AirportSearchField
+                  label="到达城市或机场"
+                  value={to}
+                  onChange={setTo}
+                  placeholder="例如：东京、Tokyo 或 NRT"
+                />
               </View>
-              <AirportSearchField
-                label="到达城市或机场"
-                value={to}
-                onChange={setTo}
-                placeholder="例如：东京、Tokyo 或 NRT"
+              <WLButton label="重新查价" variant="secondary" onPress={() => runSearch('flight')} style={styles.searchButton} />
+            </WLCard>
+            <WLCard>
+              <Text style={styles.filterTitle}>手动确认机票预算</Text>
+              <Text style={styles.trainNotice}>Travelpayouts 没有缓存结果时，请在第三方页面查询后填写。未保存的价格不会进入预算。</Text>
+              <Text style={styles.inputLabel}>每人往返总价（元）</Text>
+              <TextInput
+                value={flightBudgetYuan}
+                onChangeText={(value) => setFlightBudgetYuan(value.replace(/[^0-9.]/g, ''))}
+                placeholder="例如 1800"
+                placeholderTextColor={colors.inkTertiary}
+                keyboardType="decimal-pad"
+                style={styles.textInput}
               />
-            </View>
-            <WLButton label="重新查价" variant="secondary" onPress={() => runSearch('flight')} style={styles.searchButton} />
-          </WLCard>
+              <WLButton label={savingFlight ? '正在保存…' : '计入交通预算'} disabled={savingFlight} onPress={() => { void saveFlightEstimate(); }} style={styles.searchButton} />
+            </WLCard>
+          </>
         ) : null}
 
         {tab === 'train' ? (
@@ -335,6 +437,25 @@ export default function CompareScreen() {
           </WLCard>
         ) : null}
 
+        {tab === 'hotel' ? (
+          <WLCard>
+            <Text style={styles.filterTitle}>确认住宿预算</Text>
+            <Text style={styles.trainNotice}>
+              当前没有可信的酒店报价 API。请打开下方第三方搜索入口，确认后填写所有房间、整个行程的住宿合计。
+            </Text>
+            <Text style={styles.inputLabel}>全程住宿总价（元）</Text>
+            <TextInput
+              value={lodgingBudgetYuan}
+              onChangeText={(value) => setLodgingBudgetYuan(value.replace(/[^0-9.]/g, ''))}
+              placeholder="例如 3200"
+              placeholderTextColor={colors.inkTertiary}
+              keyboardType="decimal-pad"
+              style={styles.textInput}
+            />
+            <WLButton label={savingLodging ? '正在保存…' : '计入住宿预算'} disabled={savingLodging} onPress={() => { void saveLodgingEstimate(); }} style={styles.searchButton} />
+          </WLCard>
+        ) : null}
+
         {loading ? <WLLoadingState message="正在比较第三方价格…" /> : null}
         {!loading && error ? <WLEmptyState emoji="📡" title="暂时查不到" message={error} actionLabel="重试" onAction={() => runSearch(tab)} /> : null}
 
@@ -345,7 +466,9 @@ export default function CompareScreen() {
               quote={quote}
               cheapest={index === cheapestFlight}
               opening={openingLink === `${quote.deep_link}|${quote.web_fallback}`}
+              savingQuote={savingFlightQuote === `${quote.provider}-${quote.carrier}-${quote.depart}`}
               onOpen={() => openBooking(quote)}
+              onUsePrice={() => useFlightQuote(quote)}
             />
           )) : <WLEmptyState emoji="✈️" title="没有找到机票选项" message="换个机场代码再试试" />
         ) : null}
@@ -370,8 +493,13 @@ export default function CompareScreen() {
   );
 }
 
-function FlightCard({ quote, cheapest, opening, onOpen }: {
-  quote: FlightQuote; cheapest: boolean; opening: boolean; onOpen: () => void;
+function FlightCard({ quote, cheapest, opening, savingQuote, onOpen, onUsePrice }: {
+  quote: FlightQuote;
+  cheapest: boolean;
+  opening: boolean;
+  savingQuote: boolean;
+  onOpen: () => void;
+  onUsePrice: () => void;
 }) {
   const provider = providerLabel(quote.provider);
   const fallback = quote.price_cents === null;
@@ -393,11 +521,23 @@ function FlightCard({ quote, cheapest, opening, onOpen }: {
           </Text>
         </View>
       </View>
-      <WLButton
-        label={opening ? '正在打开…' : fallback ? `去${provider}查价` : cachedReference ? `去${provider}查看` : `去${provider}预订`}
-        disabled={opening}
-        onPress={onOpen}
-      />
+      <View style={styles.quoteActions}>
+        {!fallback ? (
+          <WLButton
+            label={savingQuote ? '正在保存…' : '采用此参考价'}
+            variant="secondary"
+            disabled={savingQuote || opening}
+            onPress={onUsePrice}
+            style={styles.actionButton}
+          />
+        ) : null}
+        <WLButton
+          label={opening ? '正在打开…' : fallback ? `去${provider}查价` : cachedReference ? `去${provider}查看` : `去${provider}预订`}
+          disabled={opening || savingQuote}
+          onPress={onOpen}
+          style={styles.actionButton}
+        />
+      </View>
     </WLCard>
   );
 }
@@ -483,4 +623,5 @@ const styles = StyleSheet.create({
   textInput: { ...typography.body, color: colors.ink, backgroundColor: colors.bgMuted, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: space.sm },
   trainTotal: { ...typography.body, color: colors.primary, fontWeight: '700', marginTop: space.md },
   trainActions: { flexDirection: 'row', gap: space.sm, marginTop: space.md },
+  quoteActions: { flexDirection: 'row', gap: space.sm },
 });
