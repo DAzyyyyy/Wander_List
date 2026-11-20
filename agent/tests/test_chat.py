@@ -14,7 +14,7 @@ from app.api import itinerary as api
 from app.api.chat import itinerary_view, ref_table
 from app.errors import install_error_handlers
 from app.llm.router import LLMResult, LLMUnavailable
-from tests.test_replan import ITIN_ID, OWNER, SEED, STRANGER, FakeNearby, FakeRepo, ppoi
+from tests.test_replan import ITIN_ID, OWNER, SEED, STRANGER, FakeNearby, FakeRepo, ppoi, rpoi
 
 
 class FakeLLM:
@@ -308,6 +308,52 @@ def test_add_with_nothing_nearby_fails_gracefully(env):
     r = say(client, "再加点", day_index=2)
     assert r.status_code == 200
     assert r.json()["actions"][0]["ok"] is False and "没改成" in r.json()["reply"]
+
+
+def test_add_dinner_searches_restaurants_and_updates_the_meal(env):
+    client, db, state = env
+    state["provider"] = FakeNearby(
+        [rpoi("dinner", name="长安大排档", rating=4.8)]
+    )
+    state["llm"] = FakeLLM(
+        {
+            "reply": "帮你尝试安排一顿晚餐。",
+            # 即使模型漏了 meal，服务端也应从用户原话确定这是晚餐，不是景点。
+            "actions": [{"op": "add", "day": 1}],
+        }
+    )
+
+    r = say(client, "晚饭安排一个，附近随便一家餐厅都行", day_index=1)
+
+    assert r.status_code == 200, r.json()
+    action = r.json()["actions"][0]
+    assert action["ok"] and action["added"] == ["长安大排档"]
+    assert state["provider"].calls == [(2000, "restaurant", 4.0)]
+    dinner = next(
+        row for row in db["items"]
+        if row["day_index"] == 1 and row["kind"] == "meal" and row["title"].startswith("晚餐")
+    )
+    assert dinner["title"] == "晚餐 · 长安大排档"
+    assert dinner["poi_id"] == "dinner"
+
+
+def test_failed_meal_add_does_not_claim_it_was_arranged(env):
+    client, _, state = env
+    state["llm"] = FakeLLM(
+        {
+            "reply": "今天晚餐已帮你安排上了。",
+            "actions": [{"op": "add", "day": 1, "meal": "dinner"}],
+        }
+    )
+
+    r = say(client, "晚饭安排一个", day_index=1)
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["actions"][0]["ok"] is False
+    assert "这次没有修改行程" in body["reply"]
+    assert "已帮你安排" not in body["reply"]
+    assert "没改成" in body["reply"]
 
 
 def test_view_shows_day_window_to_the_model(env):
