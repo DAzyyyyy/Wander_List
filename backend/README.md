@@ -25,13 +25,13 @@ curl http://localhost:8000/health   # {"status":"ok","version":"0.1.0"}
 
 `providers/factory.py` 的 `poi_provider_for(country)` 按国家切高德/Google，`tests/test_provider_contract.py` 是 Task 2.5 的双市场契约测试（`docs/design/backend/providers.md` 验收标准：同一个 `POI` model 校验两边真实响应）。**这条测试打的是真实线上接口**，本地没配 `AMAP_KEY`/`GOOGLE_PLACES_KEY` 会自动跳过，CI 里也没配这两个 secret 所以一直是跳过状态——**跳过不等于通过，答辩前必须本地填好两个真实 key 跑一次留截图**，这是"双市场"架构的唯一证明。
 
-`providers/iata.py` + `providers/flight.py` 是 Task 4.1 的 `DeepLinkFlightProvider`：`docs/design/backend/providers.md` 里 Amadeus 自助门户 2026-07 关停之后，海外机票也拿不到真实报价 API 了，所以国内（携程 deep link，`price_cents: null`）和海外（几条手写固定假报价 + Google Flights 搜索链接）现在是同一套"不接真实报价"策略，细节和踩过的坑写在 `flight.py` 文件头注释里，包括**携程那个 `ctrip://` scheme 没有真机联调过**、**Google Flights 没有官方 App scheme，`deep_link` 实际就是网页 URL**这两点。`iata.py` 是自己维护的约 60 城中英文城市名 → IATA 三字码表，够 demo 用，不是完整数据库。
+`providers/iata.py` + `providers/flight.py` 是 Task 4.1 的机票 Provider。配置 `TRAVELPAYOUTS_API_TOKEN` 时可返回 Aviasales 用户近期搜索产生的缓存参考价；这不是实时库存，最终价格仍以第三方页面为准。没有 token、缓存结果或上游失败时，国内外都只返回搜索入口（`price_cents: null`），不再使用固定演示价格。`iata.py` 维护常用城市名 → IATA 三字码映射，供搜索与手动填写流程使用。
 
 `TravelpayoutsFlightProvider` 在配置 `TRAVELPAYOUTS_API_TOKEN` 后优先调用 Aviasales Data API 的 `v3/prices_for_dates`；token 只放后端环境变量并通过 `X-Access-Token` header 发送，不会进入 iOS bundle 或 URL。该 API 返回的是 Aviasales 用户近期搜索形成的**缓存参考价**，不是实时库存；无 token、无缓存结果、超时、限流或上游错误时自动退回 `DeepLinkFlightProvider`。iOS 会把行程开始和结束日期一起传入，后端用 `one_way=false` 查询往返参考价，以获得比单程日期分组更多的候选；它仍不能代替需要单独审批的实时 Search API。
 
-国内火车不调用或抓取未公开的 12306 接口。比价页引导用户去铁路12306官方渠道查询，再通过 `PATCH /api/trips/{trip_id}/transport` 保存每人往返价换算后的团队总额。`011_trip_intercity_transport.sql` 新增的字段会被 Agent 预算节点读取并计入 `est_breakdown.transport`；部署前需先执行该 migration。
+国内火车不调用或抓取未公开的 12306 接口。比价页引导用户去铁路12306官方渠道查询，再通过 `PATCH /api/trips/{trip_id}/transport` 保存每人往返价换算后的团队总额及来源。Agent 只把这类用户确认金额或 Travelpayouts 缓存参考价计入城际交通预算。
 
-`providers/hotel.py` 是 Task 4.2 的 `DeepLinkHotelProvider`：跟 Task 4.1 的机票一个套路，Amadeus 关停、Booking Affiliate 假设申请不下来，国内携程 deep link（`price_cents: null`）、海外几条手写固定假数据 + Booking.com 搜索链接。多返回的 `lat`/`lng`/`rating`/`distance_to_center_m`（选完酒店要回写 `trips.base_*` 当 route 起点）放在 `Quote.detail` 里，Task 4.3 的接口负责摊平。**Booking 的 App scheme 同样没有真机联调过**。
+`providers/hotel.py` 是 Task 4.2 的 `DeepLinkHotelProvider`。Travelpayouts/Hotellook 酒店 API 已关闭，没有可靠报价时只返回携程或 Booking.com 搜索入口（`price_cents: null`）；用户在第三方确认后，通过 `PATCH /api/trips/{trip_id}/lodging-budget` 手动保存全程住宿总额。预算节点不会再凭目的地生成酒店假估价。
 
 `app/api/search.py` 的 `GET /api/search/flights` / `GET /api/search/hotels` 是 Task 4.3：按 `price_cents` 升序排（没价格的兜底结果排最后，不参与排序意义），把 `Quote.detail` 摊平成 `openapi.yaml` 的 `FlightQuote`/`HotelQuote` 形状。**"标最便宜/性价比最高"这部分没做在后端**——`openapi.yaml` 的这两个 schema 本来就没有 label 字段，契约文件改动按规矩要 @ 全组，我没有单方面加字段，先按"结果已经按价格排好序"交付，"最便宜"就是第一条，"性价比最高"这种需要主观权重的标签留给 D 的 Task 4.4 UI 层决定怎么算。另外，写 `price_quotes` 表不是 `poi_cache` 那种读写对称的缓存（这两个 Provider 本来就是本地拼 deep link，没有真实付费 API 调用要省），只是给后续挑选动作留 30 分钟有效期的记录，只记有真实价格的报价（`price_cents` 是 `NOT NULL`），写失败不会拖垮搜索请求本身。
 

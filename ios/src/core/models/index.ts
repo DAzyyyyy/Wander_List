@@ -44,6 +44,13 @@ export type Trip = {
   base_hotel_name: string | null;
   base_lat: number | null;
   base_lng: number | null;
+  transport_mode: 'flight' | 'train' | 'other' | null;
+  departure_place: string | null;
+  arrival_place: string | null;
+  intercity_transport_cents: number | null;
+  intercity_transport_source: 'manual' | 'travelpayouts' | null;
+  lodging_budget_cents: number | null;
+  lodging_budget_source: 'manual' | null;
   invite_code: string | null;
   status: TripStatus;
   created_at: string;
@@ -58,7 +65,17 @@ export type Itinerary = {
   generated_by: string | null;
   agent_run_id: string | null;
   est_total_cents: number | null;
-  est_breakdown: { transport?: number; lodging?: number; tickets?: number; food?: number } | null;
+  est_breakdown: {
+    transport?: number;
+    lodging?: number | null;
+    tickets?: number;
+    food?: number;
+    local_transport?: number;
+    intercity_transport?: number | null;
+    intercity_transport_source?: string | null;
+    lodging_source?: string | null;
+    complete?: boolean;
+  } | null;
   created_at: string;
 };
 

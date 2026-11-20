@@ -43,6 +43,12 @@ export type TripTransportEstimate = {
   departure_place: string;
   arrival_place: string;
   intercity_transport_cents: number;
+  intercity_transport_source: 'manual' | 'travelpayouts';
+};
+
+export type TripLodgingBudget = {
+  lodging_budget_cents: number;
+  lodging_budget_source: 'manual';
 };
 
 type OptionsResponse<T> = { options: T[] };
@@ -92,4 +98,11 @@ export async function updateTripTransport(
   estimate: TripTransportEstimate,
 ): Promise<void> {
   await api.patch(`/api/trips/${tripId}/transport`, estimate);
+}
+
+export async function updateTripLodgingBudget(
+  tripId: string,
+  budget: TripLodgingBudget,
+): Promise<void> {
+  await api.patch(`/api/trips/${tripId}/lodging-budget`, budget);
 }

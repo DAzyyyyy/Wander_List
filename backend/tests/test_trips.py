@@ -335,6 +335,7 @@ def test_update_transport_success(client_for):
         "departure_place": "北京南站",
         "arrival_place": "上海虹桥站",
         "intercity_transport_cents": 221_200,
+        "intercity_transport_source": "manual",
     }
     client, scripted = client_for(
         [_response(200, [{"user_id": TEST_USER}]), _response(200, [saved])]
@@ -347,6 +348,7 @@ def test_update_transport_success(client_for):
             "departure_place": "北京南站",
             "arrival_place": "上海虹桥站",
             "intercity_transport_cents": 221_200,
+            "intercity_transport_source": "manual",
         },
         headers={"Authorization": "Bearer x"},
     )
@@ -366,9 +368,31 @@ def test_update_transport_rejects_negative_total(client_for):
             "departure_place": "北京南站",
             "arrival_place": "上海虹桥站",
             "intercity_transport_cents": -1,
+            "intercity_transport_source": "manual",
         },
         headers={"Authorization": "Bearer x"},
     )
 
     assert resp.status_code == 422
     assert scripted.calls == []
+
+
+def test_update_lodging_budget_success(client_for):
+    saved = {
+        "id": "trip-1",
+        "lodging_budget_cents": 320_000,
+        "lodging_budget_source": "manual",
+    }
+    client, scripted = client_for(
+        [_response(200, [{"user_id": TEST_USER}]), _response(200, [saved])]
+    )
+
+    resp = client.patch(
+        "/api/trips/trip-1/lodging-budget",
+        json={"lodging_budget_cents": 320_000, "lodging_budget_source": "manual"},
+        headers={"Authorization": "Bearer x"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["trip"]["lodging_budget_cents"] == 320_000
+    assert scripted.calls == [("GET", "/rest/v1/trip_members"), ("PATCH", "/rest/v1/trips")]

@@ -264,12 +264,40 @@ paths:
           application/json:
             schema:
               type: object
-              required: [transport_mode, departure_place, arrival_place, intercity_transport_cents]
+              required: [transport_mode, departure_place, arrival_place, intercity_transport_cents, intercity_transport_source]
               properties:
                 transport_mode: { type: string, enum: [flight, train, other] }
                 departure_place: { type: string, example: "北京南站" }
                 arrival_place: { type: string, example: "上海虹桥站" }
                 intercity_transport_cents: { type: integer, minimum: 0, example: 221200 }
+                intercity_transport_source: { type: string, enum: [manual, travelpayouts] }
+      responses:
+        "200":
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trip: { $ref: "#/components/schemas/Trip" }
+
+  /api/trips/{tripId}/lodging-budget:
+    patch:
+      tags: [Trips]
+      summary: 保存用户确认的全程住宿预算
+      operationId: updateTripLodgingBudget
+      parameters:
+        - $ref: "#/components/parameters/TripId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lodging_budget_cents, lodging_budget_source]
+              properties:
+                lodging_budget_cents: { type: integer, minimum: 1, example: 320000 }
+                lodging_budget_source: { type: string, enum: [manual] }
       responses:
         "200":
           description: 更新成功
@@ -1133,6 +1161,9 @@ components:
         departure_place: { type: string, nullable: true }
         arrival_place: { type: string, nullable: true }
         intercity_transport_cents: { type: integer, nullable: true }
+        intercity_transport_source: { type: string, enum: [manual, travelpayouts], nullable: true }
+        lodging_budget_cents: { type: integer, nullable: true }
+        lodging_budget_source: { type: string, enum: [manual], nullable: true }
 
     TripMember:
       type: object

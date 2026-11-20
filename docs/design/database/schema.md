@@ -59,12 +59,31 @@ CREATE TABLE trips (
   base_hotel_name text,                          -- 用户选定/输入的住宿，route 的起点
   base_lat      double precision,
   base_lng      double precision,
+  transport_mode text,                           -- flight / train / other
+  departure_place text,
+  arrival_place text,
+  intercity_transport_cents bigint,              -- 用户确认或缓存参考的团队总额
+  intercity_transport_source text,               -- manual / travelpayouts
+  lodging_budget_cents bigint,                   -- 用户确认的全程住宿总额
+  lodging_budget_source text,                    -- manual
   invite_code   text UNIQUE,                     -- 6 位大写字母数字
   status        text NOT NULL DEFAULT 'draft'
                 CHECK (status IN ('draft','planned','ongoing','settled','archived')),
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now(),
   CHECK (end_date >= start_date)
+);
+```
+
+## `trip_favorites`
+收藏属于用户个人视图，同一行程的其他成员不会被同步收藏。
+
+```sql
+CREATE TABLE trip_favorites (
+  user_id    uuid NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  trip_id    uuid NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, trip_id)
 );
 ```
 
@@ -92,7 +111,7 @@ CREATE TABLE itineraries (
   generated_by  text,                            -- hunyuan / qwen / deepseek
   agent_run_id  uuid,
   est_total_cents bigint,                        -- 预算估算总额
-  est_breakdown jsonb,                           -- {transport, lodging, tickets, food}
+  est_breakdown jsonb,                           -- 估算 + 已确认来源；缺失交通/住宿保持 null
   created_at    timestamptz NOT NULL DEFAULT now(),
   UNIQUE (trip_id, version)
 );

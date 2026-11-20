@@ -245,9 +245,18 @@ async def run_generation(
             raise PlanningError("NO_FEASIBLE_PLAN", "没有可行的行程")
 
         budget = plan.meta.get("budget") or {}
-        breakdown = {
-            k: budget[k] for k in ("transport", "lodging", "tickets", "food") if k in budget
-        }
+        breakdown_keys = (
+            "transport",
+            "lodging",
+            "tickets",
+            "food",
+            "local_transport",
+            "intercity_transport",
+            "intercity_transport_source",
+            "lodging_source",
+            "complete",
+        )
+        breakdown = {k: budget[k] for k in breakdown_keys if k in budget}
         update = run_success_update(plan)
         # 进度写入必须在最终结果之前落地，否则晚到的 current_node 会盖掉 node_timings
         await asyncio.gather(*progress, return_exceptions=True)

@@ -14,6 +14,7 @@ import {
 import type { Market } from '@/core/models';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { displayNameOf, greetingFor } from '@/features/home/greeting';
+import { BrandMark } from '@/features/brand/BrandMark';
 import { HomeTripCard } from '@/features/home/HomeTripCard';
 import { MarketEntryCard } from '@/features/home/MarketEntryCard';
 import { useLatestTrip } from '@/features/home/useLatestTrip';
@@ -36,7 +37,7 @@ export default function HomeScreen() {
       >
         <View style={styles.topBar}>
           <View style={styles.brand}>
-            <Ionicons name="triangle" size={20} color={colors.primary} />
+            <BrandMark size={34} />
             <Text style={styles.brandText}>WanderList</Text>
           </View>
           <Pressable

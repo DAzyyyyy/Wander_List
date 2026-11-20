@@ -77,8 +77,8 @@ def test_domestic_flight_search_has_no_price_and_skips_recording(client_for):
     assert scripted.calls == []  # 没有真实价格，不写 price_quotes
 
 
-def test_overseas_flight_search_sorted_by_price_and_recorded(client_for):
-    client, scripted = client_for([httpx.Response(201, json=[])])
+def test_overseas_flight_without_api_data_returns_unpriced_search_link(client_for):
+    client, scripted = client_for([])
 
     resp = client.get(
         "/api/search/flights", params={"from": "PVG", "to": "NRT", "date": "2026-10-01", "pax": 1}
@@ -86,10 +86,10 @@ def test_overseas_flight_search_sorted_by_price_and_recorded(client_for):
 
     assert resp.status_code == 200
     options = resp.json()["options"]
-    assert len(options) == 2
-    assert options[0]["price_cents"] <= options[1]["price_cents"]  # 按价格升序
-    assert options[0]["carrier"]  # 有真实航班信息
-    assert scripted.calls == [("POST", "/rest/v1/price_quotes")]
+    assert len(options) == 1
+    assert options[0]["price_cents"] is None
+    assert options[0]["provider"] == "google_flights"
+    assert scripted.calls == []
 
 
 def test_flight_search_requires_positive_pax(client_for):
@@ -116,8 +116,8 @@ def test_domestic_hotel_search_has_no_price(client_for):
     assert scripted.calls == []
 
 
-def test_overseas_hotel_search_returns_geo_fields_and_records(client_for):
-    client, scripted = client_for([httpx.Response(201, json=[])])
+def test_overseas_hotel_search_returns_unpriced_external_link(client_for):
+    client, scripted = client_for([])
 
     resp = client.get(
         "/api/search/hotels",
@@ -126,18 +126,19 @@ def test_overseas_hotel_search_returns_geo_fields_and_records(client_for):
 
     assert resp.status_code == 200
     options = resp.json()["options"]
-    assert options[0]["lat"] is not None
-    assert options[0]["distance_to_center_m"] is not None
-    assert scripted.calls == [("POST", "/rest/v1/price_quotes")]
+    assert options[0]["price_cents"] is None
+    assert options[0]["lat"] is None
+    assert options[0]["distance_to_center_m"] is None
+    assert scripted.calls == []
 
 
-def test_recording_failure_does_not_break_search_response(client_for):
-    client, scripted = client_for([httpx.Response(500, json={"error": "db down"})])
+def test_unpriced_fallback_does_not_attempt_recording(client_for):
+    client, scripted = client_for([])
 
     resp = client.get(
         "/api/search/flights", params={"from": "PVG", "to": "NRT", "date": "2026-10-01", "pax": 1}
     )
 
-    assert resp.status_code == 200  # 写 price_quotes 失败不该拖垮搜索结果
-    assert len(resp.json()["options"]) == 2
-    assert scripted.calls == [("POST", "/rest/v1/price_quotes")]
+    assert resp.status_code == 200
+    assert len(resp.json()["options"]) == 1
+    assert scripted.calls == []

@@ -97,11 +97,11 @@ export default function PreviewScreen() {
           {estimate.rows.map((row) => (
             <SegmentRow key={row.key} row={row} />
           ))}
-          {estimate.source === 'partial' ? (
-            <Text style={styles.footnote}>交通包含市内路线粗估，以及你在比价页确认保存的城际机票或火车预算。</Text>
-          ) : (
-            <Text style={styles.footnote}>以上为估算，实际花费以预订时的价格为准。</Text>
-          )}
+          <Text style={styles.footnote}>
+            {estimate.complete
+              ? '机票 / 火车与住宿均已确认；餐饮、门票和市内交通仍为系统估算。'
+              : '当前只统计已有来源的金额。城际交通或住宿未确认时不会用固定假价补齐。'}
+          </Text>
         </View>
 
         <View style={styles.summary}>
@@ -124,7 +124,7 @@ function TotalBlock({ estimate, partySize }: { estimate: BudgetEstimate; partySi
   if (estimate.totalCents === null) {
     return (
       <View style={styles.total}>
-        <Text style={styles.totalLabel}>预计总花费</Text>
+        <Text style={styles.totalLabel}>{estimate.complete ? '预计总花费' : '当前已知预算'}</Text>
         <Text style={styles.totalPending}>估算中</Text>
         {estimate.budgetCents !== null ? (
           <Text style={styles.caption}>你设的预算：{formatCentsAsYuan(estimate.budgetCents)}</Text>
@@ -136,7 +136,7 @@ function TotalBlock({ estimate, partySize }: { estimate: BudgetEstimate; partySi
   const over = estimate.overBudgetCents;
   return (
     <View style={styles.total}>
-      <Text style={styles.totalLabel}>预计总花费</Text>
+      <Text style={styles.totalLabel}>{estimate.complete ? '预计总花费' : '当前已知预算'}</Text>
       <Text style={styles.totalValue}>{formatCentsAsYuan(estimate.totalCents)}</Text>
       {estimate.perPersonCents !== null ? (
         <Text style={styles.caption}>
@@ -171,6 +171,7 @@ function SegmentRow({ row }: { row: BudgetRow }) {
         <View style={styles.bar}>
           <View style={[styles.barFill, { width: `${row.share * 100}%` }]} />
         </View>
+        {row.sourceLabel ? <Text style={styles.sourceLabel}>{row.sourceLabel}</Text> : null}
       </View>
     </View>
   );
@@ -219,6 +220,7 @@ const styles = StyleSheet.create({
   segmentPending: { fontWeight: '400', color: colors.inkTertiary },
   bar: { height: 6, borderRadius: radius.pill, backgroundColor: colors.bgMuted, overflow: 'hidden' },
   barFill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.primary },
+  sourceLabel: { ...typography.caption, color: colors.inkTertiary },
   footnote: { ...typography.caption, color: colors.inkTertiary },
   summary: {
     flexDirection: 'row',
