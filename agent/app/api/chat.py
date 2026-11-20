@@ -49,11 +49,13 @@ from app.graph.replan import (
     day_rows,
     diff_day,
     plan_add,
+    plan_meal_insert,
     plan_reflow,
     poi_rows,
     rank_replacements,
     window_row,
 )
+from app.graph.restaurants import WIDE_MIN_RATING, WIDE_RADIUS_M, is_restaurant, score, usable
 from app.llm.prompts import get_prompt
 from app.llm.router import LLMRouter, LLMUnavailable
 from providers import ProviderError
@@ -94,6 +96,7 @@ class ChatAction(BaseModel):
     day: int | None = None
     start_time: str | None = None  # shift_time 的新开始时间；start_after / leave_by 的时间
     count: int = Field(default=1, ge=1, le=ADD_MAX)  # add：加几站
+    meal: Literal["lunch", "dinner"] | None = None  # add：明确添加午餐 / 晚餐
 
     @field_validator("start_time")
     @classmethod
@@ -217,6 +220,15 @@ def _loads(text: str) -> dict:
     return data
 
 
+def _explicit_meal(message: str) -> Literal["lunch", "dinner"] | None:
+    """明确的饭点不交给模型猜，避免“安排晚餐”退化成普通的加景点。"""
+    if re.search(r"午饭|午餐", message):
+        return "lunch"
+    if re.search(r"晚饭|晚餐", message):
+        return "dinner"
+    return None
+
+
 # ---- 执行 -------------------------------------------------------------------------
 
 
@@ -245,6 +257,12 @@ async def chat(
         plan, meta = await understand(llm, body, rows, refs, ctx.days)
         if plan is None:
             return _response(UNAVAILABLE_REPLY, [], [], meta)
+        if meal := _explicit_meal(body.message):
+            plan.actions = [
+                action.model_copy(update={"meal": meal})
+                if action.op == "add" and action.meal is None else action
+                for action in plan.actions
+            ]
 
         results: list[dict] = []
         affected: list[str] = []
@@ -269,8 +287,15 @@ async def chat(
             reply += f"加上了：{'、'.join(added)}。"
         failed = [r for r in results if not r["ok"]]
         if failed:
+            succeeded = len(results) - len(failed)
+            # LLM 的 reply 在操作执行前生成，不能在失败时继续声称“已经安排好了”。
+            reply = f"已完成 {succeeded} 处修改。" if succeeded else "这次没有修改行程。"
+            if dropped:
+                reply += f"时间不够，去掉了：{'、'.join(dropped)}。"
+            if added:
+                reply += f"加上了：{'、'.join(added)}。"
             reason = "；".join(f"{r['title'] or '这一项'}：{r['message']}" for r in failed)
-            reply = (reply + " " if reply else "") + f"有 {len(failed)} 处没改成（{reason}）"
+            reply += f"有 {len(failed)} 处没改成（{reason}）"
         meta["actions"] = len(results)
         meta["failed"] = len(failed)
         return _response(reply, results, list(dict.fromkeys(affected)), meta)
@@ -297,6 +322,11 @@ async def _run_action(
     if action.op in ("start_after", "leave_by"):
         return await _set_window(action, rows, itinerary_id, ctx, provider_name, repo)
     if action.op == "add":
+        if action.meal is not None:
+            return await _add_meal(
+                action, rows, itinerary_id, ctx, provider_name, trip, repo,
+                poi_provider_factory,
+            )
         return await _add_stops(
             action, rows, itinerary_id, ctx, provider_name, trip, repo, poi_provider_factory
         )
@@ -426,6 +456,64 @@ async def _add_stops(
         rows = await repo.list_items(itinerary_id)
     return {"op": "add", "day": day, "title": label, "ok": True, "added": added,
             "_affected": affected}  # fmt: skip
+
+
+async def _add_meal(
+    action, rows, itinerary_id, ctx, provider_name, trip, repo, poi_provider_factory
+) -> dict:
+    """为指定日期补一顿午餐或晚餐，并写入真实餐厅而不是景点占位。"""
+    day = action.day
+    label = f"第 {day} 天" if day else None
+    if day is None or not 1 <= day <= ctx.days:
+        return _fail(action, None, "没找到这一天")
+
+    rs = day_rows(rows, day)
+    stops = poi_rows(rs)
+    if stops:
+        lat = sum(r["lat"] for r in stops) / len(stops)
+        lng = sum(r["lng"] for r in stops) / len(stops)
+    else:
+        lat, lng = ctx.base_lat, ctx.base_lng
+
+    try:
+        provider = poi_provider_factory(trip, repo)
+        found = await provider.nearby(
+            lat, lng, WIDE_RADIUS_M, "restaurant", WIDE_MIN_RATING
+        )
+    except ProviderError:
+        return _fail(action, label, "地图服务暂时不可用")
+
+    exclude = {r["poi_id"] for r in rows if r.get("poi_id")}
+    candidates = sorted(
+        (p for p in found if is_restaurant(p) and usable(p) and p.poi_id not in exclude),
+        key=lambda p: (-score(p), p.poi_id),
+    )
+    last_error = "附近没有合适的餐厅"
+    for candidate in candidates[:10]:
+        restaurant = to_agent_poi(candidate, ["restaurant"])
+        try:
+            changes = plan_meal_insert(
+                rs,
+                restaurant,
+                day_ctx(rs, ctx),
+                day - 1,
+                provider_name,
+                itinerary_id,
+                action.meal,
+            )
+        except ReplanError as exc:
+            last_error = exc.message
+            continue
+        _, affected = await _apply(repo, changes, rows, restaurant, ctx.city)
+        return {
+            "op": "add",
+            "day": day,
+            "title": label,
+            "ok": True,
+            "added": [restaurant.name],
+            "_affected": affected,
+        }
+    return _fail(action, label, last_error)
 
 
 def _fail(action: ChatAction, title: str | None, message: str) -> dict:
