@@ -1,12 +1,38 @@
 // 「行程」tab：所有还没结束的行程。
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, space, typography, WLEmptyState, WLLoadingState } from '@/core/design-system';
+import { colors, space, typography, useToast, WLEmptyState, WLLoadingState } from '@/core/design-system';
+import type { Trip } from '@/core/models';
+import { ApiError } from '@/core/network/apiClient';
+import { useAuth } from '@/features/auth/AuthProvider';
+import { SwipeToDelete } from '@/features/home/SwipeToDelete';
 import { TripCard } from '@/features/home/TripCard';
 import { useActiveTrips } from '@/features/home/useActiveTrips';
+import { deleteTrip } from '@/features/members/api';
 
 export default function TripsTabScreen() {
   const { trips, loading, refreshing, error, refresh } = useActiveTrips();
+  const { session } = useAuth();
+  const toast = useToast();
+
+  // 左滑删除：只有创建者能删（后端也会校验）；先弹确认，确认后删掉并刷新列表
+  function confirmDelete(trip: Trip) {
+    Alert.alert('删除整个行程？', `「${trip.title}」的行程安排、同行成员和记账数据都会被永久删除，无法恢复。`, [
+      { text: '取消', style: 'cancel' },
+      { text: '删除', style: 'destructive', onPress: () => void runDelete(trip) },
+    ]);
+  }
+
+  async function runDelete(trip: Trip) {
+    try {
+      await deleteTrip(trip.id);
+      toast.show('已删除行程');
+      refresh();
+    } catch (e) {
+      console.warn('delete trip failed', e);
+      toast.show(e instanceof ApiError ? e.userMessage : '删除失败，请重试');
+    }
+  }
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -24,11 +50,18 @@ export default function TripsTabScreen() {
         ) : (
           <View style={styles.list}>
             {trips.map((trip) => (
-              <TripCard key={trip.id} trip={trip} />
+              <SwipeToDelete
+                key={trip.id}
+                enabled={trip.owner_id === session?.user.id}
+                onDelete={() => confirmDelete(trip)}
+              >
+                <TripCard trip={trip} />
+              </SwipeToDelete>
             ))}
           </View>
         )}
       </ScrollView>
+      {toast.node}
     </SafeAreaView>
   );
 }
