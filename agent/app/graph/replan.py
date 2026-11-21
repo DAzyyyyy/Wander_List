@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
@@ -137,9 +138,20 @@ def window_row(rows: list[dict], prefix: str) -> dict | None:
     )
 
 
-def day_ctx(rows: list[dict], ctx: TripContext) -> TripContext:
-    """当天有「抵达」/「离开」卡时，只在两者之间排；否则原样返回。rows 是这一天的行。"""
+def day_ctx(rows: list[dict], ctx: TripContext, day: int | None = None) -> TripContext:
+    """这一天实际从几点排到几点。rows 是这一天的行，day 从 1 起（不传就看 rows）。
+
+    整个行程的默认值已经在 ctx 里（day_window.apply_windows）；这里再叠上
+    这一天单独收窄的时间（ctx.day_windows，不可见）和「抵达」/「离开」卡，取最窄的。
+    """
     start, end = ctx.daily_start, ctx.daily_end
+    if day is None and rows:
+        day = rows[0]["day_index"]
+    w_start, w_end = ctx.day_windows.get(day, (None, None)) if day is not None else (None, None)
+    if w_start:
+        start = max(start, w_start)
+    if w_end:
+        end = min(end, w_end)
     arrive, leave = window_row(rows, ARRIVE_PREFIX), window_row(rows, LEAVE_PREFIX)
     if arrive and arrive.get("start_time"):
         start = max(start, _hhmm(arrive["start_time"]))
@@ -151,15 +163,26 @@ def day_ctx(rows: list[dict], ctx: TripContext) -> TripContext:
 
 
 def plan_reflow(
-    rows: list[dict], ctx: TripContext, day0: int, provider: str, itinerary_id: str, day_index: int
+    rows: list[dict],
+    ctx: TripContext,
+    day0: int,
+    provider: str,
+    itinerary_id: str,
+    day_index: int,
+    *,
+    extra: list[POI] | None = None,
+    protect: set[str] | frozenset[str] = frozenset(),
 ) -> tuple[Changes, list[dict]]:
     """按（变短了的）这一天重排，尽量多留景点。
 
     排不下时每次去掉一站：优先去掉「去掉它剩下的就排得下」的站里优先级最低的；
     没有这样的站，才去掉整体优先级最低的再继续。没锁定的站可以换顺序。
-    返回 (改动, 去掉的行)。只剩锁定的还排不下 → DAY_FULL。
+    extra：要新加进这一天的景点（还没有行，按名字找来的），一定保留；
+    protect：一定保留的行 id（从别的天挪过来的）。为了它们，可以去掉别的站（腾位置）。
+    返回 (改动, 去掉的行)。只剩锁定 / 要保留的还排不下 → DAY_FULL。
     """
-    keep = list(poi_rows(rows))
+    extra = list(extra or [])
+    keep = list(poi_rows(rows))  # 调用方传进来的顺序（当天的行按 sort_order，挪过来的排在最后）
     pins = locked_pins(rows)
     dropped: list[dict] = []
 
@@ -168,15 +191,15 @@ def plan_reflow(
 
     def fit(rs: list[dict]) -> Sim | None:
         pois = [row_to_poi(r, provider) for r in rs]
-        if not pois:
-            return _sim([], ctx, day0, pins)
-        if pins or len(pois) > BRUTE_FORCE_MAX_N:
-            return _sim(pois, ctx, day0, pins)  # 有锁定的站：保持原顺序
-        return _best_order(pois, ctx, day0)
+        if not pins and len(pois) + len(extra) <= BRUTE_FORCE_MAX_N:
+            if not pois and not extra:
+                return _sim([], ctx, day0, pins)
+            return _best_order(pois + extra, ctx, day0)
+        return _fit_in_order(pois, extra, ctx, day0, pins)  # 有锁定的站：保持原顺序
 
     sim = fit(keep)
     while sim is None:
-        movable = [r for r in keep if not r.get("locked")]
+        movable = [r for r in keep if not r.get("locked") and r["id"] not in protect]
         if not movable:
             raise ReplanError(409, "DAY_FULL", "锁定的安排和这个时间冲突，先解锁再改")
         enough = [r for r in movable if fit([x for x in keep if x is not r]) is not None]
@@ -191,6 +214,93 @@ def plan_reflow(
     ch = diff_day(rows, sim, itinerary_id, day_index)
     ch.deletes.extend(r["id"] for r in dropped)
     return ch, dropped
+
+
+def _fit_in_order(
+    pois: list[POI], extra: list[POI], ctx: TripContext, day0: int, pins: dict
+) -> Sim | None:
+    """顺序不变，新加的景点逐个插到最顺路的位置。"""
+    seq = list(pois)
+    if not extra:
+        return _sim(seq, ctx, day0, pins)
+    best: tuple[list[POI], Sim] | None = None
+    for p in extra:
+        best = None
+        for i in range(len(seq) + 1):
+            trial = [*seq[:i], p, *seq[i:]]
+            sim = _sim(trial, ctx, day0, pins)
+            if sim is not None and (best is None or _key(sim) < _key(best[1])):
+                best = (trial, sim)
+        if best is None:
+            return None
+        seq = best[0]
+    return best[1] if best else None
+
+
+def _key(sim: Sim) -> tuple[int, int]:
+    items, _, travel = sim
+    return travel, items[-1].end_min if items else 0
+
+
+# ---- 跨天：挪到另一天 / 两站互换（AI 对话 move / swap） ---------------------------------
+
+
+def plan_relocate(
+    rows: list[dict],
+    moves: dict[str, int],
+    ctx_for: Callable[[list[dict], int], TripContext],
+    provider: str,
+    itinerary_id: str,
+) -> tuple[Changes, list[dict]]:
+    """moves = {行 id: 挪到第几天}。行 id 不变（只改 day_index），涉及的每一天各自重排。
+
+    挪过来的一定保留；目标那天排不下时，去掉那天优先级最低的其他站（plan_reflow 腾位置）。
+    ctx_for(这一天的行, 第几天) → 这一天的时间范围。返回合并后的改动和被去掉的行。
+    """
+    by_id = {r["id"]: r for r in rows}
+    days = sorted({by_id[i]["day_index"] for i in moves} | set(moves.values()))
+    total = Changes()
+    dropped: list[dict] = []
+    for day in days:
+        rs = [r for r in rows if r["day_index"] == day and r["id"] not in moves]
+        incoming = [{**by_id[i], "day_index": day} for i, d in moves.items() if d == day]
+        rs = sorted(rs, key=lambda r: r["sort_order"]) + incoming
+        ch, gone = plan_reflow(
+            rs,
+            ctx_for(rs, day),
+            day - 1,
+            provider,
+            itinerary_id,
+            day,
+            protect={r["id"] for r in incoming},
+        )
+        updated = {i for i, _ in ch.updates}
+        for r in incoming:  # 时间恰好没变也要改 day_index
+            if r["id"] not in updated:
+                ch.updates.append((r["id"], {}))
+        ch.updates = [
+            (i, {**v, "day_index": day}) if moves.get(i) == day else (i, v) for i, v in ch.updates
+        ]
+        total.updates += ch.updates
+        total.inserts += ch.inserts
+        total.deletes += ch.deletes
+        total.hidden_ids |= ch.hidden_ids
+        dropped += gone
+    return total, dropped
+
+
+def insert_as_update(ch: Changes, poi_id: str, row_id: str) -> Changes:
+    """腾位置换景点时，新景点是作为 insert 算出来的；改成原地更新被换掉的那一行（卡片直接翻转）。"""
+    new = next((r for r in ch.inserts if r.get("poi_id") == poi_id), None)
+    if new is None:
+        return ch
+    ch.inserts.remove(new)
+    values = {k: v for k, v in new.items() if k not in ("itinerary_id", "day_index", "locked")}
+    ch.updates = [(i, v) for i, v in ch.updates if i != row_id] + [(row_id, values)]
+    ch.deletes = [i for i in ch.deletes if i != row_id]
+    ch.target_row_id = row_id
+    ch.target_poi_id = None
+    return ch
 
 
 def plan_add(
@@ -301,7 +411,7 @@ def meal_rows(rows: list[dict]) -> list[dict]:
     return [r for r in rows if r["kind"] == "meal"]
 
 
-def _open_during(p: POI, ctx: TripContext, day0: int, s: int, e: int) -> bool:
+def open_during(p: POI, ctx: TripContext, day0: int, s: int, e: int) -> bool:
     d = ctx.start_date + timedelta(days=day0)
     return any(o <= s and e <= c for o, c in p.windows_on(d))
 
@@ -329,7 +439,7 @@ def plan_meal_replace(
     e = to_min(_hhmm(target["end_time"]))
     prev = _stop_before(rows, target)
     for cand in candidates[:REPLACE_TRIES]:
-        if _open_during(cand, ctx, day0, s, e):
+        if open_during(cand, ctx, day0, s, e):
             values = restaurant_meal_values(
                 meal_kind(target["title"]), cand, prev["title"] if prev else None
             )
@@ -364,7 +474,7 @@ def plan_meal_insert(
 
     for kind in order:
         s, e = slots[kind]
-        if not _open_during(restaurant, ctx, day0, s, e):
+        if not open_during(restaurant, ctx, day0, s, e):
             continue
         prev = [it for it in items if it.end_min <= s]
         values = restaurant_meal_values(kind, restaurant, prev[-1].poi.name if prev else None)

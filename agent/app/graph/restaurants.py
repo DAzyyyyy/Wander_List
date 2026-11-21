@@ -2,7 +2,8 @@
 
 排期（nodes._simulate）已经定好了每天几点吃饭；这里只负责「去哪吃」：
 - 锚点：饭前最后一站（没有就用饭后第一站，再没有就用出发点）
-- 搜索：Provider.nearby(锚点, 1km, restaurant, rating ≥ 4.3)；一个都没有再放宽到 2km、4.0 分
+- 搜索：Provider.nearby(锚点, 1km, restaurant, rating ≥ 4.3)；一个都没有再放宽到 2km、4.0 分，
+  还没有再放宽到 3km（11-20：约 7% 的饭点只有「晚餐」两个字，没有具体地点）
 - 选法：rating × ln(1 + 评论数)，同一趟行程不重复去同一家
 - 找不到就保持「午餐 / 晚餐」占位，不影响行程生成
 
@@ -24,6 +25,12 @@ log = logging.getLogger(__name__)
 
 RADIUS_M, MIN_RATING = 1000, 4.3
 WIDE_RADIUS_M, WIDE_MIN_RATING = 2000, 4.0
+EXTRA_WIDE_RADIUS_M = 3000
+SEARCH_TIERS = (
+    (RADIUS_M, MIN_RATING),
+    (WIDE_RADIUS_M, WIDE_MIN_RATING),
+    (EXTRA_WIDE_RADIUS_M, WIDE_MIN_RATING),
+)
 DEFAULT_REVIEWS = 100  # 高德没有评论数
 MAX_CONCURRENT = 3
 # 正餐才算：10-25 线上实测选出了麦当劳、肯德基、奶咖、汤圆——评分高、离景点近，但不是一顿饭。
@@ -154,8 +161,10 @@ async def insert_restaurants(plan: Plan, provider, prefer: list[str] | None = No
     used: set[tuple[str, str]] = set()
     for (day, kind, _), (lat, lng), found in zip(meals, anchors, first, strict=True):
         pick = _best(found, used, prefer)
-        if pick is None:
-            pick = _best(await search(lat, lng, WIDE_RADIUS_M, WIDE_MIN_RATING), used, prefer)
+        for radius, min_rating in SEARCH_TIERS[1:]:
+            if pick is not None:
+                break
+            pick = _best(await search(lat, lng, radius, min_rating), used, prefer)
             if pick is not None:
                 meta["widened"] += 1
         if pick is None:
