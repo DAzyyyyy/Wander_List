@@ -44,6 +44,10 @@ DINNER_EARLIEST, DINNER_LATEST = to_min("17:30"), to_min("19:30")
 LUNCH_SOFT_START, LUNCH_SOFT_END = to_min("11:00"), to_min("14:00")
 DINNER_SOFT_START = to_min("17:00")
 MEAL_DURATION_MIN = 60
+# 晚饭是硬约束（11-20 真机测试：补位 / 长游玩时长 / 往晚移都会把最后一站拖过 19:30，晚饭就没了）：
+# 这一天的时间范围覆盖 17:30–20:30 时，排不进晚饭的方案一律不可行，宁可少一站。
+# 例外：锁定 / 指定了时间的站正好压在晚饭时段上，那是用户自己定的，不强求
+DINNER_REQUIRED_END = to_min("20:30")
 # 出发时离饭点只差这么久、而下一站会跨过饭点（比如 10:52 出发、路上 2 小时）：等一会儿先吃
 EARLY_MEAL_LEAD_MIN = 30
 # 到了景点最多等多久开门。10-25 eval：曼谷周末市场平日 17:00 才开，12:54 到了干等 4 小时。
@@ -160,13 +164,14 @@ def _simulate_once(
     新时间的那一站）。赶不上固定的开始时间 → 不可行。生成行程时不传，行为不变。
     """
     d = ctx.start_date + timedelta(days=day_index)
-    t = to_min(ctx.daily_start)
+    day_start = t = to_min(ctx.daily_start)
     day_end = to_min(ctx.daily_end)
     lat, lng = ctx.base_lat, ctx.base_lng
     items: list[PlannedItem] = []
     meals: list[tuple[str, int, int]] = []
     lunch_done = dinner_done = False
     total_travel = 0
+    late = LUNCH_SOFT_END if late_meals else LUNCH_LATEST
 
     for idx, poi in enumerate(order):
         tm = travel_min(lat, lng, poi.lat, poi.lng)
@@ -200,7 +205,6 @@ def _simulate_once(
                 )
             if meals and meals[-1][2] > t:
                 t = meals[-1][2]
-        late = LUNCH_SOFT_END if late_meals else LUNCH_LATEST
         est_end = t + tm + poi.duration_min
         if not lunch_done and _meal_now(
             t, est_end, LUNCH_SOFT_START, LUNCH_EARLIEST, LUNCH_LATEST, late
@@ -249,15 +253,30 @@ def _simulate_once(
 
     if total_travel > MAX_DAILY_COMMUTE_MIN:
         return None
-    # 最后一站之后：午饭还没吃、时间还来得及就补上；晚饭安排在 17:30 以后（中间是自由活动）
-    if items and not lunch_done and LUNCH_SOFT_START <= t <= (late if late_meals else LUNCH_LATEST):
-        meals.append(("lunch", t, t + MEAL_DURATION_MIN))
-        t += MEAL_DURATION_MIN
-    if items and not dinner_done and t <= DINNER_LATEST:
+    # 最后一站之后：午饭还没吃、时间还来得及就补上；晚饭安排在 17:30 以后（中间是自由活动）。
+    # 和有没有景点无关（11-20：「3 点才到，只保留晚饭」把景点删光后，晚饭也跟着没了）
+    if not lunch_done:
+        start = t if t >= LUNCH_SOFT_START else LUNCH_EARLIEST
+        if start <= late and start + MEAL_DURATION_MIN <= day_end:
+            meals.append(("lunch", start, start + MEAL_DURATION_MIN))
+            t = start + MEAL_DURATION_MIN
+            lunch_done = True
+    if not dinner_done and t <= DINNER_LATEST:
         start = max(t, DINNER_EARLIEST)
         if start + MEAL_DURATION_MIN <= day_end:
             meals.append(("dinner", start, start + MEAL_DURATION_MIN))
+            dinner_done = True
+    if not dinner_done and _dinner_required(day_start, day_end, pinned):
+        return None
     return items, meals, total_travel
+
+
+def _dinner_required(day_start: int, day_end: int, pinned: dict | None) -> bool:
+    """这一天要不要保证有晚饭：时间范围覆盖晚饭时段，且晚饭时段没被固定时间的站占着。"""
+    if day_start > DINNER_EARLIEST or day_end < DINNER_REQUIRED_END:
+        return False
+    hi = DINNER_LATEST + MEAL_DURATION_MIN
+    return not any(s < hi and e > DINNER_EARLIEST for s, e in (pinned or {}).values())
 
 
 def _meal_in_gap(
@@ -331,13 +350,18 @@ def _schedule_one_day(
     current = list(cluster)
     dropped: list[str] = []
 
-    result = _best_order(current, ctx, day_index) if current else ([], [], 0)
+    def best(pois: list[POI]):
+        if pois:
+            return _best_order(pois, ctx, day_index)
+        return _simulate((), ctx, day_index) or ([], [], 0)  # 一个景点都没有也照常排饭
+
+    result = best(current)
     while result is None and current:
         victim = min(current, key=lambda p: (priority(p, ctx.interests), p.poi_id))
         current.remove(victim)
         dropped.append(victim.poi_id)
         pool.append(victim)  # 放回池子，别的日子可能排得下（例如周一闭馆的博物馆）
-        result = _best_order(current, ctx, day_index) if current else ([], [], 0)
+        result = best(current)
 
     # 补位：按距这一天簇中心的距离，依次尝试。先补够景点数，再补到 FILL_UNTIL
     fill_until = to_min(FILL_UNTIL.get(ctx.pace, FILL_UNTIL["balanced"]))

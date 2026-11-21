@@ -679,7 +679,19 @@ paths:
             kind = transit 的卡（标题「抵达<城市>」/「离开<城市>」），排不下的景点和饭自动去掉（见 dropped）。
             之后对这一天的任何修改（包括 /replan）都只在这段时间里排
           - add：在这一天其他景点附近再加 1–2 个景点（见 added）
-        - 不支持按名字加指定地点：回复里会让用户去榜单「加入行程」
+        - 11-20 起新增（C 的 Agent，prompt itinerary_chat v3）：
+          - shift_all：整个行程每天的开始 / 结束时间（「全部往后推」），不插卡；时间范围存在
+            agent_runs.node_timings（day_window），之后的 /replan 也照用
+          - start_after / leave_by 只有用在第一天 / 最后一天才插「抵达 / 离开」卡；
+            中间某天只记时间范围（node_timings.day_windows），不插卡
+          - move / swap：景点挪到另一天、两天的景点互换；行 id 不变（只改 day_index），见 moved
+          - replace_with / add_named：换成 / 加上用户点名的地方（按名字搜高德 / Google）；
+            点名的是餐厅就排成一顿饭。时间不够时去掉这天优先级最低的其他景点腾位置（见 dropped）
+          - clear_day 可以带 keep_meals（「只保留晚饭」）
+        - 计划 → 执行 → 检查：有操作失败时，把执行结果交回 LLM 换个做法再试一次，
+          第 2 轮的操作也在 actions 里（排在第 1 轮后面）。reply 按执行后的真实结果写
+        - 晚饭是硬约束：这一天的时间范围覆盖 17:30–20:30 时一定有晚饭；改完以后，
+          涉及的那几天只有「午餐 / 晚餐」两个字的饭点会补上附近的真实餐厅（也在 affected_item_ids 里）
         - 某个操作失败不影响其他操作，失败原因拼在 reply 里，actions[].ok = false
         - LLM 不可用时返回 200 + 提示文案，不改行程
         - 服务端不存对话记录，客户端带最近几轮 history（最多用 6 轮）
@@ -720,13 +732,32 @@ paths:
                     items:
                       type: object
                       properties:
-                        op: { type: string, enum: [clear_day, remove, replace, shift_time, start_after, leave_by, add] }
+                        op:
+                          type: string
+                          enum: [clear_day, remove, replace, shift_time, start_after, leave_by, add,
+                                 shift_all, move, swap, replace_with, add_named]
                         ok: { type: boolean }
                         item_id: { type: string, format: uuid, nullable: true }
                         day: { type: integer, nullable: true }
                         title: { type: string, nullable: true }
-                        new_title: { type: string, nullable: true, description: "仅 replace：换上的新地点" }
-                        message: { type: string, nullable: true, description: "失败原因" }
+                        new_title: { type: string, nullable: true, description: "replace / replace_with：换上的新地点" }
+                        message: { type: string, nullable: true, description: "失败原因；成功时是部分没改成的说明（比如有几天锁定了没动）" }
+                        dropped:
+                          type: array
+                          items: { type: string }
+                          description: "时间不够被去掉的景点（start_after / leave_by / shift_all / move / swap / replace_with / add_named）"
+                        added:
+                          type: array
+                          items: { type: string }
+                          description: "add / add_named：加上的景点或餐厅"
+                        moved:
+                          type: array
+                          description: "move / swap：挪到了哪一天"
+                          items:
+                            type: object
+                            properties:
+                              title: { type: string }
+                              day: { type: integer }
                         dropped:
                           type: array
                           items: { type: string }
