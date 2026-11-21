@@ -18,7 +18,7 @@ import math
 from dataclasses import asdict, dataclass
 
 from app.graph.models import Plan
-from app.graph.nodes import CITY_SPEED_KMH, FIXED_OVERHEAD_MIN, travel_min
+from app.graph.nodes import road_km, walkable
 
 # ---- 参考价位（人民币，分）。key：国家代码，"*" 是其他海外 -----------------------------------
 # 餐饮：每人每顿
@@ -106,11 +106,12 @@ def _convert(cny_cents: float, currency: str) -> int:
     return round(cny_cents * CNY_TO.get(currency, 1.0))
 
 
-def _leg_cost_cny(minutes: int, trip: dict) -> int:
+def _leg_cost_cny(km: float, trip: dict) -> int:
+    """一段路的车费（km 是道路公里数）。走路比坐车快的近距离不花钱。"""
+    if walkable(km):
+        return 0
     country = trip_country(trip)
     if country == "CN":
-        # 反推 nodes.travel_min：分钟数里已经含绕行，按车速换回来就是道路公里数
-        km = max(minutes - FIXED_OVERHEAD_MIN, 0) * CITY_SPEED_KMH / 60
         cars = math.ceil(_party(trip) / PEOPLE_PER_CAR)
         return cars * round(TAXI_FLAG + TAXI_PER_KM * km)
     return _party(trip) * _table(TRANSIT_PER_PERSON_LEG, country)
@@ -134,13 +135,12 @@ def estimate_budget(plan: Plan, trip: dict) -> BudgetEstimate:
 
     transport_cny = 0
     for day in plan.days:
+        lat, lng = ctx.base_lat, ctx.base_lng  # 从住处出发
         for it in day.items:
-            transport_cny += _leg_cost_cny(it.travel_min_from_prev, trip)
+            transport_cny += _leg_cost_cny(road_km(lat, lng, it.poi.lat, it.poi.lng), trip)
+            lat, lng = it.poi.lat, it.poi.lng
         if day.items:  # 每天最后一站回住处
-            last = day.items[-1].poi
-            transport_cny += _leg_cost_cny(
-                travel_min(last.lat, last.lng, ctx.base_lat, ctx.base_lng), trip
-            )
+            transport_cny += _leg_cost_cny(road_km(lat, lng, ctx.base_lat, ctx.base_lng), trip)
 
     raw_intercity = trip.get("intercity_transport_cents")
     intercity_transport = max(int(raw_intercity), 0) if raw_intercity is not None else None
@@ -177,7 +177,11 @@ def min_budget_cents(trip: dict) -> int:
     transport = days * 4 * _leg_cost_cny(20, trip) * MIN_TRANSPORT_RATIO
     confirmed_lodging = max(int(trip.get("lodging_budget_cents") or 0), 0)
     confirmed_intercity = max(int(trip.get("intercity_transport_cents") or 0), 0)
-    return _convert(food + transport, trip.get("currency") or "CNY") + confirmed_lodging + confirmed_intercity
+    return (
+        _convert(food + transport, trip.get("currency") or "CNY")
+        + confirmed_lodging
+        + confirmed_intercity
+    )
 
 
 def budget_check(est: BudgetEstimate, trip: dict) -> dict:

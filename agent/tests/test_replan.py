@@ -159,7 +159,9 @@ class FakeNearby:
         return self.named.get(keyword, [])[:limit]
 
 
-def ppoi(poi_id, lat=30.66, lng=104.06, rating=4.6, category="attraction", name=None):
+def ppoi(poi_id, lat=30.66, lng=104.06, rating=4.6, category="attraction", name=None, minutes=60):
+    # 游玩时长默认 1 小时：fixture 的行程按真实路程排得比较满（11-20 起步行 / 打车分开估），
+    # 换上一个 90 分钟的默认景点就会把后面的景点挤到闭馆之后
     return ProviderPOI(
         provider="amap",
         poi_id=poi_id,
@@ -168,6 +170,7 @@ def ppoi(poi_id, lat=30.66, lng=104.06, rating=4.6, category="attraction", name=
         lat=lat,
         lng=lng,
         rating=rating,
+        avg_duration_min=minutes,
     )
 
 

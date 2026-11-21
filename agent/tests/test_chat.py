@@ -467,9 +467,11 @@ def test_swap_two_stops_across_days(env):
             "actions": [{"op": "swap", "ref": ref_of(db, "文殊院"), "ref2": ref_of(db, "青羊宫")}],
         }
     )
+    day_a, day_b = a["day_index"], b["day_index"]
+    assert day_a != day_b
     r = say(client, "文殊院和青羊宫换一下", day_index=1)
     assert r.json()["actions"][0]["ok"], r.json()
-    assert row(db, "文殊院")["day_index"] == 2 and row(db, "青羊宫")["day_index"] == 1
+    assert row(db, "文殊院")["day_index"] == day_b and row(db, "青羊宫")["day_index"] == day_a
     assert {row(db, "文殊院")["id"], row(db, "青羊宫")["id"]} == {a["id"], b["id"]}
 
 
