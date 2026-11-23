@@ -1,5 +1,6 @@
 // 行程 → 日历事件（Task 3.7）。纯函数，不依赖 expo-calendar / RN，方便单测。
 import type { ItineraryItem, Market } from '@/core/models';
+import { translateText, type AppLanguage } from '../../core/i18n/translate';
 import { addDays } from '../trips/dates';
 
 export type CalendarTrip = {
@@ -56,20 +57,25 @@ export function calendarTitle(tripTitle: string): string {
   return `Wander List · ${tripTitle}`;
 }
 
-function buildNotes(item: ItineraryItem, navUrl: string): string {
+function buildNotes(item: ItineraryItem, navUrl: string, language: AppLanguage): string {
   const lines: string[] = [];
   if (item.notes) lines.push(item.notes);
   const flags: string[] = [];
-  if (item.needs_ticket) flags.push('🎫 需提前购票');
-  if (item.needs_reservation) flags.push('📅 需提前预定');
-  if (flags.length) lines.push(`${flags.join('  ')}（已设置提前 2 天提醒）`);
-  if (item.booking_url) lines.push(`预订链接：${item.booking_url}`);
-  lines.push(`导航：${navUrl}`);
+  if (item.needs_ticket) flags.push(translateText('🎫 需提前购票', language));
+  if (item.needs_reservation) flags.push(translateText('📅 需提前预定', language));
+  if (flags.length) lines.push(`${flags.join('  ')}${language === 'en' ? ' (2-day reminder set)' : '（已设置提前 2 天提醒）'}`);
+  if (item.booking_url) lines.push(`${language === 'en' ? 'Booking' : '预订链接'}：${item.booking_url}`);
+  lines.push(`${language === 'en' ? 'Navigate' : '导航'}：${navUrl}`);
   return lines.join('\n');
 }
 
 /** 景点和用餐各出一个事件；交通 / 住宿 / 自由活动不出；没有开始时间的跳过 */
-export function buildCalendarEvents(trip: CalendarTrip, items: ItineraryItem[], platform: MapPlatform = 'ios'): EventSpec[] {
+export function buildCalendarEvents(
+  trip: CalendarTrip,
+  items: ItineraryItem[],
+  platform: MapPlatform = 'ios',
+  language: AppLanguage = 'zh',
+): EventSpec[] {
   const tz = destinationOffset(trip.market);
   return [...items]
     .filter((i) => (i.kind === 'poi' || i.kind === 'meal') && i.start_time)
@@ -84,13 +90,18 @@ export function buildCalendarEvents(trip: CalendarTrip, items: ItineraryItem[], 
       const navUrl = navigationUrl(item.title, trip.destination_city, platform);
       return {
         itemId: item.id,
-        title: item.kind === 'meal' && !MEAL_WORD.test(item.title) ? `用餐 · ${item.title}` : item.title,
+        title: translateText(
+          item.kind === 'meal' && !MEAL_WORD.test(item.title) ? `用餐 · ${item.title}` : item.title,
+          language,
+        ),
         startDate,
         endDate: endDate > startDate ? endDate : new Date(startDate.getTime() + DEFAULT_DURATION_MIN * 60_000),
         timeZone: tz?.timeZone,
         // 加上城市名，系统日历里点地点时才能搜到对的那一家
-        location: `${item.title}，${trip.destination_city}`,
-        notes: buildNotes(item, navUrl),
+        location: language === 'en'
+          ? `${translateText(item.title, language)}, ${translateText(trip.destination_city, language)}`
+          : `${item.title}，${trip.destination_city}`,
+        notes: buildNotes(item, navUrl, language),
         // 有预订链接用预订链接，没有就填导航链接，日历里点 URL 栏就能跳地图
         url: item.booking_url ?? navUrl,
         alarms: needsBooking ? [{ relativeOffset: BOOKING_ALARM_MIN }] : [],

@@ -1,6 +1,7 @@
-import { Animated, Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { triggerFeedback, usePressFeedback } from '@/core/interaction/pressFeedback';
 import { colors, radius, space, typography } from './tokens';
+import { Text } from '@/core/i18n/native';
 
 export type WLButtonVariant = 'primary' | 'secondary' | 'ghost';
 

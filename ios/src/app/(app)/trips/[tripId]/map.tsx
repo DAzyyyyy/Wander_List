@@ -1,14 +1,20 @@
 // 单日地图（Task 3.6，screens.md 第 7 节）：当天 route（住宿起点）+ 编号 marker，点 marker ↔ 底部卡片联动。
 // 整页就是全屏地图；点底部卡片的「查看卡片」回到行程页对应那张。
-import { getCalendars } from 'expo-localization';
-import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  getCalendars } from 'expo-localization';
+import { useLocalSearchParams,
+  useRouter,
+  type Href } from 'expo-router';
+import { useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState } from 'react';
 import {
   FlatList,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
   type NativeScrollEvent,
@@ -25,6 +31,7 @@ import { buildStops, routeCoords, toMapCoord } from '@/features/itinerary/geo';
 import type { LoadResult } from '@/features/itinerary/offlineCache';
 import { shouldConvertToGcj } from '@/features/itinerary/mapCoordPolicy';
 import { PageHeader } from '@/features/profile/PageHeader';
+import { Text } from '@/core/i18n/native';
 
 const SIDE = space.lg;
 const GAP = space.sm;

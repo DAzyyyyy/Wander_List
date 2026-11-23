@@ -1,6 +1,7 @@
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { colors, radius, space, typography } from './tokens';
 import { WLButton } from './WLButton';
+import { Text } from '@/core/i18n/native';
 
 export type WLEmptyStateProps = {
   /** 例如 "🧳" / "🧾"，放在浅色圆底里 */

@@ -1,11 +1,12 @@
 // 榜单里的一行：名次、封面、名称、评分、角标、「加入行程」。
 import { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
 import type { RankedPoi } from '@/core/models';
 import { formatDuration, formatTicketPrice } from '../itinerary/format';
 import type { PhotoSource } from '../itinerary/photo';
 import { formatReviewCount } from './format';
+import { Text } from '@/core/i18n/native';
 
 type Props = {
   poi: RankedPoi;

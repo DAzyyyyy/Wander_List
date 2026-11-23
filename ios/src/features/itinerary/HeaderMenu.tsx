@@ -1,9 +1,24 @@
 // 行程页顶栏的菜单：一个按钮，点开后在按钮正下方竖直排开几个小圆按钮（左边带文字标签）。
 // 用透明 Modal 做遮罩 + 按按钮的屏幕位置定位，所以不会被页面布局挤，也不是系统居中的弹窗。
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from 'react-native';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState } from 'react';
+import { AccessibilityInfo,
+  Animated,
+  Easing,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewInstance,
+} from 'react-native';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
+import { Text } from '@/core/i18n/native';
 
 export type HeaderMenuItem = {
   icon: keyof typeof Ionicons.glyphMap;

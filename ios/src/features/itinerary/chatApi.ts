@@ -2,6 +2,7 @@
 // 服务端理解成 clear_day / remove / replace / shift_time / move / shift_all 等操作再执行，返回一句回复；不存对话记录。
 import { config } from '@/core/config';
 import { api } from '@/core/network/apiClient';
+import { currentLanguage } from '@/core/i18n/runtime';
 import type { ChatTurn } from './chatState';
 
 export type ChatActionResult = {
@@ -45,7 +46,13 @@ export function sendChat(params: {
 }): Promise<ChatResponse> {
   return api.post<ChatResponse>(
     '/api/itinerary/chat',
-    { itinerary_id: params.itineraryId, message: params.message, day_index: params.dayIndex, history: params.history },
+    {
+      itinerary_id: params.itineraryId,
+      message: params.message,
+      day_index: params.dayIndex,
+      history: params.history,
+      language: currentLanguage(),
+    },
     { baseUrl: config.agentBaseUrl },
   );
 }

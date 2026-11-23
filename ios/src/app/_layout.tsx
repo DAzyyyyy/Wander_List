@@ -3,22 +3,29 @@
 //   已登录，未做完问卷    → onboarding（profiles.onboarded_at 为空）
 //   已登录，做完问卷      → (app)
 // design-system / dev-check 是开发用页面，不受登录态限制。
-import { Stack } from 'expo-router';
+import {
+  Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet,
+  View,
+} from 'react-native';
 import { colors, space, typography, WLButton, WLLoadingState } from '@/core/design-system';
+import { LanguageProvider } from '@/core/i18n';
 import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
 import { useExpenseNotificationNavigation } from '@/features/expenses/notifications/useExpenseNotificationNavigation';
+import { Text } from '@/core/i18n/native';
 
 // 恢复会话期间保持启动图，避免先闪一下登录页再跳 Home
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <RootNavigator />
-    </AuthProvider>
+    <LanguageProvider>
+      <AuthProvider>
+        <RootNavigator />
+      </AuthProvider>
+    </LanguageProvider>
   );
 }
 

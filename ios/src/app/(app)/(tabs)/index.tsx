@@ -1,7 +1,15 @@
 // Home（screens.md 第 3 节）：问候语 + 国内 / 国外入口 + 进行中的行程。
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Link, useRouter, type Href } from 'expo-router';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Link,
+  useRouter,
+  type Href } from 'expo-router';
+import { Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   colors,
@@ -19,6 +27,7 @@ import { HomeTripCard } from '@/features/home/HomeTripCard';
 import { HeroInkBackdrop } from '@/features/home/InkBackdrop';
 import { MarketEntryCard } from '@/features/home/MarketEntryCard';
 import { useLatestTrip } from '@/features/home/useLatestTrip';
+import { Text } from '@/core/i18n/native';
 
 export default function HomeScreen() {
   const router = useRouter();

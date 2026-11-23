@@ -5,6 +5,7 @@ import { Tabs } from 'expo-router';
 import { Animated, Pressable, type ColorValue, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import type { ReactNode } from 'react';
 import { colors } from '@/core/design-system';
+import { useI18n } from '@/core/i18n';
 import { triggerFeedback, usePressFeedback } from '@/core/interaction/pressFeedback';
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -48,6 +49,7 @@ function HapticTabButton({ children, onPress, style, ...props }: HapticTabButton
 }
 
 export default function TabsLayout() {
+  const { t } = useI18n();
   return (
     <Tabs
       screenOptions={{
@@ -70,9 +72,9 @@ export default function TabsLayout() {
         ),
       }}
     >
-      <Tabs.Screen name="index" options={{ title: '首页', tabBarIcon: icon('home', 'home-outline') }} />
-      <Tabs.Screen name="trips" options={{ title: '行程', tabBarIcon: icon('briefcase', 'briefcase-outline') }} />
-      <Tabs.Screen name="favorites" options={{ title: '收藏', tabBarIcon: icon('heart', 'heart-outline') }} />
+      <Tabs.Screen name="index" options={{ title: t('首页'), tabBarIcon: icon('home', 'home-outline') }} />
+      <Tabs.Screen name="trips" options={{ title: t('行程'), tabBarIcon: icon('briefcase', 'briefcase-outline') }} />
+      <Tabs.Screen name="favorites" options={{ title: t('收藏'), tabBarIcon: icon('heart', 'heart-outline') }} />
     </Tabs>
   );
 }

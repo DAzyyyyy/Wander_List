@@ -1,11 +1,12 @@
 // 偏好选择控件：问卷（onboarding）和 Profile 设置页共用，保证两边选项、交互一致。
 // 全部是受控组件：value / onChange 由页面管理。
 import { useState, type ReactNode } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { colors, radius, space, typography, WLTag } from '@/core/design-system';
 import type { LodgingPref, Pace } from '@/core/models';
 import { DIET_OPTIONS, DIET_OTHER_PREFIX, INTEREST_OPTIONS, LODGING_OPTIONS, PACE_OPTIONS } from './options';
 import { PaceCard } from './PaceCard';
+import { Text, TextInput } from '@/core/i18n/native';
 
 function toggle(list: string[], value: string): string[] {
   return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];

@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import {
+  useCallback,
+  useEffect,
+  useState } from 'react';
+import { RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import QRCode from 'react-native-qrcode-svg';
 import { colors, radius, space, typography, WLButton, WLCard, WLEmptyState, WLLoadingState, WLTag } from '@/core/design-system';
@@ -7,6 +10,8 @@ import { ApiError } from '@/core/network/apiClient';
 import { supabase } from '@/core/supabase/client';
 import { getTripMembers, leaveTrip, type TripMember } from '@/features/members/api';
 import { generateFinalSettlement } from '@/features/expenses/settlement/settlementApi';
+import { Alert, Text } from '@/core/i18n/native';
+import { useI18n } from '@/core/i18n';
 
 type TripSummary = { title: string; invite_code: string | null; party_size: number };
 
@@ -17,6 +22,7 @@ export default function TripMembersScreen() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [settling, setSettling] = useState(false);
+  const { language } = useI18n();
 
   const load = useCallback(async () => {
     if (!tripId) return;
@@ -41,7 +47,9 @@ export default function TripMembersScreen() {
   async function shareInvite() {
     if (!trip?.invite_code) return;
     await Share.share({
-      message: `来加入我的 Wander List 行程「${trip.title}」\n邀请码：${trip.invite_code}`,
+      message: language === 'en'
+        ? `Join my Wander List trip “${trip.title}”\nInvite code: ${trip.invite_code}`
+        : `来加入我的 Wander List 行程「${trip.title}」\n邀请码：${trip.invite_code}`,
     });
   }
 

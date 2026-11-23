@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { setCurrentLanguage } from '../../../core/i18n/runtime';
 
 import {
   createTransferCopyText,
@@ -13,6 +14,8 @@ describe('formatAmountCents', () => {
 });
 
 describe('createTransferCopyText', () => {
+  beforeEach(() => setCurrentLanguage('zh'));
+
   it('includes an optional payment note', () => {
     expect(
       createTransferCopyText({
@@ -33,6 +36,15 @@ describe('createTransferCopyText', () => {
         amountCents: 1234,
       }),
     ).toBe('转给 Alice ¥12.34');
+  });
+
+  it('uses English copy when the app language is English', () => {
+    setCurrentLanguage('en');
+    expect(createTransferCopyText({
+      recipientName: 'Alice',
+      paymentNote: 'Venmo @alice',
+      amountCents: 1234,
+    })).toBe('Pay Alice ¥12.34\nPayment note: Venmo @alice');
   });
 
   it('rejects fractional cent amounts', () => {

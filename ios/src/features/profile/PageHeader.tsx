@@ -1,10 +1,16 @@
 // push 进来的二级页（修改偏好、通用设置、行程页）的顶栏：返回 + 标题 + 可选的右侧按钮。
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRouter } from 'expo-router';
+import {
+  useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { colors, space, typography } from '@/core/design-system';
 import { triggerFeedback, usePressFeedback } from '@/core/interaction/pressFeedback';
+import { Text } from '@/core/i18n/native';
 
 export function PageHeader({ title, right }: { title: string; right?: ReactNode }) {
   const router = useRouter();

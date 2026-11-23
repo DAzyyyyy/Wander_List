@@ -1,11 +1,18 @@
 // 行程卡片页 v1（Task 2.15，screens.md 第 6 节）：Day tab + 左右滑动的卡片 + 角标，只做静态展示。
 // 一键修改、地图、导出日历、底部工具条留到 Phase 3。
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useFocusEffect,
+  useLocalSearchParams,
+  useRouter,
+  type Href } from 'expo-router';
+import { useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState } from 'react';
 import {
   ActionSheetIOS,
-  Alert,
   Animated,
   FlatList,
   KeyboardAvoidingView,
@@ -15,7 +22,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
   type NativeScrollEvent,
@@ -46,6 +52,8 @@ import { formatCachedAgo, type LoadResult } from '@/features/itinerary/offlineCa
 import { PageHeader } from '@/features/profile/PageHeader';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { deleteTrip } from '@/features/members/api';
+import { Alert, Text } from '@/core/i18n/native';
+import { useI18n } from '@/core/i18n';
 
 const SIDE_PADDING = space.lg;
 const CARD_GAP = space.md;
@@ -69,6 +77,7 @@ export default function ItineraryScreen() {
   const slots = useRef<Record<string, string>>({}); // 换掉的新 item 沿用旧 item 的 key，列表里才是「原地翻转」而不是销毁重建
   const toast = useToast();
   const { session } = useAuth();
+  const { t } = useI18n();
   const [timeTarget, setTimeTarget] = useState<ItineraryItem | null>(null); // 正在调整时间的 item
   const [chatOpen, setChatOpen] = useState(false); // 下半屏的 AI 对话框；默认收起，卡片占满；展开后卡片区只有半屏，卡片切成 compact
 
@@ -164,7 +173,7 @@ export default function ItineraryScreen() {
     if (state.status !== 'ready') return;
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
-        { title: '日历', options: ['导出到系统日历', '删除已导出的日历', '取消'], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
+        { title: t('日历'), options: [t('导出到系统日历'), t('删除已导出的日历'), t('取消')], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
         (i) => {
           if (i === 0) void runCalendarExport();
           if (i === 1) void runCalendarDelete();
@@ -223,7 +232,7 @@ export default function ItineraryScreen() {
       else void runReplan(item, action);
     };
     if (Platform.OS === 'ios') {
-      const options = [...actions.map((a) => ACTION_LABEL[a](item.kind)), '取消'];
+      const options = [...actions.map((a) => t(ACTION_LABEL[a](item.kind))), t('取消')];
       ActionSheetIOS.showActionSheetWithOptions(
         { title: item.title, options, destructiveButtonIndex: actions.indexOf('remove'), cancelButtonIndex: options.length - 1 },
         (i) => {

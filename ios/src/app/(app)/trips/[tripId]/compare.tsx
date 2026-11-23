@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Platform, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState } from 'react';
+import { Platform, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -24,6 +28,7 @@ import { openQuoteLink, type QuoteLink } from '@/features/price-compare/openQuot
 import { hotelBasePayload } from '@/features/price-compare/selection';
 import { PageHeader } from '@/features/profile/PageHeader';
 import { startGeneration } from '@/features/trips/generate';
+import { Alert, Text, TextInput } from '@/core/i18n/native';
 
 type CompareTab = 'flight' | 'train' | 'hotel';
 type TripSearch = {

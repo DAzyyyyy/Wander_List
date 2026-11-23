@@ -1,12 +1,18 @@
 // Home 的「进行中的行程」卡片：左边封面（第一个景点的图），右边标题 / 状态 / 日期 / 两个入口。
-import { useRouter, type Href } from 'expo-router';
+import {
+  useRouter,
+  type Href } from 'expo-router';
 import { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { cardShadow, colors, radius, space, typography, WLButton, WLTag } from '@/core/design-system';
 import type { Trip } from '@/core/models';
 import { tripStatusLabel, tripSubtitle } from '@/features/home/formatTrip';
 import { localDateKey, tripPeriod } from '@/features/home/tripTimeline';
 import type { PhotoSource } from '@/features/itinerary/photo';
+import { Text } from '@/core/i18n/native';
 
 export function HomeTripCard({ trip, photo }: { trip: Trip; photo: PhotoSource | null }) {
   const router = useRouter();

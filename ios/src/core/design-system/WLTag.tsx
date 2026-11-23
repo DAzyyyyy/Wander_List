@@ -1,6 +1,7 @@
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { triggerFeedback, usePressFeedback } from '@/core/interaction/pressFeedback';
 import { colors, radius, space, typography } from './tokens';
+import { Text } from '@/core/i18n/native';
 
 export type WLTagTone = 'primary' | 'danger' | 'neutral';
 

@@ -1,9 +1,10 @@
-import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, space, typography, WLEmptyState, WLLoadingState } from '@/core/design-system';
 import { BrandMark } from '@/features/brand/BrandMark';
 import { TripCard } from '@/features/home/TripCard';
 import { useTripLibrary } from '@/features/home/useTripLibrary';
+import { Alert, Text } from '@/core/i18n/native';
 
 export default function FavoritesScreen() {
   const { items, loading, refreshing, error, refresh, toggleFavorite } = useTripLibrary();

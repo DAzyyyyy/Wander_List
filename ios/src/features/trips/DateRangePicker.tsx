@@ -2,9 +2,10 @@
 // 受控：end 为 null 表示只点了出发日、还在等第二下。
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { colors, radius, space, typography } from '@/core/design-system';
 import { addDays, daysBetween, monthGrid, parseISODate } from './dates';
+import { Text } from '@/core/i18n/native';
 
 export type DateRange = { start: string; end: string | null };
 

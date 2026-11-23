@@ -1,9 +1,16 @@
 // 生成中（Task 2.13，screens.md 第 5 节）：展示 Agent 当前在干什么，不只放一个转圈。
 // 轮询 GET /api/agent/runs/{runId}；成功 → 预算预览，失败 → 按原因提示并可重新生成。
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  useLocalSearchParams,
+  useRouter } from 'expo-router';
+import { useEffect,
+  useState } from 'react';
+import { ActivityIndicator,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, space, typography, WLButton } from '@/core/design-system';
 import { ApiError } from '@/core/network/apiClient';
@@ -14,6 +21,7 @@ import { SLOW_AFTER_MS, useGenerationRun } from '@/features/generation/useGenera
 import { formatYuan } from '@/features/trips/budget';
 import { daysBetween } from '@/features/trips/dates';
 import { startGeneration } from '@/features/trips/generate';
+import { Text } from '@/core/i18n/native';
 
 type TripSummary = { destination_city: string; start_date: string; end_date: string; party_size: number };
 

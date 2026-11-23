@@ -1,9 +1,18 @@
 // 个人资料（按低保真）：用户名 / 设置 / 修改偏好选项 / 每日记账提醒时间 / 收款方式备注。
 // 偏好（节奏、兴趣、住宿、忌口）在二级页 /preferences 改；其余卡片就地修改、就地保存。
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRouter } from 'expo-router';
-import { useRef, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  useRouter } from 'expo-router';
+import { useRef,
+  useState,
+  type ReactNode } from 'react';
+import { KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { cardShadow, colors, radius, space, typography, WLButton } from '@/core/design-system';
 import type { Profile } from '@/core/models';
@@ -13,6 +22,7 @@ import { INTEREST_OPTIONS, PACE_OPTIONS } from '@/features/onboarding/options';
 import { TimeStepper } from '@/features/profile/TimeStepper';
 import { toHHMM } from '@/features/profile/updateProfile';
 import { useSaveProfile } from '@/features/profile/useSaveProfile';
+import { Text, TextInput } from '@/core/i18n/native';
 
 export default function ProfileScreen() {
   const { session, profile } = useAuth();

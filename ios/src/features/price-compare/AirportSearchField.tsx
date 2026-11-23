@@ -1,9 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { colors, radius, space, typography } from '@/core/design-system';
 import { normalizeAirportCode, validAirportCode } from './airport';
 import { searchAirports, type AirportOption } from './api';
+import { Text, TextInput } from '@/core/i18n/native';
 
 const SEARCH_DELAY_MS = 250;
 

@@ -1,11 +1,12 @@
 // Task 1.1 连通性自检页：Supabase 能连、后端 /health 能通、错误能被 APIClient 正确解码。
 // 登录流程（Task 1.2）做完后可以删掉，或只在 __DEV__ 下保留入口。
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { colors, space, typography, WLButton, WLCard } from '@/core/design-system';
 import { config } from '@/core/config';
 import { supabase } from '@/core/supabase/client';
 import { api, ApiError } from '@/core/network/apiClient';
+import { Text } from '@/core/i18n/native';
 
 type Result = { ok: boolean; detail: string } | null;
 

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, space, typography, WLEmptyState, WLLoadingState } from '@/core/design-system';
 import { FeedbackPressable } from '@/core/interaction/FeedbackPressable';
@@ -10,6 +10,7 @@ import { TripCard } from '@/features/home/TripCard';
 import { splitTrips } from '@/features/home/tripTimeline';
 import { useTripLibrary, type TripLibraryItem } from '@/features/home/useTripLibrary';
 import { deleteTrip, leaveTrip } from '@/features/members/api';
+import { Alert, Text } from '@/core/i18n/native';
 
 type ListTab = 'future' | 'past';
 

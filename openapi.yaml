@@ -710,6 +710,11 @@ paths:
                   type: integer
                   nullable: true
                   description: "用户正在看的那一天（1 起），「今天」「这天」指它"
+                language:
+                  type: string
+                  enum: [zh, en]
+                  default: zh
+                  description: "AI 回复语言"
                 history:
                   type: array
                   items:

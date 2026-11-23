@@ -1,3 +1,5 @@
+import { currentLanguage } from '../../../core/i18n/runtime';
+
 export type TransferCopyInput = {
   recipientName: string;
   paymentNote: string | null;
@@ -19,7 +21,6 @@ export function formatAmountCents(
 
   return `${yuan}.${cents}`;
 }
-
 export function createTransferCopyText({
   recipientName,
   paymentNote,
@@ -33,6 +34,12 @@ export function createTransferCopyText({
 
   const amountText = formatAmountCents(amountCents);
   const note = paymentNote?.trim() ?? '';
+
+  if (currentLanguage() === 'en') {
+    return note
+      ? `Pay ${name} ¥${amountText}\nPayment note: ${note}`
+      : `Pay ${name} ¥${amountText}`;
+  }
 
   return note
     ? `转给 ${name} ¥${amountText}\n收款备注：${note}`

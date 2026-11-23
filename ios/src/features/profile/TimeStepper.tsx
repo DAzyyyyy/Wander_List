@@ -1,6 +1,7 @@
 // 时间选择：− / + 按 30 分钟调。不引原生 DatePicker，Expo Go 和 web 都能直接用。
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { colors, radius, space, typography } from '@/core/design-system';
+import { Text } from '@/core/i18n/native';
 
 const STEP_MINUTES = 30;
 const DAY_MINUTES = 24 * 60;
