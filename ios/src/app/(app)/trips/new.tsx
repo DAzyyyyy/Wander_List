@@ -1,6 +1,6 @@
 // Trip 输入表单（Task 2.12，screens.md 第 4 节）：目的地联想、日期区间、人数、预算滑杆、住宿偏好、一句话补充。
 // 提交 → POST /api/trips → POST /api/itinerary/generate → 生成中页面。
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -45,7 +45,6 @@ export default function NewTripScreen() {
   const [budgetInput, setBudgetInput] = useState(0);
   const [noBudget, setNoBudget] = useState(false);
   const [lodging, setLodging] = useState<LodgingPref>(profile?.lodging_pref ?? 'any');
-  // TODO(契约待定): 一句话补充目前没地方存（trips 没字段、generate 不收），先只做 UI，不上传
   const [note, setNote] = useState('');
 
   // 行程建好但生成没启动时，重试只重发生成，不重复建 trip
@@ -96,7 +95,7 @@ export default function NewTripScreen() {
     }
 
     try {
-      const run = await startGeneration(tripId);
+      const run = await startGeneration(tripId, false, note.trim() || undefined);
       router.replace({ pathname: '/trips/[tripId]/generating', params: { tripId, runId: run.run_id } });
     } catch (e) {
       console.warn('startGeneration failed', e);
@@ -111,8 +110,6 @@ export default function NewTripScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      {/* 预算滑杆靠近屏幕左侧，禁用本页的 iOS 侧滑返回，避免拖动预算时误退出表单。 */}
-      <Stack.Screen options={{ gestureEnabled: false }} />
       <PageHeader title={market === 'overseas' ? '新建国外行程' : '新建国内行程'} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView

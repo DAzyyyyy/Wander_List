@@ -5,10 +5,14 @@ import { api } from '@/core/network/apiClient';
 
 export type GenerationRun = { run_id: string; status: 'running' };
 
-export async function startGeneration(tripId: string, regenerate = false): Promise<GenerationRun> {
+export async function startGeneration(
+  tripId: string,
+  regenerate = false,
+  note?: string,
+): Promise<GenerationRun> {
   return api.post<GenerationRun>(
     '/api/itinerary/generate',
-    { trip_id: tripId, regenerate },
+    { trip_id: tripId, regenerate, ...(note ? { note } : {}) },
     { baseUrl: config.agentBaseUrl },
   );
 }

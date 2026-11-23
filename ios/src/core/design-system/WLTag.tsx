@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { triggerFeedback, usePressFeedback } from '@/core/interaction/pressFeedback';
 import { colors, radius, space, typography } from './tokens';
 
 export type WLTagTone = 'primary' | 'danger' | 'neutral';
@@ -11,6 +12,7 @@ export type WLTagProps = {
 };
 
 export function WLTag({ label, tone = 'primary', selected = false, onPress }: WLTagProps) {
+  const feedback = usePressFeedback(0.92);
   const toneStyle = getToneStyle(tone, selected);
   const content = <Text style={[styles.label, toneStyle.label]}>{label}</Text>;
 
@@ -22,10 +24,19 @@ export function WLTag({ label, tone = 'primary', selected = false, onPress }: WL
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      onPress={onPress}
-      style={({ pressed }) => [styles.base, toneStyle.container, pressed && styles.pressed]}
+      onPress={() => {
+        triggerFeedback('selection');
+        onPress();
+      }}
+      onPressIn={feedback.onPressIn}
+      onPressOut={feedback.onPressOut}
+      style={styles.pressable}
     >
-      {content}
+      {({ pressed }) => (
+        <Animated.View style={[styles.base, toneStyle.container, pressed && styles.pressed, feedback.animatedStyle]}>
+          {content}
+        </Animated.View>
+      )}
     </Pressable>
   );
 }
@@ -50,6 +61,7 @@ function getToneStyle(tone: WLTagTone, selected: boolean) {
 }
 
 const styles = StyleSheet.create({
+  pressable: { alignSelf: 'flex-start' },
   base: {
     alignSelf: 'flex-start',
     borderRadius: radius.pill,

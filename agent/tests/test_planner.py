@@ -4,7 +4,7 @@ import asyncio
 from datetime import date, timedelta
 
 from app.graph.models import POI, load_fixture
-from app.graph.nodes import validate_constraints
+from app.graph.nodes import cluster_by_geo, validate_constraints
 from app.graph.pipeline import chengdu_demo_ctx, generate, plan_itinerary
 
 MONDAY = date(2026, 10, 5)
@@ -50,6 +50,20 @@ def test_chill_days_end_earlier_than_packed():
         plan = plan_itinerary(ctx, pois)
         ends[pace] = sum(len(d.items) for d in plan.days)
     assert ends["chill"] < ends["packed"]
+
+
+def test_shopping_interest_guarantees_one_shopping_stop_when_available():
+    pois, _ = load_fixture("chengdu")
+    ctx = chengdu_demo_ctx(MONDAY)
+    ctx.days = 1
+    ctx.pace = "chill"
+    ctx.interests = ["shopping"]
+    # 即使购物候选评分很低，也不能被所有高分名胜挤掉。
+    for poi in pois:
+        if poi.category == "shopping":
+            poi.rating = 1.0
+    clusters, _ = cluster_by_geo(pois, ctx)
+    assert any(item.category == "shopping" for item in clusters[0])
 
 
 def test_no_constraint_violations():

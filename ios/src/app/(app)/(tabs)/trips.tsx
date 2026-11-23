@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, space, typography, WLEmptyState, WLLoadingState } from '@/core/design-system';
+import { FeedbackPressable } from '@/core/interaction/FeedbackPressable';
 import { BrandMark } from '@/features/brand/BrandMark';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { SwipeTripRow } from '@/features/home/SwipeTripRow';
@@ -58,17 +59,18 @@ export default function TripsTabScreen() {
             { value: 'future' as const, label: '未来行程', count: groups.future.length },
             { value: 'past' as const, label: '过去行程', count: groups.past.length },
           ]).map((item) => (
-            <Pressable
+            <FeedbackPressable
               key={item.value}
               accessibilityRole="tab"
-              accessibilityState={{ selected: tab === item.value }}
+              selected={tab === item.value}
               onPress={() => setTab(item.value)}
-              style={[styles.tab, tab === item.value && styles.tabActive]}
+              style={styles.tabPressable}
+              contentStyle={[styles.tab, tab === item.value && styles.tabActive]}
             >
               <Text style={[styles.tabText, tab === item.value && styles.tabTextActive]}>
                 {item.label} {item.count}
               </Text>
-            </Pressable>
+            </FeedbackPressable>
           ))}
         </View>
 
@@ -108,6 +110,7 @@ const styles = StyleSheet.create({
   title: { ...typography.title, color: colors.ink },
   titleCaption: { ...typography.caption, color: colors.inkTertiary },
   tabs: { flexDirection: 'row', backgroundColor: colors.bgMuted, borderRadius: radius.pill, padding: 4 },
+  tabPressable: { flex: 1 },
   tab: { flex: 1, alignItems: 'center', paddingVertical: space.sm, borderRadius: radius.pill },
   tabActive: { backgroundColor: colors.primary },
   tabText: { ...typography.body, color: colors.inkSecondary, fontWeight: '600' },

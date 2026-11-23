@@ -2,14 +2,48 @@
 // 行程详情、地图、记账等页面在外层 Stack 上，push 进去会整页盖住 tab 栏。
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
-import type { ColorValue } from 'react-native';
+import { Animated, Pressable, type ColorValue, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
+import type { ReactNode } from 'react';
 import { colors } from '@/core/design-system';
+import { triggerFeedback, usePressFeedback } from '@/core/interaction/pressFeedback';
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
 function icon(active: IconName, inactive: IconName) {
   return ({ color, size, focused }: { color: ColorValue; size: number; focused: boolean }) => (
     <Ionicons name={focused ? active : inactive} size={size} color={color as string} />
+  );
+}
+
+type HapticTabButtonProps = Pick<
+  PressableProps,
+  'onPress' | 'onLongPress' | 'accessibilityState' | 'accessibilityLabel' | 'testID'
+> & {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+};
+
+function HapticTabButton({ children, onPress, style, ...props }: HapticTabButtonProps) {
+  const feedback = usePressFeedback(0.9);
+  return (
+    <Pressable
+      {...props}
+      style={style}
+      onPress={(event) => {
+        triggerFeedback('selection');
+        onPress?.(event);
+      }}
+      onPressIn={() => {
+        feedback.onPressIn();
+      }}
+      onPressOut={() => {
+        feedback.onPressOut();
+      }}
+    >
+      <Animated.View style={[{ flex: 1, alignItems: 'center', justifyContent: 'center' }, feedback.animatedStyle]}>
+        {children}
+      </Animated.View>
+    </Pressable>
   );
 }
 
@@ -22,6 +56,18 @@ export default function TabsLayout() {
         tabBarInactiveTintColor: colors.inkTertiary,
         tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border },
         tabBarLabelStyle: { fontSize: 11, fontWeight: '500' },
+        tabBarButton: ({ children, onPress, onLongPress, accessibilityState, accessibilityLabel, testID, style }) => (
+          <HapticTabButton
+            onPress={onPress}
+            onLongPress={onLongPress}
+            accessibilityState={accessibilityState}
+            accessibilityLabel={accessibilityLabel}
+            testID={testID}
+            style={style}
+          >
+            {children}
+          </HapticTabButton>
+        ),
       }}
     >
       <Tabs.Screen name="index" options={{ title: '首页', tabBarIcon: icon('home', 'home-outline') }} />
