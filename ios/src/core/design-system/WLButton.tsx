@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
+import { triggerFeedback, usePressFeedback } from '@/core/interaction/pressFeedback';
 import { colors, radius, space, typography } from './tokens';
 
 export type WLButtonVariant = 'primary' | 'secondary' | 'ghost';
@@ -12,21 +13,31 @@ export type WLButtonProps = {
 };
 
 export function WLButton({ label, onPress, variant = 'primary', disabled, style }: WLButtonProps) {
+  const feedback = usePressFeedback();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled }}
       disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.base,
-        variantStyles[variant],
-        disabled && styles.disabled,
-        pressed && !disabled && (variant === 'primary' ? styles.primaryPressed : styles.pressedOverlay),
-        style,
-      ]}
+      onPress={() => {
+        triggerFeedback('light');
+        onPress?.();
+      }}
+      onPressIn={feedback.onPressIn}
+      onPressOut={feedback.onPressOut}
+      style={style}
     >
-      <Text style={[styles.label, labelVariantStyles[variant]]}>{label}</Text>
+      {({ pressed }) => (
+        <Animated.View style={[
+          styles.base,
+          variantStyles[variant],
+          disabled && styles.disabled,
+          pressed && !disabled && (variant === 'primary' ? styles.primaryPressed : styles.pressedOverlay),
+          feedback.animatedStyle,
+        ]}>
+          <Text style={[styles.label, labelVariantStyles[variant]]}>{label}</Text>
+        </Animated.View>
+      )}
     </Pressable>
   );
 }
@@ -38,6 +49,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
+    width: '100%',
   },
   disabled: {
     opacity: 0.4,

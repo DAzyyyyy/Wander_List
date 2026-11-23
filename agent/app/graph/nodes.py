@@ -134,7 +134,21 @@ def cluster_by_geo(candidates: list[POI], ctx: TripContext) -> tuple[list[list[P
             p.poi_id,
         ),  # poi_id 打破平局，保证确定性
     )
-    selected, pool = ranked[:k], ranked[k:]
+    selected = ranked[:k]
+    # “购物”是明确选择，不只是轻微加权：只要 Provider 返回了购物候选，就至少保留一站。
+    # 否则高评分名胜仍可能把所有商场/商业街挤出最终行程。
+    def is_shopping(p: POI) -> bool:
+        return p.category == "shopping" or "shopping" in p.tags
+    if "shopping" in ctx.interests and selected and not any(map(is_shopping, selected)):
+        shopping = next((p for p in ranked[k:] if is_shopping(p)), None)
+        if shopping is not None:
+            victim = min(
+                (p for p in selected if not is_shopping(p)),
+                key=lambda p: (priority(p, ctx.interests), p.poi_id),
+            )
+            selected[selected.index(victim)] = shopping
+    selected_ids = {p.poi_id for p in selected}
+    pool = [p for p in ranked if p.poi_id not in selected_ids]
 
     def bearing(p: POI) -> float:
         return math.atan2(p.lat - ctx.base_lat, p.lng - ctx.base_lng) % (2 * math.pi)

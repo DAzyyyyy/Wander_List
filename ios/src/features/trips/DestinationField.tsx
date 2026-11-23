@@ -52,7 +52,8 @@ export function DestinationField({ market, value, onChange }: Props) {
   const [focused, setFocused] = useState(false);
   const suggestions = useSuggestions(value.city, market);
   const picked = findExactDestination(value.city, market);
-  const showList = focused && suggestions.length > 0 && !(suggestions.length === 1 && picked);
+  // 完整输入“成都”时仍保留唯一结果；之前这里会把它隐藏，看起来像第二个字让搜索失效。
+  const showList = focused && suggestions.length > 0;
 
   function onChangeText(text: string) {
     const exact = findExactDestination(text, market);

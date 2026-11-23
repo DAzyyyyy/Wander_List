@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { cardShadow, colors, radius, space, typography, WLEmptyState, WLLoadingState } from '@/core/design-system';
+import { FeedbackPressable } from '@/core/interaction/FeedbackPressable';
 import { config } from '@/core/config';
 import { loadItinerary } from '@/features/itinerary/api';
 import { DayMap } from '@/features/itinerary/DayMap';
@@ -116,16 +117,16 @@ export default function DayMapScreen() {
               {days.map((d) => {
                 const selected = d.dayIndex === day.dayIndex;
                 return (
-                  <Pressable
+                  <FeedbackPressable
                     key={d.dayIndex}
                     accessibilityRole="tab"
-                    accessibilityState={{ selected }}
+                    selected={selected}
                     onPress={() => setDayIndex(d.dayIndex)}
-                    style={[styles.tab, selected && styles.tabSelected]}
+                    contentStyle={[styles.tab, selected && styles.tabSelected]}
                   >
                     <Text style={[styles.tabTitle, selected && styles.tabTextSelected]}>Day {d.dayIndex}</Text>
                     <Text style={[styles.tabDate, selected && styles.tabTextSelected]}>{dayDateLabel(ready.trip.start_date, d.dayIndex)}</Text>
-                  </Pressable>
+                  </FeedbackPressable>
                 );
               })}
             </ScrollView>

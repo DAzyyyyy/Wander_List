@@ -2,8 +2,9 @@
 // 封面：itinerary_items 里没有图片地址（图在 poi_cache，客户端读不到），先用按类型配色的占位封面。
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
+import { triggerFeedback, usePressFeedback } from '@/core/interaction/pressFeedback';
 import type { ItineraryItem, ItineraryItemKind } from '@/core/models';
 import { formatDuration, formatTicketPrice, formatTimeRange } from './format';
 import type { PhotoSource } from './photo';
@@ -26,10 +27,12 @@ export type ItineraryCardProps = {
   onMenu?: () => void; // 不传 = 不显示 ⋯（locked 的 item、离线时）
   compact?: boolean; // AI 对话框展开时卡片区只有半屏：封面压矮、不显示推荐理由，正文才放得下
   photo?: PhotoSource | null; // 有就盖在占位封面上；加载失败（404 / 离线）自动退回占位
+  onNavigate?: () => void;
 };
 
-export function ItineraryCard({ item, position, total, nextStop, width, photo, pending, onMenu, compact }: ItineraryCardProps) {
+export function ItineraryCard({ item, position, total, nextStop, width, photo, pending, onMenu, compact, onNavigate }: ItineraryCardProps) {
   const [failedUri, setFailedUri] = useState<string | null>(null); // 按 uri 记失败，换了景点（replace 原地更新）会重试新图
+  const feedback = usePressFeedback(0.93);
   const kind = KIND_STYLE[item.kind];
   const time = formatTimeRange(item.start_time, item.end_time);
   const duration = formatDuration(item.duration_min);
@@ -106,6 +109,24 @@ export function ItineraryCard({ item, position, total, nextStop, width, photo, p
         ) : null}
 
         <View style={styles.spacer} />
+
+        {onNavigate ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`导航到${item.title}`}
+            onPress={() => {
+              triggerFeedback('light');
+              onNavigate();
+            }}
+            onPressIn={feedback.onPressIn}
+            onPressOut={feedback.onPressOut}
+          >
+            <Animated.View style={[styles.navigate, feedback.animatedStyle]}>
+              <Ionicons name="navigate" size={18} color={colors.white} />
+              <Text style={styles.navigateText}>一键导航</Text>
+            </Animated.View>
+          </Pressable>
+        ) : null}
 
         {nextStop ? (
           <View style={styles.next}>
@@ -202,6 +223,17 @@ const styles = StyleSheet.create({
   notes: { backgroundColor: colors.bgMuted, borderRadius: radius.sm, padding: space.sm },
   notesText: { ...typography.caption, color: colors.inkSecondary },
   spacer: { flex: 1 },
+  navigate: {
+    minHeight: 40,
+    borderRadius: radius.sm,
+    backgroundColor: colors.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.xs,
+    paddingHorizontal: space.md,
+  },
+  navigateText: { ...typography.caption, color: colors.white, fontWeight: '700' },
   next: {
     flexDirection: 'row',
     alignItems: 'center',

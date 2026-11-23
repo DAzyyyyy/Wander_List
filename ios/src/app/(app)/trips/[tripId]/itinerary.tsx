@@ -23,6 +23,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, space, typography, useToast, WLEmptyState, WLLoadingState } from '@/core/design-system';
+import { FeedbackPressable } from '@/core/interaction/FeedbackPressable';
 import type { ItineraryItem } from '@/core/models';
 import { ApiError } from '@/core/network/apiClient';
 import { loadItinerary } from '@/features/itinerary/api';
@@ -39,6 +40,7 @@ import { FlipCard } from '@/features/itinerary/FlipCard';
 import { replanItem } from '@/features/itinerary/replanApi';
 import { mergeReplan, type ReplanAction } from '@/features/itinerary/replanState';
 import { poiPhotoSource } from '@/features/itinerary/photo';
+import { itineraryNavigationUrl } from '@/features/itinerary/navigation';
 import { useDayTransition } from '@/features/itinerary/useDayTransition';
 import { formatCachedAgo, type LoadResult } from '@/features/itinerary/offlineCache';
 import { PageHeader } from '@/features/profile/PageHeader';
@@ -303,6 +305,13 @@ export default function ItineraryScreen() {
   const title = state.status === 'ready' ? state.data.trip.title : '行程';
   const isOwner = state.status === 'ready' && state.data.trip.owner_id === session?.user.id;
 
+  function openNavigation(item: ItineraryItem) {
+    const platform = Platform.OS === 'android' ? 'android' : Platform.OS === 'web' ? 'web' : 'ios';
+    void Linking.openURL(itineraryNavigationUrl(item, platform)).catch(() => {
+      toast.show('地图暂时打不开，请稍后重试');
+    });
+  }
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <PageHeader
@@ -357,19 +366,19 @@ export default function ItineraryScreen() {
               {days.map((d) => {
                 const selected = d.dayIndex === day.dayIndex;
                 return (
-                  <Pressable
+                  <FeedbackPressable
                     key={d.dayIndex}
                     accessibilityRole="tab"
-                    accessibilityState={{ selected }}
+                    selected={selected}
                     accessibilityLabel={`第 ${d.dayIndex} 天，${dayDateLabel(state.data.trip.start_date, d.dayIndex)}`}
                     onPress={() => selectDay(d.dayIndex)}
-                    style={[styles.tab, selected && styles.tabSelected]}
+                    contentStyle={[styles.tab, selected && styles.tabSelected]}
                   >
                     <Text style={[styles.tabTitle, selected && styles.tabTitleSelected]}>Day {d.dayIndex}</Text>
                     <Text style={[styles.tabDate, selected && styles.tabDateSelected]}>
                       {dayDateLabel(state.data.trip.start_date, d.dayIndex)}
                     </Text>
-                  </Pressable>
+                  </FeedbackPressable>
                 );
               })}
             </ScrollView>
@@ -403,6 +412,7 @@ export default function ItineraryScreen() {
                 width={cardWidth}
                 compact={chatOpen}
                 photo={poiPhotoSource(item, state.data.trip.market, token, config.apiBaseUrl)}
+                onNavigate={() => openNavigation(item)}
               />
             )}
           />

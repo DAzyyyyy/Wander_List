@@ -16,6 +16,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { displayNameOf, greetingFor } from '@/features/home/greeting';
 import { BrandMark } from '@/features/brand/BrandMark';
 import { HomeTripCard } from '@/features/home/HomeTripCard';
+import { HeroInkBackdrop } from '@/features/home/InkBackdrop';
 import { MarketEntryCard } from '@/features/home/MarketEntryCard';
 import { useLatestTrip } from '@/features/home/useLatestTrip';
 
@@ -51,8 +52,7 @@ export default function HomeScreen() {
         </View>
 
         <View style={styles.hero}>
-          <View style={styles.heroCircleBig} />
-          <View style={styles.heroCircleSmall} />
+          <HeroInkBackdrop />
           <Text style={styles.greeting} numberOfLines={2}>
             {greeting}
             {name ? `，${name}` : ''}
@@ -131,30 +131,10 @@ const styles = StyleSheet.create({
   hero: {
     overflow: 'hidden',
     borderRadius: radius.lg,
-    backgroundColor: colors.primary,
+    backgroundColor: '#4E7182',
     paddingHorizontal: space.lg,
     paddingVertical: space.xl,
     gap: space.sm,
-  },
-  heroCircleBig: {
-    position: 'absolute',
-    right: -40,
-    top: -50,
-    width: 180,
-    height: 180,
-    borderRadius: radius.pill,
-    backgroundColor: colors.primaryGradientFrom,
-    opacity: 0.45,
-  },
-  heroCircleSmall: {
-    position: 'absolute',
-    right: 50,
-    bottom: -60,
-    width: 120,
-    height: 120,
-    borderRadius: radius.pill,
-    backgroundColor: colors.primaryGradientFrom,
-    opacity: 0.3,
   },
   greeting: { ...typography.title, color: colors.white },
   question: { ...typography.body, color: colors.white, opacity: 0.9 },
