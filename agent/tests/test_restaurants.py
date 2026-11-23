@@ -50,7 +50,8 @@ def meals_of(order, c=None, pinned=None):
 def test_lunch_before_a_stop_that_would_swallow_the_whole_lunch_window():
     # 9:05 到 11:05，下一站 3 小时，会从 11:10 玩到 14:10：不先吃就把饭点整个跨过去了
     meals, items = meals_of([sight("a", 120), sight("b", 180)])
-    assert meals["lunch"][0] == items[0].end_min  # 第一站结束就吃
+    # 第一站结束就去吃，路上留 15 分钟（11-20：原来景点一结束就开饭，像瞬移）
+    assert meals["lunch"][0] == items[0].end_min + nodes.MEAL_TRANSFER_MIN
     assert meals["lunch"][0] < to_min("11:30") and items[1].start_min >= meals["lunch"][1]
 
 

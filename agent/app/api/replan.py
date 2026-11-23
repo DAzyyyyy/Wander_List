@@ -34,6 +34,8 @@ from app.api.itinerary import (
 from app.errors import AgentError
 from app.graph.booking_flags import persist_flags, resolve_flags
 from app.graph.candidates import is_sight, poi_cache_rows, provider_name_for_trip, to_agent_poi
+from app.graph.day_window import apply_windows
+from app.graph.meal_fill import fill_meal_restaurants, needs_fill
 from app.graph.models import POI
 from app.graph.persist import PlanningError, trip_base, trip_to_ctx
 from app.graph.replan import (
@@ -147,6 +149,14 @@ async def replan(
 
         item, affected = await _apply(repo, changes, rows, new_poi, ctx.city)
         timer.mark("write")
+        if body.action == "insert":
+            day = body.day_index
+        else:
+            item_id = _uuid(body.item_id, "item_id")
+            day = next((r["day_index"] for r in rows if r["id"] == item_id), None)
+        if day is not None and needs_fill(rows, changes.inserts, changes.deletes, day):
+            affected += await fill_meals(repo, poi_provider_factory, trip, ctx, itinerary_id, {day})
+            timer.mark("meals")
         # 餐厅不判断购票（生成时也不判断）
         if new_poi is not None and item and "restaurant" not in new_poi.tags:
             # 需购票 / 需预约（Task 3.2）放到响应之后：replan 不能等 LLM。
@@ -190,6 +200,7 @@ async def load_itinerary(repo, itinerary_id: str, user_id: str):
     if not is_member or not trip:
         raise AgentError(404, "NOT_FOUND", "行程不存在或你不是成员")
     ctx = trip_to_ctx(trip, profile, fallback_base=_base(run, trip, rows))
+    ctx = apply_windows(ctx, (run or {}).get("node_timings"))  # 生成时 / 对话里定的每天时间范围
     return rows, trip, ctx, provider_name_for_trip(trip)
 
 
@@ -272,7 +283,7 @@ async def _plan(
         found_poi = ProviderPOI.model_validate(payload)
         day0 = body.day_index - 1
         rs = day_rows(rows, body.day_index)
-        ctx = day_ctx(rs, ctx)  # 这一天只有半天（抵达 / 离开）时只在那段时间里排
+        ctx = day_ctx(rs, ctx, body.day_index)  # 这一天只有半天（抵达 / 离开）时只在那段时间里排
         if is_restaurant(found_poi):  # 餐厅榜「加入行程」：排成一顿饭，不当景点
             new_poi = to_agent_poi(found_poi, ["restaurant"])
             ch = plan_meal_insert(rs, new_poi, ctx, day0, provider_name, itinerary_id, body.meal)
@@ -289,7 +300,7 @@ async def _plan(
         raise AgentError(409, "ITEM_LOCKED", "这一站已锁定，先解锁再修改")
     day_index, day0 = target["day_index"], target["day_index"] - 1
     rs = day_rows(rows, day_index)
-    ctx = day_ctx(rs, ctx)
+    ctx = day_ctx(rs, ctx, day_index)
     if target["kind"] == "meal":
         return await _plan_meal(
             body, target, rows, rs, ctx, day0, trip, repo, poi_provider_factory, timer
@@ -392,6 +403,17 @@ async def _apply(repo, ch: Changes, rows: list[dict], new_poi: POI | None, city:
     elif ch.target_poi_id:
         item = next((r for r in inserted if r.get("poi_id") == ch.target_poi_id), None)
     return item, list(dict.fromkeys(affected))
+
+
+async def fill_meals(repo, poi_provider_factory, trip, ctx, itinerary_id, days: set[int]):
+    """改完以后给这几天的占位饭点补餐厅（replan 和对话共用）。返回补上的行 id。"""
+    rows = await repo.list_items(itinerary_id)
+    try:
+        provider = poi_provider_factory(trip, repo)
+    except Exception:
+        log.exception("meal_fill_provider_failed")
+        return []
+    return await fill_meal_restaurants(repo, provider, rows, days, ctx)
 
 
 async def _cache_poi(repo, poi: POI, city: str) -> None:

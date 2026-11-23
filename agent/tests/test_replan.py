@@ -93,7 +93,10 @@ class FakeRepo:
         return self.db["itineraries"].get(itinerary_id)
 
     async def get_run(self, run_id):
-        return self.db["runs"].get(run_id)
+        return copy.deepcopy(self.db["runs"].get(run_id))
+
+    async def update_run(self, run_id, values):
+        self.db["runs"][run_id].update(copy.deepcopy(values))
 
     async def list_items(self, itinerary_id):
         rows = [r for r in self.db["items"] if r["itinerary_id"] == itinerary_id]
@@ -142,16 +145,23 @@ class FakeRepo:
 
 
 class FakeNearby:
-    def __init__(self, pois):
+    def __init__(self, pois, named=None):
         self.pois = pois
+        self.named = named or {}  # 按名字搜（AI 对话「换成故宫」）：关键词 → 结果
         self.calls = []
 
     async def nearby(self, lat, lng, radius_m, category, min_rating):
         self.calls.append((radius_m, category, min_rating))
         return self.pois
 
+    async def search(self, city, category, keyword, limit):
+        self.calls.append(("search", category, keyword))
+        return self.named.get(keyword, [])[:limit]
 
-def ppoi(poi_id, lat=30.66, lng=104.06, rating=4.6, category="attraction", name=None):
+
+def ppoi(poi_id, lat=30.66, lng=104.06, rating=4.6, category="attraction", name=None, minutes=60):
+    # 游玩时长默认 1 小时：fixture 的行程按真实路程排得比较满（11-20 起步行 / 打车分开估），
+    # 换上一个 90 分钟的默认景点就会把后面的景点挤到闭馆之后
     return ProviderPOI(
         provider="amap",
         poi_id=poi_id,
@@ -160,6 +170,7 @@ def ppoi(poi_id, lat=30.66, lng=104.06, rating=4.6, category="attraction", name=
         lat=lat,
         lng=lng,
         rating=rating,
+        avg_duration_min=minutes,
     )
 
 
@@ -254,7 +265,7 @@ def test_replace_updates_same_row_with_nearby_poi(env):
     assert body["item"]["poi_id"] == "new-sight"
     assert body["item"]["notes"]  # 模板理由，不调 LLM
     assert target["id"] in body["affected_item_ids"]
-    assert nearby["provider"].calls == [(3000, "attraction", 4.0)]
+    assert nearby["provider"].calls[0] == (3000, "attraction", 4.0)  # 之后是给占位饭点找餐厅
     assert any(row["poi_id"] == "new-sight" for row in db["poi_cache"])  # 封面图要用
 
 
@@ -449,7 +460,7 @@ def test_meal_replace_swaps_restaurant_in_place_and_keeps_time(env):
     assert item["id"] == lunch["id"] and item["kind"] == "meal"
     assert (item["title"], item["poi_id"]) == ("午餐 · 蜀九香火锅", "best")
     assert (item["start_time"], item["end_time"]) == before
-    assert nearby["provider"].calls == [(2000, "restaurant", 4.0)]
+    assert nearby["provider"].calls[0] == (2000, "restaurant", 4.0)  # 之后是给另一顿占位找餐厅
     assert any(row["poi_id"] == "best" for row in db["poi_cache"])  # 封面图要用
 
 
@@ -545,7 +556,8 @@ def test_server_timing_header_has_each_stage(env):
     )
     r = post(client, action="replace", item_id=target["id"])
     names = [part.split(";")[0] for part in r.headers["Server-Timing"].split(", ")]
-    assert names == ["read", "validate", "nearby", "plan", "write", "app"]
+    # 这一天还有占位饭点（fixture 生成时没有餐厅），所以多一段 meals
+    assert names == ["read", "validate", "nearby", "plan", "write", "meals", "app"]
 
 
 def test_reads_run_concurrently(env):

@@ -95,6 +95,8 @@ class TripContext:
     interests: list[str] = field(default_factory=list)
     daily_start: str = "09:00"
     daily_end: str = "21:00"
+    # replan / 对话用：某几天单独收窄的时间范围 {第几天(1 起): (最早开始, 最晚结束)}，见 day_window.py
+    day_windows: dict[int, tuple[str | None, str | None]] = field(default_factory=dict)
 
     @property
     def items_per_day(self) -> int:
