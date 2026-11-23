@@ -1,7 +1,16 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useMemo, useRef, type ReactNode } from 'react';
-import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  useMemo,
+  useRef,
+  type ReactNode } from 'react';
+import { Animated,
+  PanResponder,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { colors, radius, space, typography } from '@/core/design-system';
+import { Text } from '@/core/i18n/native';
 
 const ACTION_WIDTH = 78;
 const OPEN_X = -ACTION_WIDTH * 2;

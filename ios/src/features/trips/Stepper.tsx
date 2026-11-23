@@ -1,6 +1,7 @@
 // − 值 + 形式的步进器（出发日期、天数、人数）。
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { colors, radius, space, typography } from '@/core/design-system';
+import { Text } from '@/core/i18n/native';
 
 type Props = {
   label: string;

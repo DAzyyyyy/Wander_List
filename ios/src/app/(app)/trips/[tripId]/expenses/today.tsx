@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState } from 'react';
+import { ScrollView, StyleSheet, View, type TextInputInstance } from 'react-native';
 import { router, type Href, useLocalSearchParams } from 'expo-router';
 import { colors, radius, space, typography, WLButton, WLCard, WLLoadingState, WLTag } from '@/core/design-system';
 import { ApiError } from '@/core/network/apiClient';
@@ -13,6 +18,7 @@ import { formatCents, parseAmountToCents } from '@/features/expenses/entry/amoun
 import { matchesExpenseDate, matchesSettlement } from '@/features/expenses/realtime/realtimeMatch';
 import { subscribeToTripExpenses, subscribeToTripSettlements } from '@/features/expenses/realtime/subscriptions';
 import { getTripMembers, type TripMember } from '@/features/members/api';
+import { Alert, Text, TextInput } from '@/core/i18n/native';
 
 const categories: { value: ExpenseCategory; label: string }[] = [
   { value: 'food', label: '🍜 餐饮' }, { value: 'transport', label: '🚕 交通' },

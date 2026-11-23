@@ -1,5 +1,6 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { colors, space, typography } from './tokens';
+import { Text } from '@/core/i18n/native';
 
 export type WLAmountDirection = 'in' | 'out'; // 收 / 付
 

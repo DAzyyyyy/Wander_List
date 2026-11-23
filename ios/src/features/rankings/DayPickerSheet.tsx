@@ -1,7 +1,8 @@
 // 「加入行程」选择插到第几天：底部弹出的列表，跨平台一致（安卓 Alert 最多 3 个按钮，行程天数多了放不下）。
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { colors, radius, space, typography } from '@/core/design-system';
+import { Text } from '@/core/i18n/native';
 
 export type DayOption = { dayIndex: number; label: string; hint?: string };
 

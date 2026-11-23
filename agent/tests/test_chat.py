@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.api import chat as chat_api
 from app.api import itinerary as api
-from app.api.chat import itinerary_view, ref_table
+from app.api.chat import compose_reply, itinerary_view, ref_table
 from app.errors import install_error_handlers
 from app.llm.router import LLMResult, LLMUnavailable
 from tests.test_replan import (
@@ -85,6 +85,16 @@ def test_llm_sees_refs_not_ids_and_the_current_day(env):
     first = sent["itinerary"][0]["items"][0]
     assert first["ref"] == "D1-1" and set(first) == {"ref", "kind", "title", "time", "locked"}
     assert all(r["id"] not in json.dumps(sent) for r in db["items"])  # 模型碰不到 uuid
+
+
+def test_english_language_reaches_llm_and_uses_english_fallback(env):
+    client, _db, state = env
+    state["llm"] = llm = FakeLLM({"reply": "I can help with that.", "actions": []})
+    r = say(client, "Move the first stop later", day_index=1, language="en")
+    assert r.status_code == 200, r.json()
+    assert r.json()["reply"] == "I can help with that."
+    assert llm.payloads[0]["language"] == "en"
+    assert compose_reply("", [{"ok": True}], [], [], language="en").startswith("Done")
 
 
 def test_tired_today_clears_the_day_but_keeps_locked(env):

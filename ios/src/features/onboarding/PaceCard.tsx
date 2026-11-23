@@ -1,9 +1,10 @@
 // 问卷 Step 1 的节奏卡片 —— 用户打开 App 的第一印象，也是 demo 视频的第一个镜头。
 // 选中态按 design-tokens.md 第 5 节：primary 2px 边框 + primarySoft 底，不加勾选图标。
 // 边框常驻 2px（未选中时是 border 色），避免选中时卡片尺寸跳动。
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
 import type { PaceOption } from './options';
+import { Text } from '@/core/i18n/native';
 
 const MAX_DOTS = 5;
 

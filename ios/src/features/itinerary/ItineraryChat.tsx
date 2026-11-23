@@ -2,12 +2,21 @@
 // 服务端（C 的 /api/itinerary/chat）理解后直接改库；这里改完通知父组件静默重读行程。
 // 对话只存在内存里，离开页面就清空；最近几轮作为 history 发给服务端，方便「再换一个」这类追问。
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import {
+  useRef,
+  useState } from 'react';
+import { ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
 import { colors, radius, space, typography } from '@/core/design-system';
 import { ApiError } from '@/core/network/apiClient';
 import { sendChat } from './chatApi';
 import { canSend, changeNote, GREETING, historyFor, MESSAGE_MAX, SUGGESTIONS, type ChatMessage } from './chatState';
+import { Text, TextInput } from '@/core/i18n/native';
 
 type Props = {
   itineraryId: string | null;

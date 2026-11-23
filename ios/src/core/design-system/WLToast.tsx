@@ -1,6 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import { Animated, StyleSheet, Text } from 'react-native';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement } from 'react';
+import { Animated,
+  StyleSheet,
+} from 'react-native';
 import { colors, radius, space, typography } from './tokens';
+import { Text } from '@/core/i18n/native';
 
 const VISIBLE_MS = 2600;
 

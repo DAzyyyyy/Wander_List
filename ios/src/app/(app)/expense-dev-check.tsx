@@ -1,4 +1,4 @@
-import { Alert, ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 
 import {
   colors,
@@ -12,6 +12,7 @@ import {
   scheduleTripExpenseReminders,
 } from '@/features/expenses/notifications/expenseReminders';
 import { TransferCopyButton } from '@/features/expenses/settlement/TransferCopyButton';
+import { Alert, Text } from '@/core/i18n/native';
 
 const TEST_TRIP_ID = 'phase1-notification-test';
 

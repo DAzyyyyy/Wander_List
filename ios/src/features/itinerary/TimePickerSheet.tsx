@@ -1,8 +1,10 @@
 // 「调整时间」的选择器（Task 3.5 shift_time）：iOS 底部弹出滚轮 + 取消/确定；安卓用系统时间对话框。
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { colors, radius, space, typography } from '@/core/design-system';
+import { useI18n } from '@/core/i18n';
+import { Text } from '@/core/i18n/native';
 
 type Props = {
   visible: boolean;
@@ -25,6 +27,7 @@ function toHHMM(d: Date): string {
 
 export function TimePickerSheet({ visible, title, initial, onCancel, onConfirm }: Props) {
   const [value, setValue] = useState(() => toDate(initial));
+  const { locale } = useI18n();
 
   if (!visible) return null;
 
@@ -61,7 +64,7 @@ export function TimePickerSheet({ visible, title, initial, onCancel, onConfirm }
           mode="time"
           display="spinner"
           is24Hour
-          locale="zh-CN"
+          locale={locale}
           minuteInterval={5}
           value={value}
           onChange={(_e: DateTimePickerEvent, date?: Date) => date && setValue(date)}

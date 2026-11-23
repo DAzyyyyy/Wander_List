@@ -1,9 +1,10 @@
 // 目的地输入 + 联想。联想列表直接排在输入框下面（不浮层），避免 ScrollView 里的层级问题。
 // 选中联想 → 带出国家代码；手打的城市在国内默认 CN，国外对不上清单时由页面让用户补国家代码。
 import { useEffect, useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
 import { colors, radius, space, typography, WLTag } from '@/core/design-system';
 import type { Market } from '@/core/models';
+import { Text, TextInput } from '@/core/i18n/native';
 import {
   findExactDestination,
   popularDestinations,

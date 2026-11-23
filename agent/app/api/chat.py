@@ -122,6 +122,7 @@ class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=MESSAGE_MAX)
     day_index: int | None = None  # 用户正在看的那一天（1 起），「今天」指它
     history: list[ChatTurn] = Field(default_factory=list)
+    language: Literal["zh", "en"] = "zh"
 
 
 class ChatAction(BaseModel):
@@ -264,6 +265,7 @@ async def understand(
         "current_day": current,
         "history": [t.model_dump() for t in body.history[-HISTORY_TURNS:]],
         "message": body.message.strip(),
+        "language": body.language,
     }
     if previous is not None:
         data["previous_attempt"] = previous
@@ -346,7 +348,12 @@ async def chat(
         refs = ref_table(rows)
         plan, meta = await understand(llm, body, rows, refs, ctx)
         if plan is None:
-            return _response(UNAVAILABLE_REPLY, [], [], meta)
+            unavailable = (
+                "The AI trip editor is temporarily unavailable. You can still edit a card from its ⋯ menu."
+                if body.language == "en"
+                else UNAVAILABLE_REPLY
+            )
+            return _response(unavailable, [], [], meta)
         plan = _with_meal(plan, body.message)
         before = rows
 
@@ -379,7 +386,7 @@ async def chat(
         failed = [r for r in retried if not r["ok"]] if retried else [
             r for r in results if not r["ok"]
         ]  # fmt: skip
-        reply = compose_reply(lead, everything, failed, lost)
+        reply = compose_reply(lead, everything, failed, lost, language=body.language)
         meta["actions"] = len(results)
         meta["retried"] = len(retried)
         meta["failed"] = len(failed)
@@ -408,7 +415,15 @@ async def _execute(actions: list[ChatAction], refs: dict[str, dict], env: Env) -
 # ---- 回复：按执行后的真实结果写 ---------------------------------------------------------
 
 
-def compose_reply(lead: str, results: list[dict], failed: list[dict], lost: list[str]) -> str:
+def compose_reply(
+    lead: str,
+    results: list[dict],
+    failed: list[dict],
+    lost: list[str],
+    language: Literal["zh", "en"] = "zh",
+) -> str:
+    if language == "en":
+        return _compose_reply_en(lead, results, failed, lost)
     ok = [r for r in results if r["ok"]]
     if not results:
         reply = lead.strip()[:120]
@@ -437,6 +452,35 @@ def compose_reply(lead: str, results: list[dict], failed: list[dict], lost: list
     if failed:
         reason = "；".join(f"{r['title'] or '这一项'}：{r['message']}" for r in failed)
         reply += f"有 {len(failed)} 处没改成（{reason}）"
+    return reply
+
+
+def _compose_reply_en(
+    lead: str, results: list[dict], failed: list[dict], lost: list[str]
+) -> str:
+    ok = [r for r in results if r["ok"]]
+    if not results:
+        return lead.strip()[:240]
+    reply = (
+        (f"Completed {len(ok)} change(s)." if ok else "No changes were made.")
+        if failed
+        else (lead.strip()[:240] or "Done — your itinerary has been updated.")
+    )
+    if reply and reply[-1] not in ".!?":
+        reply += "."
+    moved = [f"Moved “{m['title']}” to day {m['day']}" for r in ok for m in r.get("moved") or []]
+    if moved:
+        reply += " " + "; ".join(moved) + "."
+    dropped = [t for r in ok for t in r.get("dropped") or []]
+    if dropped:
+        reply += f" Removed for timing: {', '.join(dict.fromkeys(dropped))}."
+    added = [t for r in ok for t in r.get("added") or []]
+    if added:
+        reply += f" Added: {', '.join(added)}."
+    if lost:
+        reply += f" Could not fit: {', '.join(lost)}."
+    if failed:
+        reply += f" {len(failed)} change(s) could not be completed."
     return reply
 
 

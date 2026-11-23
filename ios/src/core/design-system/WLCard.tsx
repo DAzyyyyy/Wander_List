@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { cardShadow, colors, radius, space, typography } from './tokens';
+import { Text } from '@/core/i18n/native';
 
 export type WLCardProps = {
   title?: string;

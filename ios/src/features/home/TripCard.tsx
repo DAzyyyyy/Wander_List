@@ -1,12 +1,18 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRouter, type Href } from 'expo-router';
+import {
+  useRouter,
+  type Href } from 'expo-router';
 import { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { cardShadow, colors, radius, space, typography, WLButton, WLTag } from '@/core/design-system';
 import type { Trip } from '@/core/models';
 import { tripSubtitle } from '@/features/home/formatTrip';
 import { localDateKey, tripPeriod } from '@/features/home/tripTimeline';
 import type { PhotoSource } from '@/features/itinerary/photo';
+import { Text } from '@/core/i18n/native';
 
 export function TripCard({ trip, photo, favorite = false }: {
   trip: Trip;

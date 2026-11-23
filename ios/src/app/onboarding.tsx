@@ -4,13 +4,14 @@
 // 提交后写 profiles 并打上 onboarded_at，根路由自动切到 Home。
 // 选择控件在 features/onboarding/pickers.tsx，和 Profile 设置页共用。
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, space, typography, WLButton } from '@/core/design-system';
 import type { LodgingPref, Pace } from '@/core/models';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { completeOnboarding } from '@/features/onboarding/completeOnboarding';
 import { normalizeDiet } from '@/features/onboarding/options';
+import { Text } from '@/core/i18n/native';
 import {
   DietPicker,
   InterestPicker,

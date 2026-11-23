@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert } from '@/core/i18n/native';
 
 import { WLButton } from '@/core/design-system';
 

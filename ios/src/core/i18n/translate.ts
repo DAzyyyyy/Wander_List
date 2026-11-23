@@ -1,0 +1,69 @@
+import { EN_TRANSLATIONS } from './translations.generated';
+
+export type AppLanguage = 'zh' | 'en';
+
+const MANUAL_TRANSLATIONS: Record<string, string> = {
+  月: 'month',
+  日: 'day',
+  年: 'year',
+  天: 'days',
+  人: 'people',
+  共: 'Total',
+  个: 'items',
+  笔: 'entries',
+  处: 'places',
+  站: 'stop',
+  '还没有进行中的行程': 'No active trips yet',
+  '选上面的国内或国外，几分钟排好一趟旅行': 'Choose Domestic or International to plan a trip in minutes',
+  '还没有未来行程': 'No upcoming trips yet',
+  '还有什么想说的': 'Anything else?',
+  '行程排好了': 'Your trip is ready',
+  '预算预览': 'Budget Overview',
+  '消费分类占比': 'Spending Breakdown',
+  '转账清单': 'Transfers',
+  '每日记账提醒时间': 'Daily expense reminder',
+  '登录邮箱': 'Email',
+  '修改偏好选项': 'Edit Preferences',
+  '查看地图': 'View Map',
+  '查看全部行程': 'View All Trips',
+  '还有未结清账单，结算后才能退出': 'Settle outstanding expenses before leaving this trip',
+  '生成全程结算': 'Generate Trip Settlement',
+  '所有同行人都已确认，结算结果已经生成': 'Everyone has confirmed. The final settlement is ready.',
+  '预订链接': 'Booking link',
+  '导航': 'Navigate',
+  '（已设置提前 2 天提醒）': ' (2-day reminder set)',
+};
+
+function preserveOuterWhitespace(source: string, translated: string): string {
+  const leading = source.match(/^\s*/)?.[0] ?? '';
+  const trailing = source.match(/\s*$/)?.[0] ?? '';
+  return `${leading}${translated}${trailing}`;
+}
+
+const ALL_EN_TRANSLATIONS = { ...EN_TRANSLATIONS, ...MANUAL_TRANSLATIONS };
+
+const EN_PARTS = Object.entries(ALL_EN_TRANSLATIONS)
+  .filter(([source]) => source.length >= 2)
+  .sort(([a], [b]) => b.length - a.length);
+
+export function translateText(source: string, language: AppLanguage): string {
+  if (language === 'zh' || !/[\u3400-\u9fff]/.test(source)) return source;
+  const trimmed = source.trim();
+  const exact = ALL_EN_TRANSLATIONS[trimmed];
+  if (exact) return preserveOuterWhitespace(source, exact);
+
+  let output = source;
+  for (const [part, translated] of EN_PARTS) {
+    if (output.includes(part)) output = output.split(part).join(translated);
+  }
+  output = output
+    .replace(/第\s*(\d+)\s*天/g, 'Day $1')
+    .replace(/(\d+)月(\d+)日/g, '$1/$2')
+    .replace(/(\d+)\s*天/g, '$1 days')
+    .replace(/(\d+)\s*人/g, '$1 travelers')
+    .replace(/(\d+)\s*笔/g, '$1 entries')
+    .replace(/共\s*(\d+)/g, 'Total $1')
+    .replace(/人均/g, 'per person')
+    .replace(/约\s*¥/g, 'approx. ¥');
+  return output;
+}

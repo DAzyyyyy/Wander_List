@@ -1,8 +1,15 @@
 // Trip 输入表单（Task 2.12，screens.md 第 4 节）：目的地联想、日期区间、人数、预算滑杆、住宿偏好、一句话补充。
 // 提交 → POST /api/trips → POST /api/itinerary/generate → 生成中页面。
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  useLocalSearchParams,
+  useRouter } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, space, typography, WLButton, WLTag } from '@/core/design-system';
 import type { LodgingPref, Market } from '@/core/models';
@@ -18,6 +25,7 @@ import { addDays, daysBetween, formatRangeLabel, todayISO } from '@/features/tri
 import { DestinationField, type DestinationValue } from '@/features/trips/DestinationField';
 import { startGeneration } from '@/features/trips/generate';
 import { Stepper } from '@/features/trips/Stepper';
+import { Text, TextInput } from '@/core/i18n/native';
 
 const MAX_DAYS = 14;
 const MAX_PARTY = 20;

@@ -1,8 +1,9 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { colors, space, typography } from '@/core/design-system';
 import { formatCents } from '@/features/expenses/entry/amount';
 import type { CategorySlice } from './settlementBreakdown';
+import { Text } from '@/core/i18n/native';
 
 const SIZE = 156;
 const STROKE = 24;

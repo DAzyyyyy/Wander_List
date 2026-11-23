@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, Share, StyleSheet, Text, View, type ViewInstance } from 'react-native';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState } from 'react';
+import { RefreshControl, ScrollView, Share, StyleSheet, View, type ViewInstance } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { captureRef } from 'react-native-view-shot';
 import {
@@ -20,6 +25,8 @@ import {
 import { TransferCopyButton } from '@/features/expenses/settlement/TransferCopyButton';
 import { matchesSettlement } from '@/features/expenses/realtime/realtimeMatch';
 import { subscribeToTripSettlements } from '@/features/expenses/realtime/subscriptions';
+import { Alert, Text } from '@/core/i18n/native';
+import { useI18n } from '@/core/i18n';
 
 export default function SettlementScreen() {
   const { tripId, scope: rawScope, date } = useLocalSearchParams<{
@@ -27,6 +34,7 @@ export default function SettlementScreen() {
   }>();
   const scope = rawScope === 'final' ? 'final' : 'daily';
   const { session } = useAuth();
+  const { language } = useI18n();
   const [settlement, setSettlement] = useState<SettlementResult | null>(null);
   const [profiles, setProfiles] = useState<SettlementProfile[]>([]);
   const [trip, setTrip] = useState<SettlementTrip | null>(null);
@@ -102,8 +110,12 @@ export default function SettlementScreen() {
         format: 'png', quality: 1, result: 'tmpfile',
       });
       await Share.share({
-        title: `${trip?.title ?? 'Wander List'} 全程结算`,
-        message: `${trip?.title ?? '这趟旅行'}的账单已经在 Wander List 算清楚了`,
+        title: language === 'en'
+          ? `${trip?.title ?? 'Wander List'} Trip Settlement`
+          : `${trip?.title ?? 'Wander List'} 全程结算`,
+        message: language === 'en'
+          ? `The expenses for ${trip?.title ?? 'this trip'} are settled in Wander List.`
+          : `${trip?.title ?? '这趟旅行'}的账单已经在 Wander List 算清楚了`,
         url: imageUrl,
       });
     } catch {

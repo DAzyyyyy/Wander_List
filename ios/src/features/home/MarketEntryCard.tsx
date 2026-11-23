@@ -1,10 +1,11 @@
 // Home 的「国内 / 国外」大入口卡片，决定新建 trip 的 trips.market。
 // 版式：标题左上、说明在下，大 emoji 靠右下；国内偏蓝灰、国外偏米沙，对应效果图。
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
 import { triggerFeedback, usePressFeedback } from '@/core/interaction/pressFeedback';
 import { EntryInkBackdrop } from './InkBackdrop';
+import { Text } from '@/core/i18n/native';
 
 type Props = {
   emoji: string;

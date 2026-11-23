@@ -1,4 +1,6 @@
 import * as Notifications from 'expo-notifications';
+import { currentLanguage } from '@/core/i18n/runtime';
+import { translateText } from '@/core/i18n/translate';
 
 import { buildReminderDates } from './reminderDates';
 
@@ -80,6 +82,7 @@ export async function scheduleTripExpenseReminders({
 
   const scheduledIds = await Promise.all(
     reminderDates.map((date) => {
+      const language = currentLanguage();
       const expenseDate = formatLocalDate(date);
       const url =
         `/trips/${encodeURIComponent(tripId)}` +
@@ -87,8 +90,8 @@ export async function scheduleTripExpenseReminders({
 
       return Notifications.scheduleNotificationAsync({
         content: {
-          title: '今天的行程结束啦',
-          body: '记一下今天花了多少？',
+          title: translateText('今天的行程结束啦', language),
+          body: translateText('记一下今天花了多少？', language),
           sound: 'default',
           data: {
             kind: REMINDER_KIND,

@@ -2,10 +2,12 @@
 // web 端见 DayMap.web.tsx（react-native-maps 不支持 web）。
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useCallback, useEffect, useRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
 import { colors, space, typography } from '@/core/design-system';
 import type { LatLng, MapStop } from './geo';
+import { Text } from '@/core/i18n/native';
+import { useI18n } from '@/core/i18n';
 
 export type DayMapProps = {
   stops: MapStop[];
@@ -19,6 +21,7 @@ export type DayMapProps = {
 const EDGE = { top: 80, right: 60, bottom: 220, left: 60 };
 
 export function DayMap({ stops, base, baseName, route, selectedId, onSelect }: DayMapProps) {
+  const { t } = useI18n();
   const mapRef = useRef<MapView>(null);
   const ready = useRef(false);
 
@@ -51,7 +54,7 @@ export function DayMap({ stops, base, baseName, route, selectedId, onSelect }: D
       {route.length > 1 ? <Polyline coordinates={route} strokeColor={colors.primary} strokeWidth={4} lineDashPattern={[1]} /> : null}
 
       {base ? (
-        <Marker coordinate={base} title={baseName ?? '住宿'} anchor={{ x: 0.5, y: 0.5 }}>
+        <Marker coordinate={base} title={baseName ?? t('住宿')} anchor={{ x: 0.5, y: 0.5 }}>
           <View style={styles.base}>
             <Ionicons name="bed" size={16} color={colors.white} />
           </View>

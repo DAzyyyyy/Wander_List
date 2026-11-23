@@ -1,8 +1,18 @@
 // 榜单页（Task 3.8，screens.md 第 9 节）：景点 / 餐厅两个 tab，「加入行程」→ 选哪一天 → replan insert。
 // 榜单接口在 Agent 服务里，返回的 POI 都已写进 poi_cache，所以 insert 和封面图都能直接用。
-import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  useLocalSearchParams,
+  useRouter,
+  type Href } from 'expo-router';
+import { useCallback,
+  useEffect,
+  useMemo,
+  useState } from 'react';
+import { FlatList,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, space, typography, useToast, WLEmptyState, WLLoadingState } from '@/core/design-system';
 import { config } from '@/core/config';
@@ -21,6 +31,7 @@ import { fetchRankings, type RankingType } from '@/features/rankings/api';
 import { DayPickerSheet, type DayOption } from '@/features/rankings/DayPickerSheet';
 import { poiIdsInItinerary, tripDayCount } from '@/features/rankings/format';
 import { RankingRow } from '@/features/rankings/RankingRow';
+import { Text } from '@/core/i18n/native';
 
 type TabState = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; items: RankedPoi[] };
 type Added = { poiId: string; dayIndex: number; itemId: string | null };

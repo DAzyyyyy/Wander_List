@@ -1,9 +1,16 @@
 // 预算预览卡（Task 2.14，screens.md 第 5 节）：生成完成后先看交通 / 住宿 / 门票 / 餐饮四段 + 人均，再进卡片页。
 // 数据直接读 itineraries.est_total_cents / est_breakdown（读操作走 Supabase SDK）。
 // Agent 的预算估算（Task 2.10）上线前这两列是空的，这时只显示能确定的门票，其余标「待估算」。
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  useLocalSearchParams,
+  useRouter } from 'expo-router';
+import { useCallback,
+  useEffect,
+  useState } from 'react';
+import { ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   cardShadow,
@@ -17,6 +24,7 @@ import {
 } from '@/core/design-system';
 import { tripSubtitle } from '@/features/home/formatTrip';
 import { loadItinerary, type LoadedItinerary } from '@/features/itinerary/api';
+import { Text } from '@/core/i18n/native';
 import {
   buildEstimate,
   formatCentsAsYuan,

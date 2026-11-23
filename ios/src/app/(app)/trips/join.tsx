@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
 import { router, type Href, useLocalSearchParams } from 'expo-router';
 import { colors, radius, space, typography, WLButton, WLCard } from '@/core/design-system';
 import { ApiError } from '@/core/network/apiClient';
 import { joinTrip } from '@/features/members/api';
+import { Text, TextInput } from '@/core/i18n/native';
 
 const CODE_PATTERN = /^[A-HJ-NP-Z2-9]{6}$/;
 

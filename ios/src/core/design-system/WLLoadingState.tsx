@@ -1,5 +1,6 @@
-import { ActivityIndicator, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { colors, space, typography } from './tokens';
+import { Text } from '@/core/i18n/native';
 
 export type WLLoadingStateProps = {
   /** 例如「正在加载行程…」；不传只显示转圈 */

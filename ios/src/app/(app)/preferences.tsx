@@ -1,7 +1,14 @@
 // 修改偏好选项（从「个人资料」进来）：和问卷同一套卡片 / 标签，改完保存。
 // 保存后提示「下次生成行程会用新设置」（screens.md 第 15 节）。
-import { useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  useMemo,
+  useState } from 'react';
+import { KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, space, typography, WLButton } from '@/core/design-system';
 import type { LodgingPref, Pace, Profile } from '@/core/models';
@@ -11,6 +18,7 @@ import { DietPicker, InterestPicker, LodgingPicker, PacePicker, PrefSection } fr
 import { PageHeader } from '@/features/profile/PageHeader';
 import type { ProfilePatch } from '@/features/profile/updateProfile';
 import { useSaveProfile } from '@/features/profile/useSaveProfile';
+import { Text } from '@/core/i18n/native';
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((v) => b.includes(v));
 

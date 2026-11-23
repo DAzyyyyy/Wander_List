@@ -2,12 +2,14 @@
 // 封面：itinerary_items 里没有图片地址（图在 poi_cache，客户端读不到），先用按类型配色的占位封面。
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { ActivityIndicator, Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Image, Pressable, StyleSheet, View } from 'react-native';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
 import { triggerFeedback, usePressFeedback } from '@/core/interaction/pressFeedback';
 import type { ItineraryItem, ItineraryItemKind } from '@/core/models';
 import { formatDuration, formatTicketPrice, formatTimeRange } from './format';
 import type { PhotoSource } from './photo';
+import { Text } from '@/core/i18n/native';
+import { useI18n } from '@/core/i18n';
 
 const KIND_STYLE: Record<ItineraryItemKind, { emoji: string; label: string; bg: string }> = {
   poi: { emoji: '📍', label: '景点', bg: colors.primarySoft },
@@ -33,10 +35,14 @@ export type ItineraryCardProps = {
 export function ItineraryCard({ item, position, total, nextStop, width, photo, pending, onMenu, compact, onNavigate }: ItineraryCardProps) {
   const [failedUri, setFailedUri] = useState<string | null>(null); // 按 uri 记失败，换了景点（replace 原地更新）会重试新图
   const feedback = usePressFeedback(0.93);
+  const { language } = useI18n();
   const kind = KIND_STYLE[item.kind];
   const time = formatTimeRange(item.start_time, item.end_time);
   const duration = formatDuration(item.duration_min);
   const ticket = formatTicketPrice(item.ticket_price_cents);
+  const notes = language === 'en' && item.notes && /[\u3400-\u9fff]/.test(item.notes)
+    ? `Recommended ${item.kind === 'meal' ? 'dining stop' : 'stop'}${duration ? ` · Suggested visit ${duration}` : ''}`
+    : item.notes;
 
   return (
     <View style={[styles.card, { width }]}>
@@ -84,7 +90,13 @@ export function ItineraryCard({ item, position, total, nextStop, width, photo, p
           <View style={styles.row}>
             <Ionicons name="time-outline" size={18} color={colors.primary} />
             <Text style={styles.time}>{time}</Text>
-            {duration ? <Text style={styles.meta}>{item.kind === 'poi' ? `建议游玩 ${duration}` : duration}</Text> : null}
+            {duration ? (
+              <Text style={styles.meta}>
+                {item.kind === 'poi'
+                  ? language === 'en' ? `Suggested ${duration}` : `建议游玩 ${duration}`
+                  : duration}
+              </Text>
+            ) : null}
           </View>
         ) : null}
 
@@ -96,14 +108,14 @@ export function ItineraryCard({ item, position, total, nextStop, width, photo, p
                 <Text style={styles.metaStrong}>{Number(item.rating).toFixed(1)}</Text>
               </>
             ) : null}
-            {ticket ? <Text style={styles.meta}>门票 {ticket}</Text> : null}
+            {ticket ? <Text style={styles.meta}>{language === 'en' ? 'Ticket' : '门票'} {ticket}</Text> : null}
           </View>
         ) : null}
 
-        {item.notes && !compact ? (
+        {notes && !compact ? (
           <View style={styles.notes}>
             <Text style={styles.notesText} numberOfLines={3}>
-              {item.notes}
+              {notes}
             </Text>
           </View>
         ) : null}
@@ -132,7 +144,7 @@ export function ItineraryCard({ item, position, total, nextStop, width, photo, p
           <View style={styles.next}>
             <Ionicons name="arrow-forward-circle-outline" size={18} color={colors.inkSecondary} />
             <Text style={styles.nextText} numberOfLines={1}>
-              下一站 {nextStop.title} · 直线约 {nextStop.distance}
+              {language === 'en' ? 'Next' : '下一站'} {nextStop.title} · {language === 'en' ? 'approx.' : '直线约'} {nextStop.distance}
             </Text>
           </View>
         ) : null}

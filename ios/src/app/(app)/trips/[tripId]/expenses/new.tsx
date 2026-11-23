@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { colors, radius, space, typography, WLButton, WLCard, WLLoadingState, WLTag } from '@/core/design-system';
 import { ApiError } from '@/core/network/apiClient';
@@ -8,6 +12,7 @@ import { useAuth } from '@/features/auth/AuthProvider';
 import { createExpense, type ExpenseCategory } from '@/features/expenses/entry/api';
 import { formatCents, parseAmountToCents } from '@/features/expenses/entry/amount';
 import { getTripMembers, type TripMember } from '@/features/members/api';
+import { Alert, Text, TextInput } from '@/core/i18n/native';
 
 const categories: { value: ExpenseCategory; label: string }[] = [
   { value: 'food', label: '🍜 餐饮' },

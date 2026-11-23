@@ -4,6 +4,8 @@
 // 需要全量日历权限：写入专用权限不能创建 / 删除日历（官方文档）。
 import { Platform } from 'react-native';
 import type { ItineraryItem } from '@/core/models';
+import { currentLanguage } from '@/core/i18n/runtime';
+import { translateText } from '@/core/i18n/translate';
 import { cacheStorage } from '../itinerary/cacheStorage';
 import { buildCalendarEvents, calendarTitle, type CalendarTrip } from './buildEvents';
 
@@ -76,7 +78,8 @@ async function deleteMappedCalendar(Calendar: CalendarLib, tripId: string): Prom
 
 /** 导出：先删掉上次导出的日历再重建，所以重复导出不会越积越多 */
 export async function exportTripToCalendar(tripId: string, trip: CalendarTrip, items: ItineraryItem[]): Promise<ExportResult> {
-  const specs = buildCalendarEvents(trip, items, Platform.OS === 'ios' ? 'ios' : 'other');
+  const language = currentLanguage();
+  const specs = buildCalendarEvents(trip, items, Platform.OS === 'ios' ? 'ios' : 'other', language);
   if (specs.length === 0) throw new CalendarError('NO_EVENTS');
 
   const Calendar = await loadLib();
@@ -88,7 +91,7 @@ export async function exportTripToCalendar(tripId: string, trip: CalendarTrip, i
   const source = pickSource(Calendar, existing);
   if (!source) throw new CalendarError('NO_SOURCE');
 
-  const title = calendarTitle(trip.title);
+  const title = calendarTitle(translateText(trip.title, language));
   const calendar = await Calendar.createCalendar({
     title,
     color: COLOR,
