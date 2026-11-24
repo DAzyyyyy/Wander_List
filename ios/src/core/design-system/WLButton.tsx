@@ -10,10 +10,11 @@ export type WLButtonProps = {
   onPress?: () => void;
   variant?: WLButtonVariant;
   disabled?: boolean;
+  compact?: boolean;
   style?: StyleProp<ViewStyle>;
 };
 
-export function WLButton({ label, onPress, variant = 'primary', disabled, style }: WLButtonProps) {
+export function WLButton({ label, onPress, variant = 'primary', disabled, compact, style }: WLButtonProps) {
   const feedback = usePressFeedback();
   return (
     <Pressable
@@ -31,12 +32,20 @@ export function WLButton({ label, onPress, variant = 'primary', disabled, style 
       {({ pressed }) => (
         <Animated.View style={[
           styles.base,
+          compact && styles.compact,
           variantStyles[variant],
           disabled && styles.disabled,
           pressed && !disabled && (variant === 'primary' ? styles.primaryPressed : styles.pressedOverlay),
           feedback.animatedStyle,
         ]}>
-          <Text style={[styles.label, labelVariantStyles[variant]]}>{label}</Text>
+          <Text
+            style={[styles.label, labelVariantStyles[variant]]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.78}
+          >
+            {label}
+          </Text>
         </Animated.View>
       )}
     </Pressable>
@@ -55,6 +64,7 @@ const styles = StyleSheet.create({
   disabled: {
     opacity: 0.4,
   },
+  compact: { paddingHorizontal: space.sm },
   primaryPressed: {
     backgroundColor: colors.primaryPressed,
   },
