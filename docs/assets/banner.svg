@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-label="Wander List — 懂你旅行节奏的 AI 行程 Agent">
+  <defs>
+    <linearGradient id="slate" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7D909F"/>
+      <stop offset="1" stop-color="#5B6F80"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8EABB8"/>
+      <stop offset="1" stop-color="#4E6D7E"/>
+    </linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#D8E7E9"/>
+      <stop offset="1" stop-color="#7894A1"/>
+    </linearGradient>
+    <radialGradient id="wash" cx="0.82" cy="0.35" r="0.55">
+      <stop offset="0" stop-color="#E2E8ED" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#F6F1E9" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1280" height="400" rx="24" fill="#F6F1E9"/>
+  <rect width="1280" height="400" rx="24" fill="url(#wash)"/>
+
+  <!-- 远山（水墨） -->
+  <path d="M640 400 C760 300 820 250 900 270 C980 290 1010 210 1090 200 C1170 190 1220 250 1280 240 L1280 400 Z" fill="#E3DCCF" opacity="0.8"/>
+  <path d="M700 400 C820 330 900 320 980 335 C1060 350 1120 300 1200 305 C1240 308 1265 320 1280 330 L1280 400 Z" fill="#D5D9D8" opacity="0.75"/>
+
+  <!-- 一天的路线：住处 → 景点 → 午餐 → 景点 → 晚餐 -->
+  <g fill="none" stroke="#5B6F80" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 12">
+    <path d="M760 300 C800 230 850 190 905 175 C960 160 990 120 1040 110 C1100 98 1130 150 1170 175"/>
+  </g>
+  <g font-family="-apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif" font-size="15" fill="#2A2F36">
+    <circle cx="760" cy="300" r="12" fill="#FCFAF6" stroke="#5B6F80" stroke-width="3"/>
+    <text x="780" y="318">住处 09:00</text>
+
+    <circle cx="905" cy="175" r="10" fill="url(#slate)"/>
+    <text x="852" y="210">景点 09:13</text>
+
+    <circle cx="1040" cy="110" r="10" fill="#D9A441"/>
+    <text x="992" y="88">午餐 11:00</text>
+
+    <circle cx="1170" cy="175" r="10" fill="url(#slate)"/>
+    <text x="1118" y="210">景点 12:19</text>
+  </g>
+
+  <!-- 文字 -->
+  <g font-family="-apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif">
+    <!-- 和 App 里的 BrandMark（ios/src/features/brand/BrandMark.tsx）同一个标志 -->
+    <g transform="translate(78 84) scale(1.4)">
+      <path d="M4 36 17.5 13a3 3 0 0 1 5 0L36 36Z" fill="url(#back)"/>
+      <path d="M14 36 28.5 18a2.7 2.7 0 0 1 4.2.2L44 36Z" fill="url(#front)"/>
+      <path d="M5 37c8-4 13-3 19 0 6 3 12 3 19-1" fill="none" stroke="#F7F1E8" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="39" cy="12" r="4" fill="#C4604C"/>
+      <circle cx="37.8" cy="10.8" r="1.2" fill="#F7D7CF" opacity=".9"/>
+    </g>
+    <text x="164" y="137" font-size="54" font-weight="700" fill="#2A2F36" letter-spacing="-1">Wander List</text>
+
+    <text x="82" y="210" font-size="34" font-weight="600" fill="#2A2F36">懂你旅行节奏的 AI 行程 Agent</text>
+    <text x="82" y="256" font-size="21" fill="#6D7076">真实地点 · 算得通的时间表 · 一句话改行程 · 同行 AA 一键平账</text>
+
+    <rect x="82" y="296" width="296" height="40" rx="20" fill="#FCFAF6" stroke="#E3DCCF"/>
+    <text x="102" y="322" font-size="16" fill="#5B6F80">支付宝 × 腾讯 AI 创意大赛参赛作品</text>
+  </g>
+</svg>
