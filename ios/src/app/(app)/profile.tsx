@@ -1,7 +1,6 @@
 // 个人资料（按低保真）：用户名 / 设置 / 修改偏好选项 / 每日记账提醒时间 / 收款方式备注。
 // 偏好（节奏、兴趣、住宿、忌口）在二级页 /preferences 改；其余卡片就地修改、就地保存。
 import Ionicons from '@expo/vector-icons/Ionicons';
-import * as ImagePicker from 'expo-image-picker';
 import {
   useRouter } from 'expo-router';
 import { useRef,
@@ -93,6 +92,9 @@ function AvatarCard({ profile, userId, save }: { profile: Profile; userId: strin
   const chooseAvatar = async () => {
     if (uploading) return;
     try {
+      // Expo Router 会预加载路由模块。延迟载入原生 ImagePicker，避免旧的
+      // development build 因为还没编进该模块而在 App 启动时直接崩溃。
+      const ImagePicker = await import('expo-image-picker');
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
         Alert.alert('需要相册权限', '请在系统设置中允许 Wander List 访问照片后再试。');
@@ -110,7 +112,13 @@ function AvatarCard({ profile, userId, save }: { profile: Profile; userId: strin
       const avatarUrl = await uploadAvatar(userId, result.assets[0]);
       if (!(await save({ avatar_url: avatarUrl }))) throw new Error('保存头像失败');
     } catch (e) {
-      Alert.alert('头像上传失败', e instanceof Error ? e.message : '检查网络后再试一次');
+      const message = e instanceof Error ? e.message : String(e);
+      Alert.alert(
+        '头像上传失败',
+        message.includes('ExponentImagePicker')
+          ? '当前测试版还没有头像原生模块，请安装最新的 development build 后再试。'
+          : message || '检查网络后再试一次',
+      );
     } finally {
       setUploading(false);
     }

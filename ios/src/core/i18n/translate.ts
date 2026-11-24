@@ -38,6 +38,7 @@ const MANUAL_TRANSLATIONS: Record<string, string> = {
   '需要相册权限': 'Photo access required',
   '请在系统设置中允许 Wander List 访问照片后再试。': 'Allow Wander List to access your photos in Settings, then try again.',
   '头像上传失败': 'Profile photo upload failed',
+  '当前测试版还没有头像原生模块，请安装最新的 development build 后再试。': 'This test build does not include the native photo module yet. Install the latest development build and try again.',
   '图片不能超过 5 MB': 'The image must be under 5 MB',
   '读取图片失败': 'Could not read the image',
   '检查网络后再试一次': 'Check your connection and try again',
