@@ -34,7 +34,6 @@
 ## 目录
 
 - [为什么做这个](#为什么做这个)
-- [产品截图](#产品截图)
 - [功能](#功能)
 - [Agent 是怎么工作的](#agent-是怎么工作的)
 - [评估](#评估)
@@ -55,25 +54,6 @@
 3. **路上的账没人管。** 四个人出去玩，谁付了什么、最后谁该给谁多少钱，回来还要再对一次账。
 
 Wander List 的做法是：**LLM 负责理解和挑选，确定性算法负责求解。** 地点只从地图服务里来，时间表由排期算法保证可行，修改只动受影响的那一段，记账和结算在同一个 App 里闭环。
-
-## 产品截图
-
-<!--
-截图放在 docs/assets/screenshots/，文件名和下面一致（竖屏 iPhone 截图，宽度 ≥ 800px）。
--->
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/assets/screenshots/new-trip.png" width="200"><br><sub>输入目的地、日期、预算</sub></td>
-    <td align="center"><img src="docs/assets/screenshots/itinerary.png" width="200"><br><sub>逐日行程卡片</sub></td>
-    <td align="center"><img src="docs/assets/screenshots/chat.png" width="200"><br><sub>一句话改行程</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/assets/screenshots/map.png" width="200"><br><sub>每日路线地图</sub></td>
-    <td align="center"><img src="docs/assets/screenshots/compare.png" width="200"><br><sub>机票 / 火车 / 酒店与已验证预算</sub></td>
-    <td align="center"><img src="docs/assets/screenshots/settlement.png" width="200"><br><sub>AA 结算与消费构成</sub></td>
-  </tr>
-</table>
 
 ## 功能
 

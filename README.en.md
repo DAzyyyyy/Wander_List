@@ -41,21 +41,6 @@ Planning a trip with a general-purpose chatbot breaks in three ways:
 
 Our approach: **the LLM understands and chooses; deterministic code solves.** Places only come from map providers, the schedule is guaranteed feasible by a solver, edits touch only what they affect, and expenses settle inside the same app.
 
-## Screenshots
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/assets/screenshots/new-trip.png" width="200"><br><sub>Destination, dates, budget</sub></td>
-    <td align="center"><img src="docs/assets/screenshots/itinerary.png" width="200"><br><sub>Day-by-day itinerary</sub></td>
-    <td align="center"><img src="docs/assets/screenshots/chat.png" width="200"><br><sub>Edit by chatting</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/assets/screenshots/map.png" width="200"><br><sub>Daily route map</sub></td>
-    <td align="center"><img src="docs/assets/screenshots/compare.png" width="200"><br><sub>Flights / rail / hotels & verified budget</sub></td>
-    <td align="center"><img src="docs/assets/screenshots/settlement.png" width="200"><br><sub>Split bills & spending breakdown</sub></td>
-  </tr>
-</table>
-
 ## Features
 
 ### Before the trip: a plan you can actually follow
