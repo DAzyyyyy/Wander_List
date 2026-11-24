@@ -29,7 +29,8 @@ export async function loadDestinationCover(trip: Trip): Promise<PhotoSource | nu
     return photo;
   } catch (error) {
     console.warn('load destination landmark failed', error);
-    cache.set(trip.id, null);
+    // Do not cache transient Provider/network failures. Pull-to-refresh or returning
+    // to Home should retry instead of keeping only the fallback illustration for the session.
     return null;
   }
 }

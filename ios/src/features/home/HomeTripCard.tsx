@@ -13,6 +13,7 @@ import { tripStatusLabel, tripSubtitle } from '@/features/home/formatTrip';
 import { localDateKey, tripPeriod } from '@/features/home/tripTimeline';
 import type { PhotoSource } from '@/features/itinerary/photo';
 import { Text } from '@/core/i18n/native';
+import { DestinationFallbackCover } from './DestinationFallbackCover';
 
 export function HomeTripCard({ trip, photo }: { trip: Trip; photo: PhotoSource | null }) {
   const router = useRouter();
@@ -23,7 +24,7 @@ export function HomeTripCard({ trip, photo }: { trip: Trip; photo: PhotoSource |
   return (
     <View style={styles.card}>
       <View style={styles.cover}>
-        <Text style={styles.coverEmoji}>🏞️</Text>
+        <DestinationFallbackCover city={trip.destination_city} market={trip.market} />
         {showPhoto ? (
           <Image
             source={{ uri: photo.uri, headers: photo.headers }}
@@ -49,11 +50,13 @@ export function HomeTripCard({ trip, photo }: { trip: Trip; photo: PhotoSource |
         <View style={styles.actions}>
           <WLButton
             label="打开行程"
+            compact
             onPress={() => router.push(`/trips/${trip.id}/itinerary` as Href)}
             style={styles.action}
           />
           <WLButton
             label="机票 / 酒店"
+            compact
             variant="secondary"
             onPress={() => router.push(`/trips/${trip.id}/compare` as Href)}
             style={styles.action}
@@ -83,7 +86,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  coverEmoji: { fontSize: 36 },
   coverImage: { ...StyleSheet.absoluteFill },
   body: { flex: 1, gap: space.xs, paddingVertical: space.xs, paddingRight: space.xs },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
