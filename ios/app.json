@@ -44,6 +44,13 @@
       "expo-sqlite",
       "expo-notifications",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Wander List 需要访问相册，才能让你选择并上传个人头像。",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-calendar",
         {
           "calendarPermission": "Wander List 需要访问日历，才能把行程导出为独立日历，并在你想删除时一键清除。"

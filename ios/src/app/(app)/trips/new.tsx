@@ -15,6 +15,7 @@ import { colors, radius, space, typography, WLButton, WLTag } from '@/core/desig
 import type { LodgingPref, Market } from '@/core/models';
 import { ApiError } from '@/core/network/apiClient';
 import { useAuth } from '@/features/auth/AuthProvider';
+import { communityTripById } from '@/features/community/recommendations';
 import { LodgingPicker, PrefSection } from '@/features/onboarding/pickers';
 import { PageHeader } from '@/features/profile/PageHeader';
 import { formatYuan, perPersonPerDay, suggestedBudget } from '@/features/trips/budget';
@@ -26,6 +27,7 @@ import { DestinationField, type DestinationValue } from '@/features/trips/Destin
 import { startGeneration } from '@/features/trips/generate';
 import { Stepper } from '@/features/trips/Stepper';
 import { Text, TextInput } from '@/core/i18n/native';
+import { useI18n } from '@/core/i18n';
 
 const MAX_DAYS = 14;
 const MAX_PARTY = 20;
@@ -37,15 +39,20 @@ function errorText(e: unknown, fallback: string): string {
 
 export default function NewTripScreen() {
   const router = useRouter();
-  const { market: marketParam } = useLocalSearchParams<{ market?: string }>();
+  const { market: marketParam, reference: referenceParam } = useLocalSearchParams<{ market?: string; reference?: string }>();
   const market: Market = marketParam === 'overseas' ? 'overseas' : 'domestic';
   const { profile } = useAuth();
+  const { language } = useI18n();
+  const reference = communityTripById(referenceParam);
 
-  const [dest, setDest] = useState<DestinationValue>({ city: '', country: market === 'domestic' ? 'CN' : null });
+  const [dest, setDest] = useState<DestinationValue>({
+    city: reference ? (language === 'zh' ? reference.cityZh : reference.cityEn) : '',
+    country: market === 'domestic' ? 'CN' : null,
+  });
   const [manualCountry, setManualCountry] = useState(''); // 国外城市对不上清单时手填
   const [range, setRange] = useState<DateRange>(() => {
     const start = addDays(todayISO(), 7);
-    return { start, end: addDays(start, 2) };
+    return { start, end: addDays(start, (reference?.duration ?? 3) - 1) };
   });
   const [party, setParty] = useState(1);
   // 没动过滑杆前，预算跟着人数 × 天数走建议值；动过之后就听用户的
@@ -103,7 +110,11 @@ export default function NewTripScreen() {
     }
 
     try {
-      const run = await startGeneration(tripId, false, note.trim() || undefined);
+      const referencePrompt = reference
+        ? `参考社群路线「${reference.cityZh} ${reference.duration}日」：${reference.days.map((day) => day.stopsZh.join('、')).join('；')}`
+        : '';
+      const generationNote = [referencePrompt, note.trim()].filter(Boolean).join('。');
+      const run = await startGeneration(tripId, false, generationNote || undefined);
       router.replace({ pathname: '/trips/[tripId]/generating', params: { tripId, runId: run.run_id } });
     } catch (e) {
       console.warn('startGeneration failed', e);
@@ -125,6 +136,19 @@ export default function NewTripScreen() {
           keyboardShouldPersistTaps="handled"
           pointerEvents={locked ? 'none' : 'auto'}
         >
+          {reference ? (
+            <View style={styles.referenceCard}>
+              <View style={styles.referenceIcon}>
+                <Text style={styles.referenceEmoji}>✨</Text>
+              </View>
+              <View style={styles.flex}>
+                <Text style={styles.referenceTitle}>{language === 'zh' ? '正在参考社群路线' : 'Using a community route'}</Text>
+                <Text style={styles.referenceBody}>
+                  {language === 'zh' ? reference.cityZh : reference.cityEn} · {reference.duration} {language === 'zh' ? '天' : 'days'}
+                </Text>
+              </View>
+            </View>
+          ) : null}
           <PrefSection title="去哪儿">
             <DestinationField market={market} value={dest} onChange={setDest} />
             {needsManualCountry ? (
@@ -207,6 +231,11 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   flex: { flex: 1 },
   content: { padding: space.md, gap: space.lg, paddingBottom: space.xl },
+  referenceCard: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: colors.dangerSoft, borderWidth: 1, borderColor: '#E8C5BB' },
+  referenceIcon: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  referenceEmoji: { fontSize: 18 },
+  referenceTitle: { ...typography.body, color: colors.ink, fontWeight: '700' },
+  referenceBody: { ...typography.caption, color: colors.inkSecondary },
   field: { gap: space.sm },
   hint: { ...typography.caption, color: colors.inkTertiary },
   muted: { color: colors.inkTertiary },

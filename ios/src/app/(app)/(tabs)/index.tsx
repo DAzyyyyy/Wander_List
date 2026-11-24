@@ -4,7 +4,8 @@ import {
   Link,
   useRouter,
   type Href } from 'expo-router';
-import { Pressable,
+import { Image,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -56,7 +57,11 @@ export default function HomeScreen() {
             onPress={() => router.push('/profile')}
             style={({ pressed }) => [styles.profileButton, pressed && styles.pressed]}
           >
-            <Ionicons name="person" size={20} color={colors.primary} />
+            {profile?.avatar_url ? (
+              <Image source={{ uri: profile.avatar_url }} style={styles.profileImage} />
+            ) : (
+              <Ionicons name="person" size={20} color={colors.primary} />
+            )}
           </Pressable>
         </View>
 
@@ -135,7 +140,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
+  profileImage: { width: '100%', height: '100%' },
   pressed: { opacity: 0.7 },
   hero: {
     overflow: 'hidden',
