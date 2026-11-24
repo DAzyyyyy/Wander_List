@@ -305,7 +305,7 @@ Wander_List/
 | A · App 主程 | [@JulianaQin](https://github.com/JulianaQin) | App 框架与核心层、设计系统、行程卡片、地图、榜单、日历导出、离线缓存 |
 | B · 后端与数据 | [@TracyWang0904](https://github.com/TracyWang0904) | Supabase 表结构与 RLS、FastAPI 后端、双市场 Provider（高德 / Google / 机票 / 酒店） |
 | C · AI Agent | [@jocelynyang-403](https://github.com/jocelynyang-403) | LangGraph 生成流程、排期求解、单点修改与 AI 对话、多模型路由、评估体系 |
-| D · 记账与比价（队长） | [@DAzyyyyy](https://github.com/DAzyyyyy) | 记账与最少转账结算、比价与已验证预算、收藏、中英双语、体验打磨 |
+| D · 记账与比价（队长） | [@DAzyyyyy](https://github.com/DAzyyyyy) | 记账与最少转账结算、比价与已验证预算、中英双语、体验打磨/后期测试与优化、机票/火车票/酒店链接 |
 
 ## 路线图与已知限制
 
