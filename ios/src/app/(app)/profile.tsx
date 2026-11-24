@@ -1,12 +1,15 @@
 // 个人资料（按低保真）：用户名 / 设置 / 修改偏好选项 / 每日记账提醒时间 / 收款方式备注。
 // 偏好（节奏、兴趣、住宿、忌口）在二级页 /preferences 改；其余卡片就地修改、就地保存。
 import Ionicons from '@expo/vector-icons/Ionicons';
+import * as ImagePicker from 'expo-image-picker';
 import {
   useRouter } from 'expo-router';
 import { useRef,
   useState,
   type ReactNode } from 'react';
-import { KeyboardAvoidingView,
+import { ActivityIndicator,
+  Image,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -22,7 +25,8 @@ import { INTEREST_OPTIONS, PACE_OPTIONS } from '@/features/onboarding/options';
 import { TimeStepper } from '@/features/profile/TimeStepper';
 import { toHHMM } from '@/features/profile/updateProfile';
 import { useSaveProfile } from '@/features/profile/useSaveProfile';
-import { Text, TextInput } from '@/core/i18n/native';
+import { uploadAvatar } from '@/features/profile/avatar';
+import { Alert, Text, TextInput } from '@/core/i18n/native';
 
 export default function ProfileScreen() {
   const { session, profile } = useAuth();
@@ -49,6 +53,8 @@ export default function ProfileScreen() {
           </View>
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
+
+          <AvatarCard profile={profile} userId={session.user.id} save={save} />
 
           <NameCard profile={profile} email={session.user.email} save={save} />
 
@@ -80,6 +86,63 @@ export default function ProfileScreen() {
 }
 
 type Save = ReturnType<typeof useSaveProfile>['save'];
+
+function AvatarCard({ profile, userId, save }: { profile: Profile; userId: string; save: Save }) {
+  const [uploading, setUploading] = useState(false);
+
+  const chooseAvatar = async () => {
+    if (uploading) return;
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('需要相册权限', '请在系统设置中允许 Wander List 访问照片后再试。');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+      if (result.canceled || !result.assets[0]) return;
+
+      setUploading(true);
+      const avatarUrl = await uploadAvatar(userId, result.assets[0]);
+      if (!(await save({ avatar_url: avatarUrl }))) throw new Error('保存头像失败');
+    } catch (e) {
+      Alert.alert('头像上传失败', e instanceof Error ? e.message : '检查网络后再试一次');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <View style={styles.avatarSection}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="更换头像"
+        onPress={chooseAvatar}
+        style={({ pressed }) => [styles.avatarButton, pressed && styles.pressed]}
+      >
+        {profile.avatar_url ? (
+          <Image source={{ uri: profile.avatar_url }} style={styles.avatarImage} />
+        ) : (
+          <View style={styles.avatarPlaceholder}>
+            <Ionicons name="person" size={44} color={colors.primary} />
+          </View>
+        )}
+        <View style={styles.avatarBadge}>
+          {uploading ? (
+            <ActivityIndicator size="small" color={colors.white} />
+          ) : (
+            <Ionicons name="camera" size={17} color={colors.white} />
+          )}
+        </View>
+      </Pressable>
+      <Text style={styles.avatarHint}>{uploading ? '正在上传…' : '点击更换头像'}</Text>
+    </View>
+  );
+}
 
 /** 「刚刚好 · 美食、历史」 */
 function preferenceSummary(profile: Profile): string {
@@ -273,6 +336,33 @@ const styles = StyleSheet.create({
   },
   pressed: { opacity: 0.7 },
   error: { ...typography.caption, color: colors.danger },
+  avatarSection: { alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
+  avatarButton: { width: 104, height: 104 },
+  avatarImage: { width: 104, height: 104, borderRadius: 52, borderWidth: 3, borderColor: colors.surface },
+  avatarPlaceholder: {
+    width: 104,
+    height: 104,
+    borderRadius: 52,
+    backgroundColor: colors.primarySoft,
+    borderWidth: 3,
+    borderColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: 2,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.danger,
+    borderWidth: 3,
+    borderColor: colors.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarHint: { ...typography.caption, color: colors.inkSecondary },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,

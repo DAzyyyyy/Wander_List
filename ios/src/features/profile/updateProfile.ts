@@ -6,6 +6,7 @@ import { supabase } from '@/core/supabase/client';
 export type ProfilePatch = Partial<
   Pick<
     Profile,
+    | 'avatar_url'
     | 'display_name'
     | 'pace'
     | 'interests'

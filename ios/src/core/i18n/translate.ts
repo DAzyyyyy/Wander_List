@@ -31,6 +31,17 @@ const MANUAL_TRANSLATIONS: Record<string, string> = {
   '所有同行人都已确认，结算结果已经生成': 'Everyone has confirmed. The final settlement is ready.',
   '预订链接': 'Booking link',
   '导航': 'Navigate',
+  '社群': 'Community',
+  '更换头像': 'Change profile photo',
+  '点击更换头像': 'Tap to change photo',
+  '正在上传…': 'Uploading…',
+  '需要相册权限': 'Photo access required',
+  '请在系统设置中允许 Wander List 访问照片后再试。': 'Allow Wander List to access your photos in Settings, then try again.',
+  '头像上传失败': 'Profile photo upload failed',
+  '图片不能超过 5 MB': 'The image must be under 5 MB',
+  '读取图片失败': 'Could not read the image',
+  '检查网络后再试一次': 'Check your connection and try again',
+  '保存头像失败': 'Could not save profile photo',
   '（已设置提前 2 天提醒）': ' (2-day reminder set)',
 };
 

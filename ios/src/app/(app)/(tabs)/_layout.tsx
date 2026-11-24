@@ -1,4 +1,4 @@
-// 底部导航栏：首页 / 行程 / 收藏。
+// 底部导航栏：首页 / 行程 / 社群 / 收藏。
 // 行程详情、地图、记账等页面在外层 Stack 上，push 进去会整页盖住 tab 栏。
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Tabs } from 'expo-router';
@@ -74,6 +74,7 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="index" options={{ title: t('首页'), tabBarIcon: icon('home', 'home-outline') }} />
       <Tabs.Screen name="trips" options={{ title: t('行程'), tabBarIcon: icon('briefcase', 'briefcase-outline') }} />
+      <Tabs.Screen name="community" options={{ title: t('社群'), tabBarIcon: icon('people', 'people-outline') }} />
       <Tabs.Screen name="favorites" options={{ title: t('收藏'), tabBarIcon: icon('heart', 'heart-outline') }} />
     </Tabs>
   );
