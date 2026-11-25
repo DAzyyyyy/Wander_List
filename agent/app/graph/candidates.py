@@ -47,6 +47,9 @@ INTEREST_KEYWORDS: dict[str, tuple[str, str]] = {
     "nightlife": ("夜景", "night view"),
     "food": ("美食街", "food street"),
 }
+# 购物按分类搜。高德的「购物服务」不带关键词会搜到便利店、超市（没评分按 4.0 算，还会被兴趣加权），
+# 带上「购物中心」才是商场；Google 的 shopping_mall 类型本身就是商场
+AMAP_SHOPPING_KEYWORD = "购物中心"
 # 关键词搜索不限分类：高德的博物馆是「科教文化」(14xxxx) 不是「风景名胜」(11xxxx)，
 # 按 attraction 过滤会把博物馆搜丢。B 的 Provider 遇到不认识的 category 不加类型过滤，
 # 返回后再按 POI.category 筛。
@@ -303,11 +306,20 @@ def _filler_jobs(ctx: TripContext, provider_name: str, city: str) -> list[tuple]
         jobs = [(city, "attraction", None, limit, None)]  # Google 不带关键词本身就是热门景点
     for interest in dict.fromkeys(ctx.interests):  # 去重且保持顺序
         if interest == "shopping":
-            jobs.append((city, "shopping", None, INTEREST_LIMIT, interest))
+            jobs.append(_shopping_job(provider_name, city))
         elif interest in INTEREST_KEYWORDS:
             zh, en = INTEREST_KEYWORDS[interest]
             jobs.append((city, ANY_CATEGORY, en if use_en else zh, INTEREST_LIMIT, interest))
     return jobs
+
+
+def _shopping_job(provider_name: str, city: str) -> tuple:
+    keyword = AMAP_SHOPPING_KEYWORD if provider_name == "amap" else None
+    return (city, "shopping", keyword, INTEREST_LIMIT, "shopping")
+
+
+def _is_shopping(p: ProviderPOI, tags: list[str]) -> bool:
+    return p.category == "shopping" or "shopping" in tags
 
 
 async def fetch_candidates(
@@ -362,6 +374,24 @@ async def fetch_candidates(
                 resolved += 1
         pick_meta["resolved"] = resolved
         meta["picks"] = pick_meta
+
+    # 选了「购物」，LLM 推荐够数但里面一个商场 / 商业街都没有：单独按购物分类搜一次。
+    # nodes.cluster_by_geo（#99）只在候选里有购物类时才能保证排一站，而 LLM 推荐够数时第 3 步不跑。
+    # 平时 LLM 会推荐商圈，这次搜索不会发生，不多花调用
+    if (
+        "shopping" in ctx.interests
+        and len(merged) >= slots
+        and not any(_is_shopping(p, tags) for p, tags in merged.values())
+    ):
+        before = len(merged)
+        for r in await _gather_searches(provider, [_shopping_job(provider_name, search_city)]):
+            if isinstance(r, BaseException):
+                log.warning("shopping_search_failed: %r", r)
+                continue
+            tag, pois = r
+            for p in pois:
+                add(p, [tag])
+        meta["shopping_search"] = len(merged) - before
 
     # 3：不够排满行程时补位（LLM 不可用时就是唯一来源）
     if len(merged) < slots:

@@ -36,7 +36,13 @@ from app.graph.nodes import (
     priority,
     travel_min,
 )
-from app.graph.persist import MEAL_TITLE, meal_kind, restaurant_meal_values
+from app.graph.persist import (
+    ARRIVE_PREFIX,
+    LEAVE_PREFIX,
+    MEAL_TITLE,
+    meal_kind,
+    restaurant_meal_values,
+)
 
 REPLACE_TRIES = 10  # 最多试 10 个候选，控制在 P50 < 3s 内
 
@@ -125,10 +131,8 @@ def locked_pins(rows: list[dict]) -> dict[str, tuple[int, int]]:
 
 
 # ---- 某一天只有半天（AI 对话「第一天 3 点才到」「最后一天 4 点去机场」） --------------
-# 记成这一天的一张交通卡（kind = transit），排期读它决定这一天从几点排到几点，之后再改这天也不会排回上午
-
-ARRIVE_PREFIX = "抵达"
-LEAVE_PREFIX = "离开"
+# 记成这一天的一张交通卡（kind = transit），排期读它决定这一天从几点排到几点，之后再改这天也不会排回上午。
+# 生成时 trips 填了到达 / 离开时间，也会写同样的卡（persist._window_cards）。ARRIVE_PREFIX / LEAVE_PREFIX 在 persist
 
 
 def window_row(rows: list[dict], prefix: str) -> dict | None:

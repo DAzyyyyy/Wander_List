@@ -292,3 +292,60 @@ def test_llm_asked_for_twice_the_slots():
     llm = FakeLLM({"attractions": []})
     run(fetch_candidates(FakeProvider({}), "amap", ctx(days=3, pace="balanced"), llm))
     assert json.loads(llm.messages[1]["content"])["count"] == 18  # 3 天 × 3 个 × 2
+
+
+# ---- 选了「购物」：LLM 推荐里没有商场时单独搜一次（第二批任务 3，配合 #99） --------------
+
+
+def _picks(names, tags=()):
+    return FakeLLM({"attractions": [{"name": n, "tags": list(tags)} for n in names]})
+
+
+def test_shopping_search_when_llm_recommends_no_mall():
+    names = [f"景点{i}" for i in range(4)]
+    provider = FakeProvider(
+        {
+            **{n: [ppoi(n)] for n in names},
+            "购物中心": [ppoi("mall", category="shopping", rating=4.4)],
+            None: [ppoi("seven-eleven", category="shopping")],  # 不带关键词会搜到便利店
+        }
+    )
+    c = ctx(days=1, pace="chill", interests=["shopping"])  # 2 个坑位，LLM 核实了 4 个
+    out, meta = run(fetch_candidates(provider, "amap", c, _picks(names)))
+    assert ("成都", "shopping", "购物中心", 10) in provider.calls
+    assert "mall" in [p.poi_id for p in out] and "seven-eleven" not in [p.poi_id for p in out]
+    assert meta["shopping_search"] == 1
+    assert "filler" not in meta
+
+
+def test_no_extra_search_when_llm_already_has_shopping():
+    names = ["太古里", "景点1", "景点2"]
+    provider = FakeProvider({n: [ppoi(n)] for n in names})
+    llm = FakeLLM(
+        {
+            "attractions": [
+                {"name": "太古里", "tags": ["shopping"]},  # 高德把商圈判成景点，靠 LLM 的 tag 认
+                {"name": "景点1", "tags": []},
+                {"name": "景点2", "tags": []},
+            ]
+        }
+    )
+    c = ctx(days=1, pace="chill", interests=["shopping"])
+    _, meta = run(fetch_candidates(provider, "amap", c, llm))
+    assert not any(call[1] == "shopping" for call in provider.calls)
+    assert "shopping_search" not in meta
+
+
+def test_no_shopping_search_without_shopping_interest():
+    names = [f"景点{i}" for i in range(4)]
+    provider = FakeProvider({n: [ppoi(n)] for n in names})
+    c = ctx(days=1, pace="chill", interests=["history"])
+    run(fetch_candidates(provider, "amap", c, _picks(names)))
+    assert not any(call[1] == "shopping" for call in provider.calls)
+
+
+def test_amap_filler_searches_malls_not_any_shop():
+    provider = FakeProvider({})
+    run(fetch_candidates(provider, "amap", ctx(interests=["shopping"]), FakeLLM(fail=True)))
+    assert ("成都", "shopping", "购物中心", 10) in provider.calls
+    assert not any(call[1] == "shopping" and call[2] is None for call in provider.calls)

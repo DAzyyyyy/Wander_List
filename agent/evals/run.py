@@ -28,7 +28,15 @@ from pathlib import Path
 import yaml
 
 from app.graph.candidates import build_raw_provider, provider_name_for_trip
-from app.graph.models import DayPlan, Plan, TripContext, load_fixture, to_min
+from app.graph.models import (
+    MEAL_PACE_TARGETS,
+    DayPlan,
+    MealWindows,
+    Plan,
+    TripContext,
+    load_fixture,
+    meal_windows,
+)
 from app.graph.persist import PlanningError
 from app.graph.pipeline import generate
 from app.graph.workflow import Deps, run_plan_graph
@@ -37,13 +45,10 @@ from app.llm.router import LLMRouter, tiers_from_env
 EVALS_DIR = Path(__file__).resolve().parent
 FIXTURE_FOR_CITY = {"成都": "chengdu"}
 
-LUNCH = (to_min("11:30"), to_min("13:00"))
-DINNER = (to_min("17:30"), to_min("19:30"))
-
 
 def day_wait_min(day: DayPlan, ctx: TripContext) -> int:
     """到达后等开门的分钟数。到达时间 = 上一站结束（中间吃了饭就算饭后）+ 通勤。"""
-    t = to_min(ctx.daily_start)
+    t = ctx.window(day.day_index)[0]  # 首尾日按到达 / 离开时间
     wait = 0
     for it in day.items:
         for _, ms, me in day.meals:
@@ -55,15 +60,23 @@ def day_wait_min(day: DayPlan, ctx: TripContext) -> int:
     return wait
 
 
-def day_missed_meals(day: DayPlan) -> int:
-    """行程覆盖整个饭点窗口（开始早于窗口、结束晚于窗口）却没有安排这顿饭。"""
+def day_missed_meals(day: DayPlan, mw: MealWindows | None = None) -> int:
+    """行程覆盖整个饭点窗口（开始早于窗口、结束晚于窗口）却没有安排这顿饭。
+
+    窗口按这次行程的饭点偏好（ctx.meals，默认随缘 11:30–13:00 / 17:30–19:30）；用户关掉的那顿不算漏。
+    """
+    mw = mw or MealWindows()
     if not day.items:
         return 0
     first, last = day.items[0].start_min, day.items[-1].end_min
     kinds = {k for k, _, _ in day.meals}
     missed = 0
-    for kind, (ws, we) in (("lunch", LUNCH), ("dinner", DINNER)):
-        if first < ws and last > we and kind not in kinds:
+    windows = (
+        ("lunch", mw.lunch, mw.lunch_earliest, mw.lunch_latest),
+        ("dinner", mw.dinner, mw.dinner_earliest, mw.dinner_latest),
+    )
+    for kind, wanted, ws, we in windows:
+        if wanted and first < ws and last > we and kind not in kinds:
             missed += 1
     return missed
 
@@ -82,7 +95,7 @@ def git_sha() -> str:
         return "unknown"
 
 
-async def run_case(case: dict, llm: LLMRouter | None) -> dict:
+async def run_case(case: dict, llm: LLMRouter | None, meal_pace: str | None = None) -> dict:
     pois, meta = load_fixture(FIXTURE_FOR_CITY[case["city"]])
     base = meta["default_base"]
     ctx = TripContext(
@@ -95,6 +108,9 @@ async def run_case(case: dict, llm: LLMRouter | None) -> dict:
         base_lng=base["lng"],
         daily_start=case.get("daily_start", "09:00"),
         daily_end=case.get("daily_end", "21:00"),
+        arrive_at=case.get("arrive_at"),
+        leave_at=case.get("leave_at"),
+        meals=meal_windows(case.get("meal_pace", meal_pace), case.get("meals_enabled")),
     )
     t0 = time.perf_counter()
     try:
@@ -116,7 +132,7 @@ def _plan_row(case_id: str, plan: Plan, ctx: TripContext, t0: float) -> dict:
         "hard_violations": len(plan.violations),
         "fill_rate": round(placed / target, 3) if target else 0,
         "days": len(plan.days),
-        "missed_meals": sum(day_missed_meals(d) for d in plan.days),
+        "missed_meals": sum(day_missed_meals(d, ctx.meals) for d in plan.days),
         "wait_min": sum(day_wait_min(d, ctx) for d in plan.days),
         "commute_min": sum(d.total_travel_min for d in plan.days),
         "reasons_llm": reasons.get("llm", 0),
@@ -291,6 +307,7 @@ async def main_async(
     suite: str = "fixture",
     model: str | None = None,
     market: str | None = None,
+    meal_pace: str | None = None,
 ) -> dict:
     llm = llm_for(model) if use_llm else None
     if suite == "cities":
@@ -306,7 +323,7 @@ async def main_async(
         summary = summarize_cities(rows)
     else:
         cases = yaml.safe_load((EVALS_DIR / "cases.yaml").read_text(encoding="utf-8"))
-        rows = [await run_case(c, llm) for c in cases]
+        rows = [await run_case(c, llm, meal_pace) for c in cases]
         summary = summarize(rows)
     return {
         "tag": tag,
@@ -315,6 +332,7 @@ async def main_async(
         "llm": use_llm,
         "model": model or ("router" if use_llm else None),
         "market": market,
+        "meal_pace": meal_pace,
         "summary": summary,
         "cases": rows,
     }
@@ -331,9 +349,16 @@ def main() -> None:
     parser.add_argument(
         "--market", choices=["domestic", "overseas"], help="只跑国内 / 海外用例（cities）"
     )
+    parser.add_argument(
+        "--meal-pace",
+        choices=[*MEAL_PACE_TARGETS, "flexible"],
+        help="fixture 用例都按这一档饭点偏好排（默认随缘）",
+    )
     args = parser.parse_args()
 
-    result = asyncio.run(main_async(args.tag, args.llm, args.suite, args.model, args.market))
+    result = asyncio.run(
+        main_async(args.tag, args.llm, args.suite, args.model, args.market, args.meal_pace)
+    )
     out = EVALS_DIR / "results" / f"{args.tag}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")

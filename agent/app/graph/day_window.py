@@ -34,7 +34,11 @@ def apply_windows(ctx: TripContext, node_timings: dict | None) -> TripContext:
     for key, w in (nt.get(DAY_WINDOWS_KEY) or {}).items():
         if isinstance(w, dict) and str(key).isdigit():
             per_day[int(key)] = (w.get("start"), w.get("end"))
-    return replace(ctx, daily_start=start, daily_end=end, day_windows=per_day)
+    # 第一天几点到、最后一天几点走：生成时已经写成可见的「抵达 / 离开」卡，之后认卡片（day_ctx），
+    # 不再叠 trips 的字段——不然对话里改了到达时间（卡片变了）也改不动
+    return replace(
+        ctx, daily_start=start, daily_end=end, day_windows=per_day, arrive_at=None, leave_at=None
+    )
 
 
 def set_trip_window(nt: dict, start: str | None, end: str | None) -> dict:

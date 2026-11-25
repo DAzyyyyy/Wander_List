@@ -7,11 +7,21 @@ agent 和 backend 是两个 Python 包，这里先复制一份；B 的 Provider 
 from __future__ import annotations
 
 import json
-from dataclasses import MISSING, dataclass, field, fields
+from dataclasses import MISSING, dataclass, field, fields, replace
 from datetime import date
 from pathlib import Path
 
 from providers.geo import gcj02_to_wgs84
+
+
+def to_min(hhmm: str) -> int:
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def to_hhmm(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
 
 FIXTURES_DIR = Path(__file__).resolve().parents[2] / "fixtures"
 
@@ -83,6 +93,70 @@ class POI:
         return [(to_min(a), to_min(b)) for a, b in spans]
 
 
+@dataclass(frozen=True)
+class MealWindows:
+    """饭点窗口（当天的分钟数）。默认值就是「随缘」，和之前写死在 nodes.py 的常量一模一样。
+
+    - lunch_earliest–lunch_latest：理想饭点，看的是「几点从上一站出发去吃」
+    - lunch_soft_start：最早几点坐下吃（下一站会把饭点跨过去时提前吃）
+    - lunch_soft_end：被长景点拖过理想饭点，这个时间前出发还补一顿
+    - dinner_required_end：这一天的时间覆盖到这里（且 dinner_earliest 前就开始），晚饭是硬约束
+    - lunch / dinner：用户在 profiles.meals_enabled 里关掉的那顿不排
+    """
+
+    lunch_soft_start: int = 11 * 60
+    lunch_earliest: int = 11 * 60 + 30
+    lunch_latest: int = 13 * 60
+    lunch_soft_end: int = 14 * 60
+    dinner_soft_start: int = 17 * 60
+    dinner_earliest: int = 17 * 60 + 30
+    dinner_latest: int = 19 * 60 + 30
+    dinner_required_end: int = 20 * 60 + 30
+    lunch: bool = True
+    dinner: bool = True
+
+
+# profiles.meal_pace（migration 015）：早一点 / 还行 / 晚一点 → 午饭、晚饭大概几点坐下吃。
+# flexible（随缘，默认）不在这里：用 MealWindows() 的宽窗口，和之前的行为完全一样
+MEAL_PACE_TARGETS = {
+    "early": ("11:00", "17:00"),
+    "normal": ("12:30", "18:30"),
+    "late": ("14:00", "20:00"),
+}
+
+
+def meal_windows(meal_pace: str | None, meals_enabled: list[str] | None) -> MealWindows:
+    """档位 → 饭点窗口。窗口比「随缘」窄：围着目标时间前后 15–30 分钟，排期误差在一刻钟内。
+
+    晚饭硬约束跟着档位走：这一天覆盖到「目标时间 + 1 小时」就一定有晚饭
+    （「晚一点」= 20:00–21:00，正好压到默认的 21:00 结束；用随缘的 20:30 会永远不强制）。
+    meals_enabled 为空（字段还没有 / 老数据）= 午饭晚饭都排；早饭比赛前不排，忽略。
+    """
+    mw = MealWindows()
+    target = MEAL_PACE_TARGETS.get(meal_pace or "")
+    if target is not None:
+        lunch, dinner = (to_min(t) for t in target)
+        mw = MealWindows(
+            lunch_soft_start=lunch - 30,
+            lunch_earliest=lunch,
+            lunch_latest=lunch + 45,
+            lunch_soft_end=lunch + 90,
+            dinner_soft_start=dinner - 30,
+            dinner_earliest=dinner,
+            dinner_latest=dinner + 45,
+            dinner_required_end=dinner + 60,
+        )
+    if meals_enabled is not None:
+        mw = replace(mw, lunch="lunch" in meals_enabled, dinner="dinner" in meals_enabled)
+    return mw
+
+
+# 第一天落地后多久开始玩（放行李、进市区），最后一天提前多久结束（去机场 / 车站）。
+# 和 AI 对话 prompt（itinerary_chat v3 第 3 条）同一个口径
+ARRIVAL_BUFFER_MIN = 60
+DEPARTURE_BUFFER_MIN = 90
+
+
 @dataclass
 class TripContext:
     trip_id: str | None
@@ -97,10 +171,47 @@ class TripContext:
     daily_end: str = "21:00"
     # replan / 对话用：某几天单独收窄的时间范围 {第几天(1 起): (最早开始, 最晚结束)}，见 day_window.py
     day_windows: dict[int, tuple[str | None, str | None]] = field(default_factory=dict)
+    # trips.inbound_arrival_time / outbound_departure_time（migration 015）：第一天几点到、最后一天几点走。
+    # 只有生成时用；生成会写可见的「抵达 / 离开」卡，之后 replan / 对话认卡片（apply_windows 会清掉这两个）
+    arrive_at: str | None = None
+    leave_at: str | None = None
+    meals: MealWindows = field(default_factory=MealWindows)
 
     @property
     def items_per_day(self) -> int:
         return PACE_ITEMS_PER_DAY.get(self.pace, 3)
+
+    @property
+    def first_day_start(self) -> str | None:
+        """第一天最早几点开始玩：到达时间 + 1 小时（过了零点按 23:59 算，那天就排不了东西）。"""
+        if not self.arrive_at:
+            return None
+        return to_hhmm(min(to_min(self.arrive_at) + ARRIVAL_BUFFER_MIN, 23 * 60 + 59))
+
+    @property
+    def last_day_end(self) -> str | None:
+        """最后一天几点前结束：出发时间 − 1.5 小时（太早的航班按 00:00 算，那天就排不了东西）。"""
+        if not self.leave_at:
+            return None
+        return to_hhmm(max(to_min(self.leave_at) - DEPARTURE_BUFFER_MIN, 0))
+
+    def window(self, day_index: int) -> tuple[int, int]:
+        """第 day_index 天（0 起）从几点排到几点（分钟）。
+
+        每天的默认时间，叠上这一天单独收窄的（day_windows）和首尾日的到达 / 离开，取最窄的。
+        replan 传进来的 ctx 已经被 replan.day_ctx 收窄过，这里再叠一次结果不变。
+        """
+        start, end = to_min(self.daily_start), to_min(self.daily_end)
+        w_start, w_end = self.day_windows.get(day_index + 1, (None, None))
+        if day_index == 0 and self.first_day_start:
+            w_start = max(w_start or "00:00", self.first_day_start)
+        if day_index == self.days - 1 and self.last_day_end:
+            w_end = min(w_end or "23:59", self.last_day_end)
+        if w_start:
+            start = max(start, to_min(w_start))
+        if w_end:
+            end = min(end, to_min(w_end))
+        return start, end
 
 
 @dataclass
@@ -191,15 +302,6 @@ class Plan:
             "violations": [v.__dict__ for v in self.violations],
             "meta": self.meta,
         }
-
-
-def to_min(hhmm: str) -> int:
-    h, m = hhmm.split(":")
-    return int(h) * 60 + int(m)
-
-
-def to_hhmm(minutes: int) -> str:
-    return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
 def load_fixture(city: str = "chengdu") -> tuple[list[POI], dict]:

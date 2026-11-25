@@ -130,10 +130,9 @@ class SupabaseRepo:
         return rows[0] if rows else None
 
     async def get_profile(self, user_id: str) -> dict | None:
-        rows = await self._get(
-            "/profiles",
-            {"id": f"eq.{user_id}", "select": "pace,interests,daily_start,daily_end"},
-        )
+        # select=*：migration 015 的 meal_pace / meals_enabled 上线前后都能读。
+        # 写死列名的话，列还不存在时 PostgREST 直接 400，整个生成失败
+        rows = await self._get("/profiles", {"id": f"eq.{user_id}", "select": "*"})
         return rows[0] if rows else None
 
     async def get_active_itinerary(self, trip_id: str) -> dict | None:
