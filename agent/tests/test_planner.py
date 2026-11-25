@@ -107,3 +107,18 @@ def test_template_reasons_within_30_chars_without_llm():
     assert all(it.reason and len(it.reason) <= 30 for it in items)
     assert all(it.reason_source == "template" for it in items)
     assert plan.meta["prompt"] == "format_reason@v2"
+
+
+def test_shopping_stop_survives_scheduling():
+    """#99 只保证聚类选上一站购物；排期时砍景点 / 补位不能把它砍掉（第二批任务 3 验证）。
+    商场评分故意压到 1.0：不靠评分，只靠「选了购物」。"""
+    from dataclasses import replace
+
+    for start in (MONDAY, MONDAY + timedelta(days=5)):
+        for pace in ("chill", "balanced", "packed"):
+            pois, _ = load_fixture("chengdu")
+            pois = [replace(p, rating=1.0) if p.category == "shopping" else p for p in pois]
+            ctx = chengdu_demo_ctx(start)
+            ctx.pace, ctx.interests = pace, ["shopping"]
+            plan = plan_itinerary(ctx, pois)
+            assert any(it.poi.category == "shopping" for d in plan.days for it in d.items), pace

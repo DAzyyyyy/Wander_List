@@ -1,0 +1,334 @@
+{
+  "tag": "batch2-meal-flexible",
+  "git_sha": "a4154bb",
+  "suite": "fixture",
+  "llm": false,
+  "model": null,
+  "market": null,
+  "meal_pace": "flexible",
+  "summary": {
+    "cases": 10,
+    "success_rate": 1.0,
+    "hard_pass_rate": 1.0,
+    "avg_fill_rate": 1.162,
+    "missed_meals_per_day": 0.0,
+    "wait_min_per_day": 5.2,
+    "commute_min_per_day": 72.9,
+    "reason_llm_share": 0.0,
+    "reason_format_compliance": null,
+    "latency_p50_ms": 14,
+    "latency_p95_ms": 67
+  },
+  "cases": [
+    {
+      "id": "cd-3d-balanced-mon",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.222,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 40,
+      "commute_min": 242,
+      "reasons_llm": 0,
+      "reasons_template": 11,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 6,
+        "format": 0,
+        "total": 18,
+        "nodes": {
+          "cluster_by_geo": 0,
+          "schedule_days": 6,
+          "validate_constraints": 0,
+          "booking_flags": 0,
+          "format_output": 0,
+          "insert_restaurants": 0,
+          "estimate_budget": 0
+        }
+      },
+      "wall_ms": 18
+    },
+    {
+      "id": "cd-3d-balanced-sat",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.222,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 40,
+      "commute_min": 242,
+      "reasons_llm": 0,
+      "reasons_template": 11,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 5,
+        "format": 0,
+        "total": 14,
+        "nodes": {
+          "cluster_by_geo": 0,
+          "schedule_days": 5,
+          "validate_constraints": 0,
+          "booking_flags": 0,
+          "format_output": 0,
+          "insert_restaurants": 0,
+          "estimate_budget": 0
+        }
+      },
+      "wall_ms": 14
+    },
+    {
+      "id": "cd-4d-balanced-thu",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.167,
+      "days": 4,
+      "missed_meals": 0,
+      "wait_min": 0,
+      "commute_min": 312,
+      "reasons_llm": 0,
+      "reasons_template": 14,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 30,
+        "format": 0,
+        "total": 39,
+        "nodes": {
+          "cluster_by_geo": 0,
+          "schedule_days": 30,
+          "validate_constraints": 0,
+          "booking_flags": 0,
+          "format_output": 0,
+          "insert_restaurants": 0,
+          "estimate_budget": 0
+        }
+      },
+      "wall_ms": 39
+    },
+    {
+      "id": "cd-2d-chill-sun",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.25,
+      "days": 2,
+      "missed_meals": 0,
+      "wait_min": 0,
+      "commute_min": 115,
+      "reasons_llm": 0,
+      "reasons_template": 5,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 0,
+        "format": 0,
+        "total": 10,
+        "nodes": {
+          "cluster_by_geo": 0,
+          "schedule_days": 0,
+          "validate_constraints": 0,
+          "booking_flags": 0,
+          "format_output": 0,
+          "insert_restaurants": 0,
+          "estimate_budget": 0
+        }
+      },
+      "wall_ms": 10
+    },
+    {
+      "id": "cd-3d-chill-mon",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.167,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 0,
+      "commute_min": 157,
+      "reasons_llm": 0,
+      "reasons_template": 7,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 1,
+        "format": 0,
+        "total": 11,
+        "nodes": {
+          "cluster_by_geo": 0,
+          "schedule_days": 1,
+          "validate_constraints": 0,
+          "booking_flags": 0,
+          "format_output": 0,
+          "insert_restaurants": 0,
+          "estimate_budget": 0
+        }
+      },
+      "wall_ms": 11
+    },
+    {
+      "id": "cd-3d-packed-tue",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.083,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 0,
+      "commute_min": 290,
+      "reasons_llm": 0,
+      "reasons_template": 13,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 36,
+        "format": 0,
+        "total": 47,
+        "nodes": {
+          "cluster_by_geo": 0,
+          "schedule_days": 36,
+          "validate_constraints": 0,
+          "booking_flags": 0,
+          "format_output": 0,
+          "insert_restaurants": 0,
+          "estimate_budget": 0
+        }
+      },
+      "wall_ms": 47
+    },
+    {
+      "id": "cd-2d-packed-mon",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 2,
+      "missed_meals": 0,
+      "wait_min": 0,
+      "commute_min": 193,
+      "reasons_llm": 0,
+      "reasons_template": 8,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 12,
+        "format": 0,
+        "total": 21,
+        "nodes": {
+          "cluster_by_geo": 0,
+          "schedule_days": 12,
+          "validate_constraints": 0,
+          "booking_flags": 0,
+          "format_output": 0,
+          "insert_restaurants": 0,
+          "estimate_budget": 0
+        }
+      },
+      "wall_ms": 21
+    },
+    {
+      "id": "cd-5d-chill-wed",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.4,
+      "days": 5,
+      "missed_meals": 0,
+      "wait_min": 40,
+      "commute_min": 267,
+      "reasons_llm": 0,
+      "reasons_template": 14,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 57,
+        "format": 0,
+        "total": 67,
+        "nodes": {
+          "cluster_by_geo": 0,
+          "schedule_days": 57,
+          "validate_constraints": 0,
+          "booking_flags": 0,
+          "format_output": 0,
+          "insert_restaurants": 0,
+          "estimate_budget": 0
+        }
+      },
+      "wall_ms": 67
+    },
+    {
+      "id": "cd-3d-balanced-late-start",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.0,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 0,
+      "commute_min": 228,
+      "reasons_llm": 0,
+      "reasons_template": 9,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 2,
+        "format": 0,
+        "total": 12,
+        "nodes": {
+          "cluster_by_geo": 0,
+          "schedule_days": 2,
+          "validate_constraints": 0,
+          "booking_flags": 0,
+          "format_output": 0,
+          "insert_restaurants": 0,
+          "estimate_budget": 0
+        }
+      },
+      "wall_ms": 12
+    },
+    {
+      "id": "cd-3d-balanced-early-end",
+      "success": true,
+      "hard_violations": 0,
+      "fill_rate": 1.111,
+      "days": 3,
+      "missed_meals": 0,
+      "wait_min": 40,
+      "commute_min": 214,
+      "reasons_llm": 0,
+      "reasons_template": 10,
+      "reasons_over_limit": 0,
+      "llm_tier": null,
+      "llm_model": null,
+      "failed_tiers": null,
+      "timing_ms": {
+        "solve": 4,
+        "format": 0,
+        "total": 14,
+        "nodes": {
+          "cluster_by_geo": 0,
+          "schedule_days": 4,
+          "validate_constraints": 0,
+          "booking_flags": 0,
+          "format_output": 0,
+          "insert_restaurants": 0,
+          "estimate_budget": 0
+        }
+      },
+      "wall_ms": 14
+    }
+  ]
+}

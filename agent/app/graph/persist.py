@@ -7,10 +7,14 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 
-from app.graph.models import Plan, TripContext, to_hhmm
+from app.graph.models import Plan, TripContext, meal_windows, to_hhmm, to_min
 
 MEAL_TITLE = {"lunch": "午餐", "dinner": "晚餐"}
 MEAL_SEP = " · "  # 选了餐厅的用餐行标题：「午餐 · 陈麻婆豆腐」
+# 第一天 / 最后一天的交通卡（kind = transit）：「抵达成都」「离开成都」。
+# replan.day_ctx 按标题前缀认它们决定这一天从几点排到几点，改名字两边一起改
+ARRIVE_PREFIX = "抵达"
+LEAVE_PREFIX = "离开"
 
 
 def restaurant_meal_values(kind: str | None, r, near: str | None) -> dict:
@@ -73,7 +77,7 @@ class PlanningError(Exception):
         self.details = details or {}
 
 
-def _hhmm(value: str | None, default: str) -> str:
+def _hhmm(value: str | None, default: str | None) -> str | None:
     # Postgres time 列通过 PostgREST 返回 "09:00:00"
     return value[:5] if value else default
 
@@ -108,6 +112,8 @@ def trip_to_ctx(
     if base is None:
         raise PlanningError("NO_BASE_LOCATION", "trip 没有住宿或目的地坐标")
 
+    # migration 015 的新列都用 .get() 读：没跑 migration（列不存在）时行为和以前完全一样
+    enabled = profile.get("meals_enabled")
     return TripContext(
         trip_id=trip["id"],
         city=trip["destination_city"],
@@ -119,6 +125,11 @@ def trip_to_ctx(
         interests=list(profile.get("interests") or []),
         daily_start=_hhmm(profile.get("daily_start"), "09:00"),
         daily_end=_hhmm(profile.get("daily_end"), "21:00"),
+        arrive_at=_hhmm(trip.get("inbound_arrival_time"), None),
+        leave_at=_hhmm(trip.get("outbound_departure_time"), None),
+        meals=meal_windows(
+            profile.get("meal_pace"), list(enabled) if isinstance(enabled, list) else None
+        ),
     )
 
 
@@ -137,16 +148,49 @@ def fixture_for_city(city: str) -> str:
     return key
 
 
+def _window_cards(ctx: TripContext, day_index: int) -> list[tuple[str, int, dict]]:
+    """第一天的「抵达<城市>」、最后一天的「离开<城市>」卡（trips 填了到达 / 离开时间才有）。
+
+    卡片的时间是「开始玩 / 结束玩」的时间（和 AI 对话 start_after / leave_by 插的卡一样），
+    replan / 对话靠它认这一天的时间范围，不用再读 trips 的字段。
+    """
+    cards = []
+    if day_index == 0 and ctx.arrive_at and ctx.first_day_start:
+        at = ctx.first_day_start
+        note = f"{ctx.arrive_at} 到达，{at} 之后再开始玩"
+        cards.append((at, 0, _transit_row(f"{ARRIVE_PREFIX}{ctx.city}", at, note)))
+    if day_index == ctx.days - 1 and ctx.leave_at and ctx.last_day_end:
+        at = ctx.last_day_end
+        note = f"{ctx.leave_at} 出发，{at} 之前结束游玩"
+        cards.append((at, 2, _transit_row(f"{LEAVE_PREFIX}{ctx.city}", at, note)))
+    return cards
+
+
+def _transit_row(title: str, at: str, note: str) -> dict:
+    return {
+        "kind": "transit",
+        "title": title,
+        "start_time": at,
+        "end_time": at,
+        "duration_min": 0,
+        "notes": note,
+    }
+
+
 def plan_to_item_rows(plan: Plan, itinerary_id: str) -> list[dict]:
-    """Plan → itinerary_items 行。景点和用餐按开始时间合并成一条时间线。"""
+    """Plan → itinerary_items 行。景点、用餐和首尾日的抵达 / 离开卡按开始时间合并成一条时间线。"""
     rows: list[dict] = []
     for dp in plan.days:
-        entries: list[tuple[int, dict]] = []
+        # (开始分钟, 同一分钟的先后, 行)：抵达卡排在当天最前，离开卡排在最后
+        entries: list[tuple[int, int, dict]] = [
+            (to_min(at), rank, row) for at, rank, row in _window_cards(plan.ctx, dp.day_index)
+        ]
         for it in dp.items:
             p = it.poi
             entries.append(
                 (
                     it.start_min,
+                    1,
                     {
                         "kind": "poi",
                         "title": p.name,
@@ -179,9 +223,9 @@ def plan_to_item_rows(plan: Plan, itinerary_id: str) -> list[dict]:
             if r is not None:  # Task 2.9：真实餐厅
                 prev = [it for it in dp.items if it.end_min <= s]
                 row.update(restaurant_meal_values(kind, r, prev[-1].poi.name if prev else None))
-            entries.append((s, row))
-        entries.sort(key=lambda x: x[0])
-        for sort_order, (_, row) in enumerate(entries):
+            entries.append((s, 1, row))
+        entries.sort(key=lambda x: (x[0], x[1]))
+        for sort_order, (_, _, row) in enumerate(entries):
             rows.append(
                 {
                     "itinerary_id": itinerary_id,
