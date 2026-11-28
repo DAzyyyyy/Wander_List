@@ -6,6 +6,7 @@ import {
   useState } from 'react';
 import { ScrollView, StyleSheet, View, type TextInputInstance } from 'react-native';
 import { router, type Href, useLocalSearchParams } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, space, typography, WLButton, WLCard, WLLoadingState, WLTag } from '@/core/design-system';
 import { ApiError } from '@/core/network/apiClient';
 import { supabase } from '@/core/supabase/client';
@@ -25,6 +26,8 @@ import { formatCents, parseAmountToCents } from '@/features/expenses/entry/amoun
 import { matchesExpenseDate, matchesSettlement } from '@/features/expenses/realtime/realtimeMatch';
 import { subscribeToTripExpenses, subscribeToTripSettlements } from '@/features/expenses/realtime/subscriptions';
 import { getTripMembers, type TripMember } from '@/features/members/api';
+import { shortDateLabel } from '@/features/expenses/ledger/ledger';
+import { PageHeader } from '@/features/profile/PageHeader';
 import { Alert, Text, TextInput } from '@/core/i18n/native';
 
 const categories: { value: ExpenseCategory; label: string }[] = [
@@ -41,6 +44,9 @@ function today(): string {
 export default function TodayExpensesScreen() {
   const { tripId, date } = useLocalSearchParams<{ tripId: string; date?: string }>();
   const billDate = typeof date === 'string' ? date : today();
+  // 从账本点进来可能是别的日子：标题和按钮不能都写「今日」
+  const isToday = billDate === today();
+  const dayWord = isToday ? '今日' : shortDateLabel(billDate);
   const { session } = useAuth();
   const amountRef = useRef<TextInputInstance>(null);
   const confirmingRef = useRef(false);
@@ -119,7 +125,7 @@ export default function TodayExpensesScreen() {
         if (!row.id || !matchesSettlement(row, 'daily', billDate) || confirmingRef.current ||
             seenSettlementsRef.current.has(row.id)) return;
         seenSettlementsRef.current.add(row.id);
-        Alert.alert('今日账单已结算', '所有同行人都已确认，结算结果已经生成', [
+        Alert.alert(`${dayWord}账单已结算`, '所有同行人都已确认，结算结果已经生成', [
           { text: '稍后查看', style: 'cancel' },
           {
             text: '查看结算',
@@ -130,7 +136,7 @@ export default function TodayExpensesScreen() {
         ]);
       },
     });
-  }, [billDate, tripId]);
+  }, [billDate, dayWord, tripId]);
 
   const memberName = (id: string) => members.find((m) => m.user_id === id)?.profile?.display_name || '同行人';
 
@@ -226,7 +232,7 @@ export default function TodayExpensesScreen() {
           seenSettlementsRef.current.add(progress.settlement.id);
         }
         Alert.alert(
-          '今日账单已结算',
+          `${dayWord}账单已结算`,
           `${progress.confirmed} / ${progress.total_members} 人已确认，结算结果已经生成`,
           [
             { text: '稍后查看', style: 'cancel' },
@@ -239,7 +245,7 @@ export default function TodayExpensesScreen() {
           ],
         );
       } else {
-        Alert.alert('今日账单已确认', `${progress.confirmed} / ${progress.total_members} 人已确认`);
+        Alert.alert(`${dayWord}账单已确认`, `${progress.confirmed} / ${progress.total_members} 人已确认`);
       }
     } catch (e) {
       if (e instanceof ApiError && typeof e.details?.failed_index === 'number') {
@@ -252,11 +258,12 @@ export default function TodayExpensesScreen() {
   }
 
   const totalCents = [...saved.map((e) => e.amount_cents), ...drafts.map((e) => e.amountCents)].reduce((a, b) => a + b, 0);
-  if (loading) return <WLLoadingState message="正在恢复今日账单…" fill />;
+  if (loading) return <WLLoadingState message="正在恢复账单…" fill />;
 
   return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+    <PageHeader title={isToday ? '今日快速记账' : `${dayWord} 记账`} />
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <Text style={styles.title}>今日快速记账</Text>
       <Text style={styles.subtitle}>{billDate} · {confirmed} / {members.length} 人已确认</Text>
       <Text style={styles.liveHint}>共享实时账本 · 保存后同行成员立即可见</Text>
       <WLCard>
@@ -275,7 +282,7 @@ export default function TodayExpensesScreen() {
           style={styles.addButton}
         />
       </WLCard>
-      <View style={styles.summaryRow}><Text style={styles.sectionTitle}>今天共 {saved.length + drafts.length} 笔</Text><Text style={styles.total}>{formatCents(totalCents)}</Text></View>
+      <View style={styles.summaryRow}><Text style={styles.sectionTitle}>{isToday ? '今天' : '这天'}共 {saved.length + drafts.length} 笔</Text><Text style={styles.total}>{formatCents(totalCents)}</Text></View>
       {drafts.map((draft) => <WLCard key={draft.localId}><View style={styles.expenseRow}><View style={styles.expenseText}><Text style={styles.expenseTitle}>{draft.title}</Text><Text style={styles.draftLabel}>草稿 · {memberName(draft.payerId)} 付款</Text></View><Text style={styles.expenseAmount}>{formatCents(draft.amountCents)}</Text></View><View style={styles.actions}><WLButton label="修改" variant="secondary" onPress={() => editDraft(draft)} /><WLButton label="删除" variant="ghost" onPress={() => setDrafts((items) => items.filter((item) => item.localId !== draft.localId))} /></View></WLCard>)}
       {saved.map((expense) => (
         <WLCard key={expense.id} selected={editingSavedId === expense.id}>
@@ -302,13 +309,15 @@ export default function TodayExpensesScreen() {
         </WLCard>
       ))}
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      <WLButton label={saving ? '正在确认…' : '确认今日账单'} onPress={confirmAll} disabled={saving || (drafts.length === 0 && saved.length === 0)} />
+      <WLButton label={saving ? '正在确认…' : `确认${isToday ? '今日' : '这天的'}账单`} onPress={confirmAll} disabled={saving || (drafts.length === 0 && saved.length === 0)} />
     </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { padding: space.lg, gap: space.md, paddingBottom: space.xxl, backgroundColor: colors.bgMuted, flexGrow: 1 },
+  safe: { flex: 1, backgroundColor: colors.bgMuted },
+  container: { padding: space.lg, paddingTop: space.sm, gap: space.md, paddingBottom: space.xxl, backgroundColor: colors.bgMuted, flexGrow: 1 },
   title: { ...typography.title, color: colors.ink }, subtitle: { ...typography.body, color: colors.inkSecondary },
   liveHint: { ...typography.caption, color: colors.success, fontWeight: '600' },
   label: { ...typography.caption, color: colors.inkSecondary, marginTop: space.md, marginBottom: space.xs },
