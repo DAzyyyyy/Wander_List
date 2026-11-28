@@ -328,12 +328,14 @@ export default function ItineraryScreen() {
         right={
           <HeaderMenu
             items={[
+              // 记账单独一个入口（之前藏在「同行成员」里）；带上当前是第几天，账本直接打开这一天
+              { icon: 'receipt-outline', label: '记账', onPress: () => router.push(`/trips/${tripId}/expenses?day=${day?.dayIndex ?? 1}` as Href) },
               { icon: 'pricetags-outline', label: '机票酒店比价', onPress: () => router.push({ pathname: '/trips/[tripId]/compare', params: { tripId } }) },
               { icon: 'wallet-outline', label: '预算预览', onPress: () => router.push({ pathname: '/trips/[tripId]/preview', params: { tripId, from: 'itinerary' } }) },
               { icon: 'calendar-outline', label: '导出日历', onPress: openCalendarMenu },
               { icon: 'trophy-outline', label: '景点餐厅榜单', onPress: () => router.push(`/trips/${tripId}/rankings` as Href) },
               { icon: 'map-outline', label: '查看地图', onPress: () => router.push(`/trips/${tripId}/map?day=${day?.dayIndex ?? 1}` as Href) },
-              // 成员 / 邀请码 / 记账入口在 D 的成员页
+              // 成员 / 邀请码在 D 的成员页
               { icon: 'people-outline', label: '同行成员', onPress: () => router.push(`/trips/${tripId}/members` as Href) },
               ...(isOwner ? [{ icon: 'trash-outline' as const, label: '删除行程', onPress: confirmDeleteTrip, destructive: true }] : []),
             ]}

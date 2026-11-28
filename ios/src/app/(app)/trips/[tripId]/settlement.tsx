@@ -7,12 +7,15 @@ import {
 import { RefreshControl, ScrollView, Share, StyleSheet, View, type ViewInstance } from 'react-native';
 import { router, type Href, useLocalSearchParams } from 'expo-router';
 import { captureRef } from 'react-native-view-shot';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   colors, radius, space, typography, WLButton, WLCard,
   WLEmptyState, WLLoadingState, WLTag,
 } from '@/core/design-system';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { formatCents } from '@/features/expenses/entry/amount';
+import { shortDateLabel } from '@/features/expenses/ledger/ledger';
+import { PageHeader } from '@/features/profile/PageHeader';
 import { loadCompletedTransfers, saveCompletedTransfers } from '@/features/expenses/settlement/completionStorage';
 import { ExpenseDonutChart } from '@/features/expenses/settlement/ExpenseDonutChart';
 import {
@@ -146,6 +149,8 @@ export default function SettlementScreen() {
   const transferCount = settlement.transfers.length;
 
   return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+    <PageHeader title={scope === 'final' ? '全程结算' : `${typeof date === 'string' ? shortDateLabel(date) : ''} 结算`} />
     <ScrollView
       contentContainerStyle={styles.container}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load({ refresh: true, regenerate: scope === 'final' })} />}
@@ -338,11 +343,13 @@ export default function SettlementScreen() {
       ) : null}
       <Text style={styles.disclaimer}>Wander List 不经手资金，请在支付工具中核对收款人与金额。</Text>
     </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { padding: space.lg, gap: space.md, paddingBottom: space.xxl, backgroundColor: colors.bgMuted, flexGrow: 1 },
+  safe: { flex: 1, backgroundColor: colors.bgMuted },
+  container: { padding: space.lg, paddingTop: space.sm, gap: space.md, paddingBottom: space.xxl, backgroundColor: colors.bgMuted, flexGrow: 1 },
   shareCard: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.lg, gap: space.md },
   tripTitle: { ...typography.heading, color: colors.ink, textAlign: 'center' },
   hero: { alignItems: 'center', gap: space.sm, paddingVertical: space.lg },

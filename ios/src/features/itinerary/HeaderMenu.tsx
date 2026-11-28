@@ -1,5 +1,6 @@
 // 行程页顶栏的菜单：一个按钮，点开后在按钮正下方竖直排开几个小圆按钮（左边带文字标签）。
-// 用透明 Modal 做遮罩 + 按按钮的屏幕位置定位，所以不会被页面布局挤，也不是系统居中的弹窗。
+// 用 Modal 做遮罩 + 按按钮的屏幕位置定位，所以不会被页面布局挤，也不是系统居中的弹窗。
+// 遮罩是半透明深色：之前全透明，菜单和下面的卡片叠在一起看不清（11-28 真机反馈）。
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   useEffect,
@@ -38,6 +39,7 @@ export function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
   const [visible, setVisible] = useState(false);
   // 每个菜单项一个动画值；菜单项数量会变（比如加载完才出现「删除行程」），所以按数量重新生成
   const progress = useMemo(() => Array.from({ length: items.length }, () => new Animated.Value(0)), [items.length]);
+  const backdrop = useRef(new Animated.Value(0)).current;
   const reduceMotion = useRef(false);
 
   useEffect(() => {
@@ -50,8 +52,10 @@ export function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
     buttonRef.current?.measureInWindow((x, y, w, h) => {
       setAnchor({ top: y + h + 8, right: windowWidth - (x + w) });
       progress.forEach((p) => p.setValue(reduceMotion.current ? 1 : 0));
+      backdrop.setValue(reduceMotion.current ? 1 : 0);
       setVisible(true);
       if (reduceMotion.current) return;
+      Animated.timing(backdrop, { toValue: 1, duration: 180, useNativeDriver: true }).start();
       Animated.stagger(
         STAGGER_MS,
         progress.map((p) => Animated.timing(p, { toValue: 1, duration: 220, easing: Easing.out(Easing.back(1.4)), useNativeDriver: true })),
@@ -82,7 +86,10 @@ export function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
       finish(then);
       return;
     }
-    Animated.parallel(progress.map((p) => Animated.timing(p, { toValue: 0, duration: 120, useNativeDriver: true }))).start(() => finish(then));
+    Animated.parallel([
+      ...progress.map((p) => Animated.timing(p, { toValue: 0, duration: 120, useNativeDriver: true })),
+      Animated.timing(backdrop, { toValue: 0, duration: 140, useNativeDriver: true }),
+    ]).start(() => finish(then));
   }
 
   return (
@@ -100,6 +107,7 @@ export function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
       </Pressable>
 
       <Modal visible={visible} transparent animationType="none" onRequestClose={() => close()} onDismiss={runPending} statusBarTranslucent>
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backdrop, { opacity: backdrop }]} />
         <Pressable style={StyleSheet.absoluteFill} onPress={() => close()} accessibilityLabel="关闭菜单" />
         {anchor ? (
           <View style={[styles.column, { top: anchor.top, right: anchor.right }]} pointerEvents="box-none">
@@ -120,7 +128,7 @@ export function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
                   ]}
                 >
                   <View style={styles.label}>
-                    <Text style={styles.labelText}>{item.label}</Text>
+                    <Text style={[styles.labelText, item.destructive && styles.labelTextDanger]}>{item.label}</Text>
                   </View>
                   <Pressable
                     accessibilityRole="button"
@@ -155,11 +163,14 @@ const styles = StyleSheet.create({
   },
   circleDanger: { backgroundColor: colors.dangerSoft },
   circlePressed: { backgroundColor: colors.primarySoft },
+  backdrop: { backgroundColor: 'rgba(28,32,38,0.55)' },
   label: {
-    paddingHorizontal: space.sm + 2,
-    paddingVertical: space.xs + 1,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs + 2,
     borderRadius: radius.pill,
-    backgroundColor: 'rgba(42,47,54,0.78)',
+    backgroundColor: colors.surface,
+    ...cardShadow,
   },
-  labelText: { ...typography.caption, color: colors.white },
+  labelText: { ...typography.body, fontWeight: '600', color: colors.ink },
+  labelTextDanger: { color: colors.danger },
 });

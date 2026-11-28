@@ -5,11 +5,12 @@ import {
 import { RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import QRCode from 'react-native-qrcode-svg';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, space, typography, WLButton, WLCard, WLEmptyState, WLLoadingState, WLTag } from '@/core/design-system';
 import { ApiError } from '@/core/network/apiClient';
 import { supabase } from '@/core/supabase/client';
 import { getTripMembers, leaveTrip, type TripMember } from '@/features/members/api';
-import { generateFinalSettlement } from '@/features/expenses/settlement/settlementApi';
+import { PageHeader } from '@/features/profile/PageHeader';
 import { Alert, Text } from '@/core/i18n/native';
 import { useI18n } from '@/core/i18n';
 
@@ -21,7 +22,6 @@ export default function TripMembersScreen() {
   const [members, setMembers] = useState<TripMember[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [settling, setSettling] = useState(false);
   const { language } = useI18n();
 
   const load = useCallback(async () => {
@@ -53,19 +53,6 @@ export default function TripMembersScreen() {
     });
   }
 
-  async function openFinalSettlement() {
-    if (!tripId) return;
-    setSettling(true);
-    try {
-      await generateFinalSettlement(tripId);
-      router.push(`/trips/${tripId}/settlement?scope=final` as Href);
-    } catch {
-      Alert.alert('暂时无法结算', '请检查网络后重试');
-    } finally {
-      setSettling(false);
-    }
-  }
-
   function confirmLeave() {
     if (!tripId) return;
     Alert.alert('退出这个行程？', '有未结清账单时系统会阻止退出。', [
@@ -87,6 +74,8 @@ export default function TripMembersScreen() {
   if (error) return <WLEmptyState title="加载失败" message={error} actionLabel="重试" onAction={load} />;
 
   return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+    <PageHeader title="同行成员" />
     <ScrollView
       contentContainerStyle={styles.container}
       refreshControl={<RefreshControl refreshing={false} onRefresh={load} />}
@@ -125,23 +114,21 @@ export default function TripMembersScreen() {
         ))}
       </View>
 
+      {/* 按天看的账本页（行程页菜单「记账」也能进）：每天的共享账本、单日结算、全程结算都从那里进 */}
       <WLButton
-        label="共享账本 / 记一笔"
-        onPress={() => router.push(`/trips/${tripId}/expenses/today` as Href)}
-      />
-      <WLButton
-        label={settling ? '正在汇总全程账单…' : '生成全程结算'}
+        label="打开账本"
         variant="secondary"
-        disabled={settling}
-        onPress={openFinalSettlement}
+        onPress={() => router.push(`/trips/${tripId}/expenses` as Href)}
       />
       <WLButton label="退出行程" variant="ghost" onPress={confirmLeave} style={styles.leaveButton} />
     </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { padding: space.lg, gap: space.md, backgroundColor: colors.bgMuted, flexGrow: 1 },
+  safe: { flex: 1, backgroundColor: colors.bgMuted },
+  container: { padding: space.lg, paddingTop: space.sm, gap: space.md, backgroundColor: colors.bgMuted, flexGrow: 1 },
   title: { ...typography.title, color: colors.ink },
   count: { ...typography.body, color: colors.inkSecondary, marginBottom: space.sm },
   inviteLabel: { ...typography.caption, color: colors.inkSecondary, textAlign: 'center' },
