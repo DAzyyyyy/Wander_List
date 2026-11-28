@@ -8,7 +8,7 @@
     "scheme": "wanderlist",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.youdifangqu.app",
       "infoPlist": {
         "LSApplicationQueriesSchemes": [
@@ -43,7 +43,7 @@
         {
           "backgroundColor": "#5B6F80",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 167
         }
       ],
       "expo-sqlite",
