@@ -18,4 +18,5 @@ export type SavedExpense = {
   currency: string;
   payer_id: string;
   expense_date: string;
+  expense_shares: { user_id: string; share_cents: number }[];
 };

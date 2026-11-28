@@ -10,7 +10,14 @@ import { colors, radius, space, typography, WLButton, WLCard, WLLoadingState, WL
 import { ApiError } from '@/core/network/apiClient';
 import { supabase } from '@/core/supabase/client';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { confirmDailyBill, getDailyConfirmationCount, getDailyExpenses, submitExpenseDrafts } from '@/features/expenses/daily/api';
+import {
+  confirmDailyBill,
+  deleteSharedExpense,
+  getDailyConfirmationCount,
+  getDailyExpenses,
+  saveSharedExpense,
+  submitExpenseDrafts,
+} from '@/features/expenses/daily/api';
 import { loadExpenseDrafts, saveExpenseDrafts } from '@/features/expenses/daily/draftStorage';
 import type { ExpenseDraft, SavedExpense } from '@/features/expenses/daily/types';
 import type { ExpenseCategory } from '@/features/expenses/entry/api';
@@ -48,6 +55,7 @@ export default function TodayExpensesScreen() {
   const [payerId, setPayerId] = useState(session?.user.id ?? '');
   const [participantIds, setParticipantIds] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingSavedId, setEditingSavedId] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(0);
   const [loading, setLoading] = useState(true);
   const [draftsReady, setDraftsReady] = useState(false);
@@ -127,26 +135,79 @@ export default function TodayExpensesScreen() {
   const memberName = (id: string) => members.find((m) => m.user_id === id)?.profile?.display_name || '同行人';
 
   function resetEntry() {
-    setAmount(''); setTitle(''); setCategory('food'); setEditingId(null);
+    setAmount(''); setTitle(''); setCategory('food'); setEditingId(null); setEditingSavedId(null);
     requestAnimationFrame(() => amountRef.current?.focus());
   }
 
-  function addOrUpdateDraft() {
+  async function addOrUpdateExpense() {
     if (!amountCents || !title.trim() || !payerId || participantIds.length === 0) {
       setError('请填写金额和标题，并至少选择一位分摊人'); return;
     }
-    const draft: ExpenseDraft = {
-      localId: editingId ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      category, title: title.trim(), amountCents, currency, payerId, participantIds,
-    };
-    setDrafts((items) => editingId ? items.map((item) => item.localId === editingId ? draft : item) : [...items, draft]);
-    setError(null); resetEntry();
+    setSaving(true); setError(null);
+    try {
+      if (editingId) {
+        const draft: ExpenseDraft = {
+          localId: editingId,
+          category, title: title.trim(), amountCents, currency, payerId, participantIds,
+        };
+        setDrafts((items) => items.map((item) => item.localId === editingId ? draft : item));
+      } else {
+        await saveSharedExpense({
+          id: editingSavedId ?? undefined,
+          tripId,
+          expenseDate: billDate,
+          category,
+          title: title.trim(),
+          amountCents,
+          currency,
+          payerId,
+          participantIds,
+        });
+        await loadSaved();
+      }
+      resetEntry();
+    } catch {
+      setError('保存失败，请检查网络后重试');
+    } finally {
+      setSaving(false);
+    }
   }
 
   function editDraft(draft: ExpenseDraft) {
+    setEditingSavedId(null);
     setEditingId(draft.localId); setAmount((draft.amountCents / 100).toFixed(2));
     setTitle(draft.title); setCategory(draft.category); setPayerId(draft.payerId);
     setParticipantIds(draft.participantIds); amountRef.current?.focus();
+  }
+
+  function editSavedExpense(expense: SavedExpense) {
+    setEditingId(null);
+    setEditingSavedId(expense.id);
+    setAmount((expense.amount_cents / 100).toFixed(2));
+    setTitle(expense.title);
+    setCategory(expense.category);
+    setPayerId(expense.payer_id);
+    setParticipantIds(expense.expense_shares.map((share) => share.user_id));
+    requestAnimationFrame(() => amountRef.current?.focus());
+  }
+
+  function confirmDelete(expense: SavedExpense) {
+    Alert.alert('删除这笔消费？', `${expense.title} · ${formatCents(expense.amount_cents)}`, [
+      { text: '取消', style: 'cancel' },
+      {
+        text: '删除',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await deleteSharedExpense(expense.id, tripId);
+            if (editingSavedId === expense.id) resetEntry();
+            await loadSaved();
+          } catch {
+            setError('删除失败，请检查网络后重试');
+          }
+        },
+      },
+    ]);
   }
 
   async function confirmAll() {
@@ -197,6 +258,7 @@ export default function TodayExpensesScreen() {
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>今日快速记账</Text>
       <Text style={styles.subtitle}>{billDate} · {confirmed} / {members.length} 人已确认</Text>
+      <Text style={styles.liveHint}>共享实时账本 · 保存后同行成员立即可见</Text>
       <WLCard>
         <Text style={styles.label}>金额</Text>
         <TextInput ref={amountRef} autoFocus keyboardType="decimal-pad" placeholder="0.00" value={amount} onChangeText={setAmount} style={styles.amountInput} />
@@ -206,11 +268,39 @@ export default function TodayExpensesScreen() {
         <View style={styles.tags}>{members.map((m) => <WLTag key={m.user_id} label={memberName(m.user_id)} selected={payerId === m.user_id} onPress={() => setPayerId(m.user_id)} />)}</View>
         <Text style={styles.label}>参与分摊</Text>
         <View style={styles.tags}>{members.map((m) => { const selected = participantIds.includes(m.user_id); return <WLTag key={m.user_id} label={memberName(m.user_id)} selected={selected} tone={selected ? 'primary' : 'neutral'} onPress={() => setParticipantIds((ids) => selected ? ids.filter((id) => id !== m.user_id) : [...ids, m.user_id])} />; })}</View>
-        <WLButton label={editingId ? '保存修改' : '再记一笔'} onPress={addOrUpdateDraft} disabled={!amountCents || !title.trim() || participantIds.length === 0} style={styles.addButton} />
+        <WLButton
+          label={saving ? '正在同步…' : (editingId || editingSavedId ? '保存修改' : '记入共享账本')}
+          onPress={addOrUpdateExpense}
+          disabled={saving || !amountCents || !title.trim() || participantIds.length === 0}
+          style={styles.addButton}
+        />
       </WLCard>
       <View style={styles.summaryRow}><Text style={styles.sectionTitle}>今天共 {saved.length + drafts.length} 笔</Text><Text style={styles.total}>{formatCents(totalCents)}</Text></View>
       {drafts.map((draft) => <WLCard key={draft.localId}><View style={styles.expenseRow}><View style={styles.expenseText}><Text style={styles.expenseTitle}>{draft.title}</Text><Text style={styles.draftLabel}>草稿 · {memberName(draft.payerId)} 付款</Text></View><Text style={styles.expenseAmount}>{formatCents(draft.amountCents)}</Text></View><View style={styles.actions}><WLButton label="修改" variant="secondary" onPress={() => editDraft(draft)} /><WLButton label="删除" variant="ghost" onPress={() => setDrafts((items) => items.filter((item) => item.localId !== draft.localId))} /></View></WLCard>)}
-      {saved.map((expense) => <WLCard key={expense.id}><View style={styles.expenseRow}><View style={styles.expenseText}><Text style={styles.expenseTitle}>{expense.title}</Text><Text style={styles.savedLabel}>{memberName(expense.payer_id)} 付款</Text></View><Text style={styles.expenseAmount}>{formatCents(expense.amount_cents)}</Text></View></WLCard>)}
+      {saved.map((expense) => (
+        <WLCard key={expense.id} selected={editingSavedId === expense.id}>
+          <View style={styles.expenseRow}>
+            <View style={styles.expenseText}>
+              <Text style={styles.expenseTitle}>{expense.title}</Text>
+              <Text style={styles.savedLabel}>
+                {memberName(expense.payer_id)} 付款 · {expense.expense_shares.length} 人分摊
+              </Text>
+            </View>
+            <Text
+              adjustsFontSizeToFit
+              minimumFontScale={0.65}
+              numberOfLines={1}
+              style={styles.expenseAmount}
+            >
+              {formatCents(expense.amount_cents)}
+            </Text>
+          </View>
+          <View style={styles.actions}>
+            <WLButton label="修改" variant="secondary" onPress={() => editSavedExpense(expense)} />
+            <WLButton label="删除" variant="ghost" onPress={() => confirmDelete(expense)} />
+          </View>
+        </WLCard>
+      ))}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <WLButton label={saving ? '正在确认…' : '确认今日账单'} onPress={confirmAll} disabled={saving || (drafts.length === 0 && saved.length === 0)} />
     </ScrollView>
@@ -220,6 +310,7 @@ export default function TodayExpensesScreen() {
 const styles = StyleSheet.create({
   container: { padding: space.lg, gap: space.md, paddingBottom: space.xxl, backgroundColor: colors.bgMuted, flexGrow: 1 },
   title: { ...typography.title, color: colors.ink }, subtitle: { ...typography.body, color: colors.inkSecondary },
+  liveHint: { ...typography.caption, color: colors.success, fontWeight: '600' },
   label: { ...typography.caption, color: colors.inkSecondary, marginTop: space.md, marginBottom: space.xs },
   amountInput: { fontSize: 32, lineHeight: 40, fontWeight: '700', color: colors.ink, borderBottomWidth: 1, borderBottomColor: colors.border },
   textInput: { ...typography.body, color: colors.ink, borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, padding: space.md, marginTop: space.md },
@@ -227,7 +318,7 @@ const styles = StyleSheet.create({
   summaryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sectionTitle: { ...typography.heading, color: colors.ink }, total: { fontSize: 22, fontWeight: '700', color: colors.primary },
   expenseRow: { flexDirection: 'row', alignItems: 'center', gap: space.md }, expenseText: { flex: 1 },
-  expenseTitle: { ...typography.body, fontWeight: '600', color: colors.ink }, expenseAmount: { ...typography.body, fontWeight: '700', color: colors.ink },
+  expenseTitle: { ...typography.body, fontWeight: '600', color: colors.ink }, expenseAmount: { ...typography.body, fontWeight: '700', color: colors.ink, maxWidth: '45%', fontVariant: ['tabular-nums'] },
   draftLabel: { ...typography.caption, color: colors.warning }, savedLabel: { ...typography.caption, color: colors.inkSecondary },
   actions: { flexDirection: 'row', gap: space.sm, marginTop: space.md }, error: { ...typography.caption, color: colors.danger, textAlign: 'center' },
 });
