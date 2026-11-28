@@ -41,6 +41,7 @@ const MANUAL_TRANSLATIONS: Record<string, string> = {
   '当前测试版还没有头像原生模块，请安装最新的 development build 后再试。': 'This test build does not include the native photo module yet. Install the latest development build and try again.',
   '图片不能超过 5 MB': 'The image must be under 5 MB',
   '读取图片失败': 'Could not read the image',
+  '读取压缩后的头像失败': 'Could not read the compressed profile photo',
   '检查网络后再试一次': 'Check your connection and try again',
   '保存头像失败': 'Could not save profile photo',
   '（已设置提前 2 天提醒）': ' (2-day reminder set)',
