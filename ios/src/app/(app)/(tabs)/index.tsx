@@ -80,6 +80,17 @@ export default function HomeScreen() {
           <MarketEntryCard emoji="✈️" title="国外" tone="sand" caption="机票、签证、跨时区" onPress={() => startTrip('overseas')} />
         </View>
 
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="使用邀请码加入行程"
+          onPress={() => router.push('/trips/join' as Href)}
+          style={({ pressed }) => [styles.joinRow, pressed && styles.pressed]}
+        >
+          <Ionicons name="qr-code-outline" size={18} color={colors.primary} />
+          <Text style={styles.joinText}>有邀请码？加入同行人的行程</Text>
+          <Ionicons name="chevron-forward" size={16} color={colors.inkTertiary} />
+        </Pressable>
+
         <View style={styles.section}>
           <Pressable
             accessibilityRole="button"
@@ -117,9 +128,6 @@ export default function HomeScreen() {
             <Link href={'/expense-dev-check' as Href} style={styles.devLink}>
               D · Phase 1 通知与转账复制自检 →
             </Link>
-            <Link href={'/trips/join' as Href} style={styles.devLink}>
-              使用邀请码加入行程 →
-            </Link>
           </View>
         ) : null}
       </ScrollView>
@@ -156,6 +164,8 @@ const styles = StyleSheet.create({
   question: { ...typography.body, color: colors.white, opacity: 0.9 },
   heroAccent: { width: 44, height: 3, borderRadius: 2, backgroundColor: colors.danger },
   entries: { flexDirection: 'row', gap: space.md },
+  joinRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingVertical: space.xs },
+  joinText: { ...typography.body, color: colors.primary, fontWeight: '600', flex: 1 },
   section: { gap: space.md },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   sectionTitle: { ...typography.heading, color: colors.ink },
