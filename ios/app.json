@@ -61,6 +61,14 @@
           "calendarPermission": "Wander List 需要访问日历，才能把行程导出为独立日历，并在你想删除时一键清除。"
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Wander List 需要访问相机，才能扫描同行人分享的邀请码二维码。",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
       "./plugins/withExternalLinkSchemes",
       "@react-native-community/datetimepicker",
       "expo-localization"
