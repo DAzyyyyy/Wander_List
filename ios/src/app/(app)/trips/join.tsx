@@ -69,6 +69,12 @@ export default function JoinTripScreen() {
           onPress={submit}
           style={styles.button}
         />
+        <WLButton
+          label="扫码加入"
+          variant="secondary"
+          onPress={() => router.push('/trips/scan')}
+          style={styles.button}
+        />
       </WLCard>
     </KeyboardAvoidingView>
   );
