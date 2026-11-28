@@ -104,7 +104,9 @@ function AvatarCard({ profile, userId, save }: { profile: Profile; userId: strin
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.8,
+        quality: 0.6,
+        base64: true,
+        exif: false,
       });
       if (result.canceled || !result.assets[0]) return;
 
