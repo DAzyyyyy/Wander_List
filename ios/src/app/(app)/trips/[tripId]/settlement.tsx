@@ -5,7 +5,7 @@ import {
   useRef,
   useState } from 'react';
 import { RefreshControl, ScrollView, Share, StyleSheet, View, type ViewInstance } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { router, type Href, useLocalSearchParams } from 'expo-router';
 import { captureRef } from 'react-native-view-shot';
 import {
   colors, radius, space, typography, WLButton, WLCard,
@@ -16,15 +16,15 @@ import { formatCents } from '@/features/expenses/entry/amount';
 import { loadCompletedTransfers, saveCompletedTransfers } from '@/features/expenses/settlement/completionStorage';
 import { ExpenseDonutChart } from '@/features/expenses/settlement/ExpenseDonutChart';
 import {
-  getSettlement, transferId, type SettlementExpense, type SettlementProfile,
+  generateFinalSettlement, getSettlement, transferId, type SettlementExpense, type SettlementProfile,
   type SettlementResult, type SettlementTrip,
 } from '@/features/expenses/settlement/settlementApi';
 import {
   buildCategoryBreakdown, buildMemberLedger, categoryMeta,
 } from '@/features/expenses/settlement/settlementBreakdown';
 import { TransferCopyButton } from '@/features/expenses/settlement/TransferCopyButton';
-import { matchesSettlement } from '@/features/expenses/realtime/realtimeMatch';
-import { subscribeToTripSettlements } from '@/features/expenses/realtime/subscriptions';
+import { matchesExpenseDate, matchesSettlement } from '@/features/expenses/realtime/realtimeMatch';
+import { subscribeToTripExpenses, subscribeToTripSettlements } from '@/features/expenses/realtime/subscriptions';
 import { Alert, Text } from '@/core/i18n/native';
 import { useI18n } from '@/core/i18n';
 
@@ -47,15 +47,16 @@ export default function SettlementScreen() {
   const [sharing, setSharing] = useState(false);
   const shareCardRef = useRef<ViewInstance>(null);
 
-  const load = useCallback(async (refresh = false) => {
+  const load = useCallback(async (options?: { refresh?: boolean; regenerate?: boolean }) => {
     if (!tripId || (scope === 'daily' && typeof date !== 'string')) {
       setError('缺少结算日期，请返回今日账单重试');
       setLoading(false);
       return;
     }
-    refresh ? setRefreshing(true) : setLoading(true);
+    options?.refresh ? setRefreshing(true) : setLoading(true);
     setError(null);
     try {
+      if (scope === 'final' && options?.regenerate) await generateFinalSettlement(tripId);
       const result = await getSettlement(tripId, scope, typeof date === 'string' ? date : undefined);
       setSettlement(result.settlement);
       setProfiles(result.profiles);
@@ -71,7 +72,7 @@ export default function SettlementScreen() {
     }
   }, [date, scope, tripId]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load({ regenerate: scope === 'final' }); }, [load, scope]);
 
   useEffect(() => {
     if (!tripId) return;
@@ -79,8 +80,19 @@ export default function SettlementScreen() {
       tripId,
       onChange: (row) => {
         if (matchesSettlement(row, scope, typeof date === 'string' ? date : undefined)) {
-          void load(true);
+          void load({ refresh: true });
         }
+      },
+    });
+  }, [date, load, scope, tripId]);
+
+  useEffect(() => {
+    if (!tripId) return;
+    return subscribeToTripExpenses({
+      tripId,
+      onChange: (row) => {
+        if (scope === 'daily' && !matchesExpenseDate(row, typeof date === 'string' ? date : '')) return;
+        void load({ refresh: true, regenerate: scope === 'final' });
       },
     });
   }, [date, load, scope, tripId]);
@@ -127,7 +139,7 @@ export default function SettlementScreen() {
 
   if (loading) return <WLLoadingState message="正在计算谁该转给谁…" fill />;
   if (error || !settlement) {
-    return <WLEmptyState emoji="🧮" title="结算结果尚未就绪" message={error ?? undefined} actionLabel="刷新" onAction={() => load(true)} fill />;
+    return <WLEmptyState emoji="🧮" title="结算结果尚未就绪" message={error ?? undefined} actionLabel="刷新" onAction={() => load({ regenerate: scope === 'final' })} fill />;
   }
 
   const memberCount = Object.keys(settlement.net_balances).length;
@@ -136,7 +148,7 @@ export default function SettlementScreen() {
   return (
     <ScrollView
       contentContainerStyle={styles.container}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load({ refresh: true, regenerate: scope === 'final' })} />}
     >
       <View ref={shareCardRef} collapsable={false} style={styles.shareCard}>
         {scope === 'final' ? <Text style={styles.tripTitle}>{trip?.title ?? '旅行账单'}</Text> : null}
@@ -152,9 +164,14 @@ export default function SettlementScreen() {
           <View style={styles.shareBalances}>
             {Object.entries(settlement.net_balances).map(([userId, net]) => (
               <View key={userId} style={styles.shareBalanceRow}>
-                <Text style={styles.shareName}>{names.get(userId) ?? '同行人'}</Text>
-                <Text style={[styles.shareAmount, net >= 0 ? styles.inAmount : styles.outAmount]}>
-                  {net >= 0 ? '应收' : '应付'} ¥{(Math.abs(net) / 100).toFixed(2)}
+                <Text numberOfLines={2} style={styles.shareName}>{names.get(userId) ?? '同行人'}</Text>
+                <Text
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.55}
+                  numberOfLines={1}
+                  style={[styles.shareAmount, net >= 0 ? styles.inAmount : styles.outAmount]}
+                >
+                  {net >= 0 ? '应收' : '应付'} {formatCents(Math.abs(net))}
                 </Text>
               </View>
             ))}
@@ -181,8 +198,13 @@ export default function SettlementScreen() {
               return (
                 <View key={userId} style={styles.memberRow}>
                   <View style={styles.memberMainRow}>
-                    <Text style={styles.memberName}>{names.get(userId) ?? '同行人'}</Text>
-                    <Text style={[styles.memberNet, net >= 0 ? styles.inAmount : styles.outAmount]}>
+                    <Text numberOfLines={2} style={styles.memberName}>{names.get(userId) ?? '同行人'}</Text>
+                    <Text
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.55}
+                      numberOfLines={1}
+                      style={[styles.memberNet, net >= 0 ? styles.inAmount : styles.outAmount]}
+                    >
                       {net === 0 ? '已平账' : `${net > 0 ? '应收' : '应付'} ${formatCents(Math.abs(net))}`}
                     </Text>
                   </View>
@@ -218,7 +240,9 @@ export default function SettlementScreen() {
                 </Text>
               </View>
               <View style={styles.transferAmountBlock}>
-                <Text style={styles.transferAmount}>{formatCents(transfer.amount_cents)}</Text>
+                <Text adjustsFontSizeToFit minimumFontScale={0.55} numberOfLines={1} style={styles.transferAmount}>
+                  {formatCents(transfer.amount_cents)}
+                </Text>
                 <WLTag label={isCompleted ? '已完成' : '待转账'} tone={isCompleted ? 'neutral' : 'primary'} />
               </View>
             </View>
@@ -280,7 +304,9 @@ export default function SettlementScreen() {
                       <Text style={styles.receiptDate}>{expense.expense_date} · {meta.emoji} {meta.label}</Text>
                       <Text style={styles.receiptTitle}>{expense.title}</Text>
                     </View>
-                    <Text style={styles.receiptAmount}>{formatCents(expense.amount_cents)}</Text>
+                    <Text adjustsFontSizeToFit minimumFontScale={0.6} numberOfLines={1} style={styles.receiptAmount}>
+                      {formatCents(expense.amount_cents)}
+                    </Text>
                   </View>
                   <Text style={styles.receiptMeta}>
                     付款：{names.get(expense.payer_id) ?? '同行人'} · 分摊：{participantNames.join('、')}
@@ -288,6 +314,14 @@ export default function SettlementScreen() {
                   {myShare !== undefined ? (
                     <Text style={styles.receiptMyShare}>我的承担：{formatCents(myShare)}</Text>
                   ) : null}
+                  <WLButton
+                    label="查看 / 修改当日账单"
+                    variant="ghost"
+                    onPress={() => router.push(
+                      `/trips/${tripId}/expenses/today?date=${expense.expense_date}` as Href,
+                    )}
+                    style={styles.receiptEditButton}
+                  />
                 </View>
               );
             })}
@@ -318,26 +352,26 @@ const styles = StyleSheet.create({
   sectionTitle: { ...typography.heading, color: colors.ink, marginTop: space.sm },
   balanceList: { gap: space.md },
   memberRow: { gap: space.xs, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  memberMainRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.md },
+  memberMainRow: { gap: space.xs, alignItems: 'flex-start' },
   memberName: { ...typography.body, color: colors.ink, fontWeight: '600' },
-  memberNet: { ...typography.body, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  memberNet: { ...typography.body, fontWeight: '700', fontVariant: ['tabular-nums'], maxWidth: '100%' },
   memberAuditRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   auditText: { ...typography.caption, color: colors.inkSecondary },
   auditDivider: { ...typography.caption, color: colors.inkTertiary },
-  transferHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, marginBottom: space.md },
+  transferHeader: { gap: space.sm, marginBottom: space.md },
   transferPeople: { flex: 1 },
   transferText: { ...typography.body, color: colors.ink, fontWeight: '600' },
   transferNote: { ...typography.caption, color: colors.inkSecondary, marginTop: space.xs },
   transferAmount: { fontSize: 20, lineHeight: 26, fontWeight: '700', color: colors.ink },
-  transferAmountBlock: { alignItems: 'flex-end', gap: space.xs },
+  transferAmountBlock: { alignItems: 'flex-start', gap: space.xs, maxWidth: '100%' },
   transferAudit: { backgroundColor: colors.bgMuted, borderRadius: radius.sm, padding: space.sm, gap: space.xs, marginBottom: space.sm },
   transferAuditText: { ...typography.caption, color: colors.inkSecondary },
   waiting: { ...typography.caption, color: colors.inkSecondary, padding: space.sm, backgroundColor: colors.bgMuted, borderRadius: radius.sm },
   completeButton: { marginTop: space.sm },
   shareBalances: { gap: space.sm, paddingTop: space.md, borderTopWidth: 1, borderTopColor: colors.border },
-  shareBalanceRow: { flexDirection: 'row', justifyContent: 'space-between', gap: space.md },
-  shareName: { ...typography.body, color: colors.ink },
-  shareAmount: { ...typography.body, fontWeight: '700' },
+  shareBalanceRow: { gap: space.xs, alignItems: 'flex-start' },
+  shareName: { ...typography.body, color: colors.ink, maxWidth: '100%' },
+  shareAmount: { ...typography.body, fontWeight: '700', maxWidth: '100%', fontVariant: ['tabular-nums'] },
   inAmount: { color: colors.success },
   outAmount: { color: colors.danger },
   brand: { ...typography.caption, color: colors.inkTertiary, textAlign: 'center', marginTop: space.sm },
@@ -351,9 +385,10 @@ const styles = StyleSheet.create({
   receiptItemBody: { flex: 1, gap: 2 },
   receiptDate: { ...typography.caption, color: colors.inkSecondary },
   receiptTitle: { ...typography.body, color: colors.ink, fontWeight: '600' },
-  receiptAmount: { ...typography.body, color: colors.ink, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  receiptAmount: { ...typography.body, color: colors.ink, fontWeight: '700', fontVariant: ['tabular-nums'], maxWidth: '48%' },
   receiptMeta: { ...typography.caption, color: colors.inkSecondary },
   receiptMyShare: { ...typography.caption, color: colors.primary, fontWeight: '600' },
+  receiptEditButton: { marginTop: space.xs, alignSelf: 'flex-start' },
   receiptTotalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   receiptTotalLabel: { ...typography.body, color: colors.inkSecondary },
   receiptTotalAmount: { ...typography.heading, color: colors.ink, fontVariant: ['tabular-nums'] },

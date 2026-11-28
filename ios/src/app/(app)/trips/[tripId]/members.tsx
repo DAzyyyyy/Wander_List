@@ -126,8 +126,8 @@ export default function TripMembersScreen() {
       </View>
 
       <WLButton
-        label="记一笔消费"
-        onPress={() => router.push(`/trips/${tripId}/expenses/new` as Href)}
+        label="共享账本 / 记一笔"
+        onPress={() => router.push(`/trips/${tripId}/expenses/today` as Href)}
       />
       <WLButton
         label={settling ? '正在汇总全程账单…' : '生成全程结算'}
