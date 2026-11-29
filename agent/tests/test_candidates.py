@@ -349,3 +349,15 @@ def test_amap_filler_searches_malls_not_any_shop():
     run(fetch_candidates(provider, "amap", ctx(interests=["shopping"]), FakeLLM(fail=True)))
     assert ("成都", "shopping", "购物中心", 10) in provider.calls
     assert not any(call[1] == "shopping" and call[2] is None for call in provider.calls)
+
+
+def test_special_interests_are_searched_even_with_enough_regular_results():
+    provider = FakeProvider({
+        '热门景点': [ppoi(f'p{i}') for i in range(10)],
+        '酒吧': [ppoi('bar-one', 'restaurant')],
+        '海滩 日出': [ppoi('beach')],
+    })
+    out, _ = run(fetch_candidates(provider, 'amap', ctx(days=1, interests=['bar', 'sunrise_beach'])))
+    by_id = {p.poi_id: p for p in out}
+    assert 'bar' in by_id['bar-one'].tags
+    assert 'sunrise_beach' in by_id['beach'].tags

@@ -61,7 +61,13 @@ def _parse_opening_hours(regular_opening_hours: dict | None) -> dict | None:
             continue
         open_str = f"{open_pt.get('hour', 0):02d}:{open_pt.get('minute', 0):02d}"
         close_str = f"{close_pt.get('hour', 0):02d}:{close_pt.get('minute', 0):02d}"
-        result.setdefault(day_key, []).append([open_str, close_str])
+        close_day = _GOOGLE_DAY_TO_KEY.get(close_pt.get("day"))
+        if close_day and close_day != day_key:
+            result.setdefault(day_key, []).append([open_str, "23:59"])
+            if close_str != "00:00":
+                result.setdefault(close_day, []).append(["00:00", close_str])
+        else:
+            result.setdefault(day_key, []).append([open_str, close_str])
     return result or None
 
 
@@ -81,11 +87,12 @@ class GooglePlacesProvider:
         text_query = f"{keyword} in {city}" if keyword else f"{included_type.replace('_', ' ')} in {city}"
         body = {
             "textQuery": text_query,
-            "includedType": included_type,
             "maxResultCount": min(limit, 20),  # searchText 单次上限 20
             # 没有中文名时 Google 会自动退回地名本身的语言，不用再额外判断兜底逻辑
             "languageCode": "zh-CN",
         }
+        if category != "any":
+            body["includedType"] = included_type
         data = await self._post("/v1/places:searchText", body, _SEARCH_FIELD_MASK)
         return [self._parse_poi(item) for item in data.get("places", [])][:limit]
 

@@ -146,6 +146,16 @@ def cluster_by_geo(candidates: list[POI], ctx: TripContext) -> tuple[list[list[P
                 key=lambda p: (priority(p, ctx.interests), p.poi_id),
             )
             selected[selected.index(victim)] = shopping
+    # 保留明确细分体验，避免被普通高评分景点全部挤掉。
+    special = {"night_market", "bar", "night_walk", "night_photo", "sunrise_beach", "sunrise_mountain"}
+    for interest in (i for i in ctx.interests if i in special):
+        if not selected or any(interest in p.tags for p in selected):
+            continue
+        match = next((p for p in ranked if interest in p.tags and p not in selected), None)
+        protected = set(ctx.interests) & special
+        victim = next((p for p in reversed(selected) if not (set(p.tags) & protected)), None)
+        if match is not None and victim is not None:
+            selected[selected.index(victim)] = match
     selected_ids = {p.poi_id for p in selected}
     pool = [p for p in ranked if p.poi_id not in selected_ids]
 
@@ -211,14 +221,23 @@ def _simulate_once(
     lunch_done, dinner_done = not mw.lunch, not mw.dinner
     total_travel = 0
     # 早餐仅在当天时间窗口覆盖早晨时安排；首尾日仍服从航班约束。
-    if mw.breakfast and day_start <= 9 * 60 + 30:
+    sunrise_day = bool(order and any(set(p.tags) & {"sunrise", "sunrise_beach", "sunrise_mountain"} for p in order))
+    if mw.breakfast and not sunrise_day and day_start <= 9 * 60 + 30:
         breakfast_start = max(day_start, 7 * 60)
         if breakfast_start + MEAL_DURATION_MIN <= min(day_end, 10 * 60 + 30):
             meals.append(("breakfast", breakfast_start, breakfast_start + MEAL_DURATION_MIN))
             t = breakfast_start + MEAL_DURATION_MIN
     late = mw.lunch_soft_end if late_meals else mw.lunch_latest
 
+    breakfast_done = not mw.breakfast or not sunrise_day
     for idx, poi in enumerate(order):
+        is_sunrise = bool(set(poi.tags) & {"sunrise", "sunrise_beach", "sunrise_mountain"})
+        if not breakfast_done and not is_sunrise:
+            breakfast_start = max(t, 7 * 60)
+            if breakfast_start + MEAL_DURATION_MIN <= min(day_end, 10 * 60 + 30):
+                meals.append(("breakfast", breakfast_start, breakfast_start + MEAL_DURATION_MIN))
+                t = breakfast_start + MEAL_DURATION_MIN
+            breakfast_done = True
         tm = travel_min(lat, lng, poi.lat, poi.lng)
         # 用餐：到了饭点先吃；还没到饭点、但下一站会把饭点整个跨过去，也先吃（之前漏午饭的主因）
         pin = pinned.get(poi.poi_id) if pinned else None
@@ -280,12 +299,16 @@ def _simulate_once(
                 placed = pinned[poi.poi_id]
         else:
             for open_m, close_m in poi.windows_on(d):
+                if set(poi.tags) & {"sunrise", "sunrise_beach", "sunrise_mountain"}:
+                    close_m = min(close_m, 8 * 60)
+                if set(poi.tags) & {"nightlife", "night_market", "bar", "night_walk", "night_photo"}:
+                    open_m = max(open_m, 18 * 60)
                 start = max(arrive, open_m)
                 end = start + poi.duration_min
                 if end <= close_m and end <= day_end:
                     placed = (start, end)
                     break
-            if placed is not None and placed[0] - arrive > MAX_WAIT_MIN:
+            if placed is not None and placed[0] - arrive > MAX_WAIT_MIN and not (set(poi.tags) & {"nightlife", "night_market", "bar", "night_walk", "night_photo"}):
                 return None  # 干等太久：换顺序或换景点
         if placed is None:
             return None
@@ -303,6 +326,11 @@ def _simulate_once(
         )
         t, lat, lng = placed[1], poi.lat, poi.lng
 
+    if not breakfast_done:
+        breakfast_start = max(t, 7 * 60)
+        if breakfast_start + MEAL_DURATION_MIN <= min(day_end, 10 * 60 + 30):
+            meals.append(("breakfast", breakfast_start, breakfast_start + MEAL_DURATION_MIN))
+            t = breakfast_start + MEAL_DURATION_MIN
     if total_travel > MAX_DAILY_COMMUTE_MIN:
         return None
     # 最后一站之后：午饭还没吃、时间还来得及就补上；晚饭安排在 17:30 以后（中间是自由活动）。
@@ -379,6 +407,8 @@ def _meal_now(
 def _opens_after(poi: POI, d, arrive: int) -> int | None:
     """到了以后还没开门：返回开门时间（前面有空档）；到了就能进 / 当天不开，返回 None。"""
     for open_m, close_m in poi.windows_on(d):
+        if set(poi.tags) & {"nightlife", "night_market", "bar", "night_walk", "night_photo"}:
+            open_m = max(open_m, 18 * 60)
         if arrive + poi.duration_min <= close_m:
             return open_m if open_m > arrive else None
     return None

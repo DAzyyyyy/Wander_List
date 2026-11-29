@@ -197,3 +197,38 @@ def test_weekday_and_weekend_preferences_respect_flight_bounds():
     assert ctx.window(0) == (to_min('10:00'), to_min('20:00'))
     assert ctx.window(1) == (to_min('10:00'), to_min('22:00'))
     assert ctx.window(2) == (to_min('10:00'), to_min('16:30'))
+
+
+def test_special_interest_places_use_early_and_evening_windows():
+    from app.graph.nodes import _simulate
+    from app.graph.models import meal_windows
+    from tests.test_dinner import ctx, poi
+
+    c = ctx()
+    c.interests = ['sunrise_beach', 'bar']
+    c.meals = meal_windows(None, ['breakfast', 'lunch', 'dinner'])
+    beach, bar = poi('beach', 60), poi('bar', 60)
+    beach.tags, bar.tags = ['sunrise_beach'], ['bar']
+    result = _simulate((beach, bar), c, 0)
+    assert result is not None
+    items, meals, _ = result
+    assert items[0].start_min < 8 * 60
+    assert items[1].start_min >= 18 * 60
+    breakfast = next(m for m in meals if m[0] == 'breakfast')
+    assert items[0].end_min <= breakfast[1]
+    assert any(m[0] == 'dinner' and (m[2] <= items[1].start_min or m[1] >= items[1].end_min) for m in meals)
+
+
+def test_special_interest_never_overrides_explicit_window_or_arrival():
+    from tests.test_dinner import ctx, poi
+    from app.graph.nodes import _simulate
+
+    c = ctx()
+    c.interests = ['sunrise_beach']
+    c.weekday_window = ('09:00', '21:00')
+    beach = poi('beach', 60)
+    beach.tags = ['sunrise_beach']
+    assert _simulate((beach,), c, 0) is None
+    c.weekday_window = None
+    c.arrive_at = '09:00'
+    assert _simulate((beach,), c, 0) is None
