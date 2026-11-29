@@ -209,7 +209,7 @@ def plan_to_item_rows(plan: Plan, itinerary_id: str) -> list[dict]:
                         "rating": round(p.rating, 1) if p.rating is not None else None,
                         "booking_url": p.deep_link,
                         # itinerary_items 没有专门的"推荐理由"列，先放 notes
-                        "notes": it.reason,
+                        "notes": " · ".join(filter(None, [it.reason, "日出时间及开放情况请提前确认" if set(p.tags) & {"sunrise", "sunrise_beach", "sunrise_mountain"} else ("营业时间请提前确认" if p.opening_hours is None and set(p.tags) & {"nightlife", "night_market", "bar", "night_walk", "night_photo"} else None)])),
                     },
                 )
             )

@@ -38,14 +38,22 @@ from providers.models import POI as ProviderPOI
 
 log = logging.getLogger(__name__)
 
-INTEREST_VOCAB = ["nature", "history", "food", "shopping", "art", "nightlife", "sunrise"]
+INTEREST_VOCAB = ["nature", "history", "food", "shopping", "art", "nightlife", "sunrise",
+                  "night_market", "bar", "night_walk", "night_photo", "sunrise_beach", "sunrise_mountain"]
+SPECIAL_INTERESTS = {"night_market", "bar", "night_walk", "night_photo", "sunrise_beach", "sunrise_mountain"}
 # 兴趣 → (高德中文关键词, Google 英文关键词)。只在补位搜索里用；shopping 直接按分类搜。
 INTEREST_KEYWORDS: dict[str, tuple[str, str]] = {
     "nature": ("公园", "park"),
     "history": ("博物馆", "museum"),
     "art": ("美术馆", "art museum"),
     "nightlife": ("夜景", "night view"),
-    "sunrise": ("日出", "sunrise"),
+    "sunrise": ("日出观景", "sunrise viewpoint"),
+    "night_market": ("夜市", "night market"),
+    "bar": ("酒吧", "bar"),
+    "night_walk": ("夜景步行街", "night walk promenade"),
+    "night_photo": ("夜景观景台", "night photography viewpoint"),
+    "sunrise_beach": ("海滩 日出", "sunrise beach"),
+    "sunrise_mountain": ("山 日出观景台", "sunrise mountain viewpoint"),
     "food": ("美食街", "food street"),
 }
 # 购物按分类搜。高德的「购物服务」不带关键词会搜到便利店、超市（没评分按 4.0 算，还会被兴趣加权），
@@ -308,7 +316,7 @@ def _filler_jobs(ctx: TripContext, provider_name: str, city: str) -> list[tuple]
     for interest in dict.fromkeys(ctx.interests):  # 去重且保持顺序
         if interest == "shopping":
             jobs.append(_shopping_job(provider_name, city))
-        elif interest in INTEREST_KEYWORDS:
+        elif interest in INTEREST_KEYWORDS and interest not in SPECIAL_INTERESTS:
             zh, en = INTEREST_KEYWORDS[interest]
             jobs.append((city, ANY_CATEGORY, en if use_en else zh, INTEREST_LIMIT, interest))
     return jobs
@@ -394,6 +402,20 @@ async def fetch_candidates(
                 add(p, [tag])
         meta["shopping_search"] = len(merged) - before
 
+    # 明确选择的细分体验必须搜索，即使 LLM 已推荐足够多景点。
+    special = [i for i in dict.fromkeys(ctx.interests) if i in SPECIAL_INTERESTS or i in {"nightlife", "sunrise"}]
+    for r in await _gather_searches(provider, [
+        (search_city, ANY_CATEGORY, INTEREST_KEYWORDS[i][provider_name == "google"], INTEREST_LIMIT, i)
+        for i in special
+    ]):
+        if isinstance(r, BaseException):
+            log.warning("special_interest_search_failed: %r", r)
+            continue
+        tag, pois = r
+        for p in pois:
+            if is_sight(p) or (tag == "bar" and p.category == "restaurant"):
+                add(p, [tag])
+
     # 3：不够排满行程时补位（LLM 不可用时就是唯一来源）
     if len(merged) < slots:
         results = await _gather_searches(provider, _filler_jobs(ctx, provider_name, search_city))
@@ -411,10 +433,23 @@ async def fetch_candidates(
                 add(p, [tag] if tag else [])
         meta["filler"] = len(merged) - before
 
-    candidates = [to_agent_poi(p, tags) for p, tags in merged.values() if is_sight(p)]
+    candidates = [to_agent_poi(p, tags) for p, tags in merged.values()
+                  if is_sight(p) or ("bar" in tags and p.category == "restaurant")]
     candidates.sort(key=lambda p: (-priority(p, ctx.interests), p.poi_id))
-    meta["count"] = min(len(candidates), target)
-    return candidates[:target], meta
+    chosen = candidates[:target]
+    # 截断时仍保留每个已选细分兴趣的代表候选。
+    for interest in special:
+        if any(interest in p.tags for p in chosen):
+            continue
+        match = next((p for p in candidates[target:] if interest in p.tags), None)
+        if match is None or not chosen:
+            continue
+        protected = set(special)
+        victim = next((p for p in reversed(chosen) if not (set(p.tags) & protected)), None)
+        if victim is not None:
+            chosen[chosen.index(victim)] = match
+    meta["count"] = len(chosen)
+    return chosen, meta
 
 
 def candidate_center(candidates: list[POI], top_n: int) -> tuple[float, float] | None:

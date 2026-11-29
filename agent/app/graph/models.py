@@ -88,6 +88,10 @@ class POI:
     def windows_on(self, d: date) -> list[tuple[int, int]]:
         """当天的开放时间段（分钟）。空列表 = 当天闭馆。"""
         if self.opening_hours is None:
+            if set(self.tags) & {"sunrise", "sunrise_beach", "sunrise_mountain"}:
+                return [(5 * 60, 21 * 60)]
+            if set(self.tags) & {"nightlife", "night_market", "bar", "night_walk", "night_photo"}:
+                return [(9 * 60, 23 * 60)]
             return [(to_min(DEFAULT_OPEN_WINDOW[0]), to_min(DEFAULT_OPEN_WINDOW[1]))]
         spans = self.opening_hours.get(WEEKDAY_KEYS[d.weekday()]) or []
         return [(to_min(a), to_min(b)) for a, b in spans]
@@ -207,6 +211,12 @@ class TripContext:
         from datetime import timedelta
         preferred = self.weekend_window if (self.start_date + timedelta(days=day_index)).weekday() >= 5 else self.weekday_window
         start, end = (to_min(v) for v in (preferred or (self.daily_start, self.daily_end)))
+        # 显式工作日/周末时间优先；否则选中早鸟或夜生活代表愿意早出/晚归。
+        if preferred is None:
+            if set(self.interests) & {"sunrise", "sunrise_beach", "sunrise_mountain"}:
+                start = min(start, 5 * 60)
+            if set(self.interests) & {"nightlife", "night_market", "bar", "night_walk", "night_photo"}:
+                end = max(end, 23 * 60)
         w_start, w_end = self.day_windows.get(day_index + 1, (None, None))
         if day_index == 0 and self.first_day_start:
             w_start = max(w_start or "00:00", self.first_day_start)

@@ -1,4 +1,13 @@
 export const EN_TRANSLATIONS: Record<string, string> = {
+  "🌅 早鸟": "🌅 Early bird",
+  "夜生活偏好": "Nightlife preferences",
+  "早鸟偏好": "Early bird preferences",
+  "🏮 夜市": "🏮 Night markets",
+  "🍸 酒吧": "🍸 Bars",
+  "🌃 夜走": "🌃 Night walks",
+  "📷 夜景拍照": "📷 Night photography",
+  "🌊 海边看日出": "🌊 Sunrise by the sea",
+  "⛰️ 山上看日出": "⛰️ Sunrise in the mountains",
   "/人": "/people",
   "🎫 门票": "🎫 Tickets",
   "，承担": ",bear",

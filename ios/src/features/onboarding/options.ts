@@ -23,7 +23,7 @@ export const INTEREST_OPTIONS: { value: string; label: string }[] = [
   { value: 'shopping', label: '🛍️ 购物' },
   { value: 'art', label: '🎨 艺术' },
   { value: 'nightlife', label: '🌃 夜生活' },
-  { value: 'sunrise', label: '🌅 日出' },
+  { value: 'sunrise', label: '🌅 早鸟' },
 ];
 
 // profiles.lodging_pref 是单选枚举（CHECK 约束），所以这里只能四选一
@@ -50,3 +50,16 @@ export function normalizeDiet(diet: string[]): string[] {
     .map((v) => (v.startsWith(DIET_OTHER_PREFIX) ? `${DIET_OTHER_PREFIX}${v.slice(DIET_OTHER_PREFIX.length).trim()}` : v))
     .filter((v) => v !== DIET_OTHER_PREFIX);
 }
+
+export const SPECIAL_INTEREST_OPTIONS = [
+  { parent: 'nightlife', title: '夜生活偏好', options: [
+    { value: 'night_market', label: '🏮 夜市' },
+    { value: 'bar', label: '🍸 酒吧' },
+    { value: 'night_walk', label: '🌃 夜走' },
+    { value: 'night_photo', label: '📷 夜景拍照' },
+  ] },
+  { parent: 'sunrise', title: '早鸟偏好', options: [
+    { value: 'sunrise_beach', label: '🌊 海边看日出' },
+    { value: 'sunrise_mountain', label: '⛰️ 山上看日出' },
+  ] },
+] as const;

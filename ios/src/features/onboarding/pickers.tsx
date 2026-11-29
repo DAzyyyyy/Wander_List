@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { colors, radius, space, typography, WLTag } from '@/core/design-system';
 import type { LodgingPref, Pace } from '@/core/models';
-import { DIET_OPTIONS, DIET_OTHER_PREFIX, INTEREST_OPTIONS, LODGING_OPTIONS, PACE_OPTIONS } from './options';
+import { DIET_OPTIONS, DIET_OTHER_PREFIX, INTEREST_OPTIONS, SPECIAL_INTEREST_OPTIONS, LODGING_OPTIONS, PACE_OPTIONS } from './options';
 import { PaceCard } from './PaceCard';
 import { Text, TextInput } from '@/core/i18n/native';
 
@@ -46,15 +46,22 @@ export function PacePicker({ value, onChange }: { value: Pace; onChange: (v: Pac
 }
 
 export function InterestPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const toggleParent = (parent: string) => {
+    const group = SPECIAL_INTEREST_OPTIONS.find((g) => g.parent === parent);
+    onChange(value.includes(parent) && group
+      ? value.filter((v) => v !== parent && !group.options.some((o) => o.value === v))
+      : toggle(value, parent));
+  };
   return (
-    <View style={styles.tags}>
-      {INTEREST_OPTIONS.map((o) => (
-        <WLTag
-          key={o.value}
-          label={o.label}
-          selected={value.includes(o.value)}
-          onPress={() => onChange(toggle(value, o.value))}
-        />
+    <View style={{ gap: space.md }}>
+      <View style={styles.tags}>
+        {INTEREST_OPTIONS.map((o) => <WLTag key={o.value} label={o.label} selected={value.includes(o.value)} onPress={() => toggleParent(o.value)} />)}
+      </View>
+      {SPECIAL_INTEREST_OPTIONS.filter((g) => value.includes(g.parent)).map((g) => (
+        <View key={g.parent} style={{ gap: space.sm }}>
+          <Text style={styles.sectionHint}>{g.title} · 可多选</Text>
+          <View style={styles.tags}>{g.options.map((o) => <WLTag key={o.value} label={o.label} selected={value.includes(o.value)} onPress={() => onChange(toggle(value, o.value))} />)}</View>
+        </View>
       ))}
     </View>
   );
