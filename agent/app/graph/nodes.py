@@ -210,6 +210,12 @@ def _simulate_once(
     # 用户关掉的那顿（profiles.meals_enabled）当作已经吃过：不排，也不算漏
     lunch_done, dinner_done = not mw.lunch, not mw.dinner
     total_travel = 0
+    # 早餐仅在当天时间窗口覆盖早晨时安排；首尾日仍服从航班约束。
+    if mw.breakfast and day_start <= 9 * 60 + 30:
+        breakfast_start = max(day_start, 7 * 60)
+        if breakfast_start + MEAL_DURATION_MIN <= min(day_end, 10 * 60 + 30):
+            meals.append(("breakfast", breakfast_start, breakfast_start + MEAL_DURATION_MIN))
+            t = breakfast_start + MEAL_DURATION_MIN
     late = mw.lunch_soft_end if late_meals else mw.lunch_latest
 
     for idx, poi in enumerate(order):

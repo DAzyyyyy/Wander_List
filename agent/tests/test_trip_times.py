@@ -185,3 +185,15 @@ def test_replan_reads_generated_cards():
     day3 = [r for r in rows if r["day_index"] == 3]
     assert day_ctx(day1, loaded).daily_start == "16:00"
     assert day_ctx(day3, loaded).daily_end == "10:30"
+
+
+def test_weekday_and_weekend_preferences_respect_flight_bounds():
+    from datetime import date
+    from app.graph.models import TripContext, to_min
+
+    ctx = TripContext(trip_id=None, city='Test', start_date=date(2026, 11, 27), days=3,
+                      weekday_window=('08:00', '20:00'), weekend_window=('10:00', '22:00'),
+                      arrive_at='09:00', leave_at='18:00')
+    assert ctx.window(0) == (to_min('10:00'), to_min('20:00'))
+    assert ctx.window(1) == (to_min('10:00'), to_min('22:00'))
+    assert ctx.window(2) == (to_min('10:00'), to_min('16:30'))

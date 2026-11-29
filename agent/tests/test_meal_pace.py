@@ -116,10 +116,10 @@ def test_dinner_required_follows_tier():
 
 
 def test_lunch_off():
-    mw = meal_windows(None, ["breakfast", "dinner"])  # 早饭比赛前不排，忽略
+    mw = meal_windows(None, ["breakfast", "dinner"])
     for p in plans(mw):
         for d in p.days:
-            assert {k for k, _, _ in d.meals} == {"dinner"}
+            assert {k for k, _, _ in d.meals} == {"breakfast", "dinner"}
             assert day_missed_meals(d, mw) == 0
 
 

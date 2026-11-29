@@ -22,7 +22,7 @@ export function usePressFeedback(pressedScale = 0.95) {
       toValue,
       useNativeDriver: true,
       speed: 34,
-      bounciness: toValue === 1 ? 9 : 0,
+      bounciness: toValue === 1 ? 15 : 0,
     }).start();
   }
 

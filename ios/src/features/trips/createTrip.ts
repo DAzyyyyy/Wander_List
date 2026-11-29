@@ -13,6 +13,8 @@ export type TripCreateInput = {
   currency: string;
   budget_cents?: number;
   lodging_pref?: LodgingPref;
+  inbound_arrival_time?: string;
+  outbound_departure_time?: string;
 };
 
 export type CreatedTrip = { id: string; invite_code: string; status: TripStatus };

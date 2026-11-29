@@ -38,13 +38,14 @@ from providers.models import POI as ProviderPOI
 
 log = logging.getLogger(__name__)
 
-INTEREST_VOCAB = ["nature", "history", "food", "shopping", "art", "nightlife"]
+INTEREST_VOCAB = ["nature", "history", "food", "shopping", "art", "nightlife", "sunrise"]
 # 兴趣 → (高德中文关键词, Google 英文关键词)。只在补位搜索里用；shopping 直接按分类搜。
 INTEREST_KEYWORDS: dict[str, tuple[str, str]] = {
     "nature": ("公园", "park"),
     "history": ("博物馆", "museum"),
     "art": ("美术馆", "art museum"),
     "nightlife": ("夜景", "night view"),
+    "sunrise": ("日出", "sunrise"),
     "food": ("美食街", "food street"),
 }
 # 购物按分类搜。高德的「购物服务」不带关键词会搜到便利店、超市（没评分按 4.0 算，还会被兴趣加权），

@@ -61,6 +61,10 @@ export default function NewTripScreen() {
   const [noBudget, setNoBudget] = useState(false);
   const [lodging, setLodging] = useState<LodgingPref>(profile?.lodging_pref ?? 'any');
   const [note, setNote] = useState('');
+  const [arrival, setArrival] = useState('');
+  const [departure, setDeparture] = useState('');
+  const validTime = (value: string) => !value || /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+  const timesValid = validTime(arrival) && validTime(departure);
 
   // 行程建好但生成没启动时，重试只重发生成，不重复建 trip
   const [createdTripId, setCreatedTripId] = useState<string | null>(null);
@@ -72,7 +76,7 @@ export default function NewTripScreen() {
   const city = dest.city.trim();
   const country = dest.country ?? (/^[A-Z]{2}$/.test(manualCountry) ? manualCountry : null);
   const needsManualCountry = market === 'overseas' && city.length > 0 && dest.country === null;
-  const canSubmit = city.length > 0 && country !== null && range.end !== null && !submitting;
+  const canSubmit = city.length > 0 && country !== null && range.end !== null && !submitting && timesValid;
 
   function onBudgetChange(yuan: number) {
     setBudgetTouched(true);
@@ -98,6 +102,8 @@ export default function NewTripScreen() {
           currency: 'CNY',
           budget_cents: noBudget ? undefined : budget * 100,
           lodging_pref: lodging,
+          inbound_arrival_time: arrival || undefined,
+          outbound_departure_time: departure || undefined,
         });
         tripId = trip.id;
         setCreatedTripId(trip.id);
@@ -170,6 +176,12 @@ export default function NewTripScreen() {
 
           <PrefSection title="什么时候" hint={range.end ? formatRangeLabel(range.start, range.end) : undefined}>
             <DateRangePicker value={range} onChange={setRange} minDate={todayISO()} maxDays={MAX_DAYS} />
+          </PrefSection>
+
+          <PrefSection title="航班时间" hint="选填，使用目的地当地时间（24 小时制）。抵达后预留 1 小时，出发前预留 1.5 小时。">
+            <TextInput style={styles.input} value={arrival} onChangeText={setArrival} placeholder="首日抵达时间，例如 14:30" accessibilityLabel="首日抵达时间" maxLength={5} keyboardType="numbers-and-punctuation" />
+            <TextInput style={styles.input} value={departure} onChangeText={setDeparture} placeholder="末日出发时间，例如 18:00" accessibilityLabel="末日出发时间" maxLength={5} keyboardType="numbers-and-punctuation" />
+            {!timesValid ? <Text style={styles.error}>请输入有效时间，格式为 HH:MM</Text> : null}
           </PrefSection>
 
           <PrefSection title="几个人">
