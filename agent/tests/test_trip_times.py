@@ -189,6 +189,7 @@ def test_replan_reads_generated_cards():
 
 def test_weekday_and_weekend_preferences_respect_flight_bounds():
     from datetime import date
+
     from app.graph.models import TripContext, to_min
 
     ctx = TripContext(trip_id=None, city='Test', start_date=date(2026, 11, 27), days=3,
@@ -200,8 +201,8 @@ def test_weekday_and_weekend_preferences_respect_flight_bounds():
 
 
 def test_special_interest_places_use_early_and_evening_windows():
-    from app.graph.nodes import _simulate
     from app.graph.models import meal_windows
+    from app.graph.nodes import _simulate
     from tests.test_dinner import ctx, poi
 
     c = ctx()
@@ -220,8 +221,8 @@ def test_special_interest_places_use_early_and_evening_windows():
 
 
 def test_special_interest_never_overrides_explicit_window_or_arrival():
-    from tests.test_dinner import ctx, poi
     from app.graph.nodes import _simulate
+    from tests.test_dinner import ctx, poi
 
     c = ctx()
     c.interests = ['sunrise_beach']
