@@ -41,7 +41,7 @@ function HapticTabButton({ children, onPress, style, ...props }: HapticTabButton
         feedback.onPressOut();
       }}
     >
-      <Animated.View style={[{ flex: 1, alignItems: 'center', justifyContent: 'center' }, feedback.animatedStyle]}>
+      <Animated.View style={[{ flex: 1, alignItems: 'center', justifyContent: 'center', shadowColor: colors.primary, shadowOpacity: 0.22, shadowRadius: 3, shadowOffset: { width: 0, height: 2 } }, feedback.animatedStyle]}>
         {children}
       </Animated.View>
     </Pressable>

@@ -30,6 +30,8 @@ class TripCreate(BaseModel):
     currency: str
     budget_cents: int | None = None
     lodging_pref: str | None = None
+    inbound_arrival_time: str | None = Field(default=None, pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+    outbound_departure_time: str | None = Field(default=None, pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 
 
 class TripBaseUpdate(BaseModel):

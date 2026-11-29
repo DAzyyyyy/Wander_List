@@ -10,7 +10,7 @@ import { KeyboardAvoidingView,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, space, typography, WLButton } from '@/core/design-system';
+import { colors, space, typography, WLButton, WLTag } from '@/core/design-system';
 import type { LodgingPref, Pace, Profile } from '@/core/models';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { normalizeDiet } from '@/features/onboarding/options';
@@ -18,7 +18,7 @@ import { DietPicker, InterestPicker, LodgingPicker, PacePicker, PrefSection } fr
 import { PageHeader } from '@/features/profile/PageHeader';
 import type { ProfilePatch } from '@/features/profile/updateProfile';
 import { useSaveProfile } from '@/features/profile/useSaveProfile';
-import { Text } from '@/core/i18n/native';
+import { Text, TextInput } from '@/core/i18n/native';
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((v) => b.includes(v));
 
@@ -36,6 +36,14 @@ function PreferencesForm({ profile }: { profile: Profile }) {
   const [lodging, setLodging] = useState<LodgingPref>(profile.lodging_pref);
   const [diet, setDiet] = useState<string[]>(profile.diet);
   const [saved, setSaved] = useState(false);
+  const [meals, setMeals] = useState(profile.meals_enabled ?? ['breakfast', 'lunch', 'dinner']);
+  const [mealPace, setMealPace] = useState(profile.meal_pace ?? 'flexible');
+  const [weekdayStart, setWeekdayStart] = useState(profile.weekday_start?.slice(0, 5) ?? '');
+  const [weekdayEnd, setWeekdayEnd] = useState(profile.weekday_end?.slice(0, 5) ?? '');
+  const [weekendStart, setWeekendStart] = useState(profile.weekend_start?.slice(0, 5) ?? '');
+  const [weekendEnd, setWeekendEnd] = useState(profile.weekend_end?.slice(0, 5) ?? '');
+  const validPair = (start: string, end: string) => (!start && !end) || (/^([01]\d|2[0-3]):[0-5]\d$/.test(start) && /^([01]\d|2[0-3]):[0-5]\d$/.test(end) && start < end);
+  const timesValid = validPair(weekdayStart, weekdayEnd) && validPair(weekendStart, weekendEnd);
 
   // 和当前 profile 比，只提交改过的字段
   const patch = useMemo<ProfilePatch>(() => {
@@ -45,11 +53,16 @@ function PreferencesForm({ profile }: { profile: Profile }) {
     if (lodging !== profile.lodging_pref) p.lodging_pref = lodging;
     const d = normalizeDiet(diet);
     if (!sameSet(d, profile.diet)) p.diet = d;
+    if (!sameSet(meals, profile.meals_enabled ?? ['breakfast', 'lunch', 'dinner'])) p.meals_enabled = meals;
+    if (mealPace !== (profile.meal_pace ?? 'flexible')) p.meal_pace = mealPace;
+    for (const [key, value] of Object.entries({ weekday_start: weekdayStart, weekday_end: weekdayEnd, weekend_start: weekendStart, weekend_end: weekendEnd }) as ["weekday_start" | "weekday_end" | "weekend_start" | "weekend_end", string][]) {
+      if (value !== (profile[key]?.slice(0, 5) ?? '')) p[key] = value || null;
+    }
     return p;
-  }, [pace, interests, lodging, diet, profile]);
+  }, [pace, interests, lodging, diet, meals, mealPace, weekdayStart, weekdayEnd, weekendStart, weekendEnd, profile]);
 
   const dirty = Object.keys(patch).length > 0;
-  const canSave = dirty && interests.length > 0 && !saving;
+  const canSave = dirty && interests.length > 0 && !saving && timesValid;
 
   const edit =
     <T,>(setter: (v: T) => void) =>
@@ -73,6 +86,16 @@ function PreferencesForm({ profile }: { profile: Profile }) {
           </PrefSection>
           <PrefSection title="兴趣" hint="可多选，至少选一个">
             <InterestPicker value={interests} onChange={edit(setInterests)} />
+          </PrefSection>
+          <PrefSection title="安排三餐" hint="可多选，未选择的餐次不会安排">
+            <View style={styles.tags}>{([['breakfast', '早餐'], ['lunch', '午餐'], ['dinner', '晚餐']] as const).map(([value, label]) => <WLTag key={value} label={label} selected={meals.includes(value)} onPress={() => edit(setMeals)(meals.includes(value) ? meals.filter((m) => m !== value) : [...meals, value])} />)}</View>
+          </PrefSection>
+          <PrefSection title="饭点偏好">
+            <View style={styles.tags}>{([['early', '早一点'], ['normal', '正常'], ['late', '晚一点'], ['flexible', '灵活']] as const).map(([value, label]) => <WLTag key={value} label={label} selected={mealPace === value} onPress={() => edit(setMealPace)(value)} />)}</View>
+          </PrefSection>
+          <PrefSection title="逐日游玩时间" hint="工作日和周末分别填写开始与结束时间；留空使用默认时间。">
+            {([['工作日开始', weekdayStart, setWeekdayStart], ['工作日结束', weekdayEnd, setWeekdayEnd], ['周末开始', weekendStart, setWeekendStart], ['周末结束', weekendEnd, setWeekendEnd]] as const).map(([label, value, setter]) => <TextInput key={label} accessibilityLabel={label} style={styles.timeInput} placeholder={`${label} HH:MM`} value={value} onChangeText={edit(setter)} maxLength={5} keyboardType="numbers-and-punctuation" />)}
+            {!timesValid ? <Text style={styles.error}>请成对输入有效时间，且结束时间晚于开始时间</Text> : null}
           </PrefSection>
           <PrefSection title="住宿偏好">
             <LodgingPicker value={lodging} onChange={edit(setLodging)} />
@@ -104,6 +127,8 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
     backgroundColor: colors.surface,
   },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  timeInput: { ...typography.body, color: colors.ink, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 8, padding: space.md },
   error: { ...typography.caption, color: colors.danger, textAlign: 'center' },
   savedTip: { ...typography.caption, color: colors.success, textAlign: 'center' },
 });

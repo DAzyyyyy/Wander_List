@@ -23,9 +23,9 @@ from app.graph.nodes import road_km, walkable
 # ---- 参考价位（人民币，分）。key：国家代码，"*" 是其他海外 -----------------------------------
 # 餐饮：每人每顿
 MEAL_PER_PERSON = {
-    "CN": {"lunch": 6_000, "dinner": 9_000},
-    "JP": {"lunch": 9_000, "dinner": 16_000},
-    "*": {"lunch": 12_000, "dinner": 20_000},
+    "CN": {"breakfast": 3_000, "lunch": 6_000, "dinner": 9_000},
+    "JP": {"breakfast": 5_000, "lunch": 9_000, "dinner": 16_000},
+    "*": {"breakfast": 6_000, "lunch": 12_000, "dinner": 20_000},
 }
 # 门票：需购票、但 Provider 没给票价时每人按这个算
 TICKET_PER_PERSON = {"CN": 6_000, "JP": 8_000, "*": 15_000}

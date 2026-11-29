@@ -112,6 +112,7 @@ class MealWindows:
     dinner_earliest: int = 17 * 60 + 30
     dinner_latest: int = 19 * 60 + 30
     dinner_required_end: int = 20 * 60 + 30
+    breakfast: bool = False
     lunch: bool = True
     dinner: bool = True
 
@@ -147,7 +148,7 @@ def meal_windows(meal_pace: str | None, meals_enabled: list[str] | None) -> Meal
             dinner_required_end=dinner + 60,
         )
     if meals_enabled is not None:
-        mw = replace(mw, lunch="lunch" in meals_enabled, dinner="dinner" in meals_enabled)
+        mw = replace(mw, breakfast="breakfast" in meals_enabled, lunch="lunch" in meals_enabled, dinner="dinner" in meals_enabled)
     return mw
 
 
@@ -171,6 +172,8 @@ class TripContext:
     daily_end: str = "21:00"
     # replan / 对话用：某几天单独收窄的时间范围 {第几天(1 起): (最早开始, 最晚结束)}，见 day_window.py
     day_windows: dict[int, tuple[str | None, str | None]] = field(default_factory=dict)
+    weekday_window: tuple[str, str] | None = None
+    weekend_window: tuple[str, str] | None = None
     # trips.inbound_arrival_time / outbound_departure_time（migration 015）：第一天几点到、最后一天几点走。
     # 只有生成时用；生成会写可见的「抵达 / 离开」卡，之后 replan / 对话认卡片（apply_windows 会清掉这两个）
     arrive_at: str | None = None
@@ -201,7 +204,9 @@ class TripContext:
         每天的默认时间，叠上这一天单独收窄的（day_windows）和首尾日的到达 / 离开，取最窄的。
         replan 传进来的 ctx 已经被 replan.day_ctx 收窄过，这里再叠一次结果不变。
         """
-        start, end = to_min(self.daily_start), to_min(self.daily_end)
+        from datetime import timedelta
+        preferred = self.weekend_window if (self.start_date + timedelta(days=day_index)).weekday() >= 5 else self.weekday_window
+        start, end = (to_min(v) for v in (preferred or (self.daily_start, self.daily_end)))
         w_start, w_end = self.day_windows.get(day_index + 1, (None, None))
         if day_index == 0 and self.first_day_start:
             w_start = max(w_start or "00:00", self.first_day_start)

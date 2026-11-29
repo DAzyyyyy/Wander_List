@@ -12,6 +12,12 @@ export type Profile = {
   pace: Pace;
   daily_start: string; // "09:00:00"
   daily_end: string;
+  meals_enabled?: string[];
+  meal_pace?: "early" | "normal" | "late" | "flexible";
+  weekday_start?: string | null;
+  weekday_end?: string | null;
+  weekend_start?: string | null;
+  weekend_end?: string | null;
   interests: string[];
   diet: string[];
   lodging_pref: LodgingPref;

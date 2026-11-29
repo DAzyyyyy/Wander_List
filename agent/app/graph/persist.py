@@ -9,7 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 
 from app.graph.models import Plan, TripContext, meal_windows, to_hhmm, to_min
 
-MEAL_TITLE = {"lunch": "午餐", "dinner": "晚餐"}
+MEAL_TITLE = {"breakfast": "早餐", "lunch": "午餐", "dinner": "晚餐"}
 MEAL_SEP = " · "  # 选了餐厅的用餐行标题：「午餐 · 陈麻婆豆腐」
 # 第一天 / 最后一天的交通卡（kind = transit）：「抵达成都」「离开成都」。
 # replan.day_ctx 按标题前缀认它们决定这一天从几点排到几点，改名字两边一起改
@@ -125,6 +125,8 @@ def trip_to_ctx(
         interests=list(profile.get("interests") or []),
         daily_start=_hhmm(profile.get("daily_start"), "09:00"),
         daily_end=_hhmm(profile.get("daily_end"), "21:00"),
+        weekday_window=(_hhmm(profile["weekday_start"], None), _hhmm(profile["weekday_end"], None)) if profile.get("weekday_start") and profile.get("weekday_end") else None,
+        weekend_window=(_hhmm(profile["weekend_start"], None), _hhmm(profile["weekend_end"], None)) if profile.get("weekend_start") and profile.get("weekend_end") else None,
         arrive_at=_hhmm(trip.get("inbound_arrival_time"), None),
         leave_at=_hhmm(trip.get("outbound_departure_time"), None),
         meals=meal_windows(

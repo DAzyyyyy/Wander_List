@@ -53,7 +53,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.sm,
   },
   back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  backIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  backIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, shadowColor: '#000', shadowOpacity: 0.16, shadowRadius: 3, shadowOffset: { width: 0, height: 2 }, elevation: 3, alignItems: 'center', justifyContent: 'center' },
   // 标题绝对居中，不受右侧按钮个数影响；两边各留出两个按钮的宽度
   title: { ...typography.heading, color: colors.ink, position: 'absolute', left: 96, right: 96, textAlign: 'center' },
   right: { minWidth: 40, height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space.md, paddingRight: space.sm },

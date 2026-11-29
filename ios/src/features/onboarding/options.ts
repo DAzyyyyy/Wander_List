@@ -23,6 +23,7 @@ export const INTEREST_OPTIONS: { value: string; label: string }[] = [
   { value: 'shopping', label: '🛍️ 购物' },
   { value: 'art', label: '🎨 艺术' },
   { value: 'nightlife', label: '🌃 夜生活' },
+  { value: 'sunrise', label: '🌅 日出' },
 ];
 
 // profiles.lodging_pref 是单选枚举（CHECK 约束），所以这里只能四选一
