@@ -94,7 +94,7 @@ function PreferencesForm({ profile }: { profile: Profile }) {
             <View style={styles.tags}>{([['early', '早一点'], ['normal', '正常'], ['late', '晚一点'], ['flexible', '灵活']] as const).map(([value, label]) => <WLTag key={value} label={label} selected={mealPace === value} onPress={() => edit(setMealPace)(value)} />)}</View>
           </PrefSection>
           <PrefSection title="逐日游玩时间" hint="工作日和周末分别填写开始与结束时间；留空使用默认时间。">
-            {([['工作日开始', weekdayStart, setWeekdayStart], ['工作日结束', weekdayEnd, setWeekdayEnd], ['周末开始', weekendStart, setWeekendStart], ['周末结束', weekendEnd, setWeekendEnd]] as const).map(([label, value, setter]) => <TextInput key={label} accessibilityLabel={label} style={styles.timeInput} placeholder={`${label} HH:MM`} value={value} onChangeText={edit(setter)} maxLength={5} keyboardType="numbers-and-punctuation" />)}
+            {([['工作日开始', weekdayStart, setWeekdayStart], ['工作日结束', weekdayEnd, setWeekdayEnd], ['周末开始', weekendStart, setWeekendStart], ['周末结束', weekendEnd, setWeekendEnd]] as const).map(([label, value, setter]) => <TextInput key={label} accessibilityLabel={label} style={styles.timeInput} placeholderTextColor={colors.inkTertiary} placeholder={`${label} HH:MM`} value={value} onChangeText={edit(setter)} maxLength={5} keyboardType="numbers-and-punctuation" />)}
             {!timesValid ? <Text style={styles.error}>请成对输入有效时间，且结束时间晚于开始时间</Text> : null}
           </PrefSection>
           <PrefSection title="住宿偏好">

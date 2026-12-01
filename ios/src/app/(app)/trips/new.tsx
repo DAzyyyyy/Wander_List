@@ -179,8 +179,8 @@ export default function NewTripScreen() {
           </PrefSection>
 
           <PrefSection title="航班时间" hint="选填，使用目的地当地时间（24 小时制）。抵达后预留 1 小时，出发前预留 1.5 小时。">
-            <TextInput style={styles.input} value={arrival} onChangeText={setArrival} placeholder="首日抵达时间，例如 14:30" accessibilityLabel="首日抵达时间" maxLength={5} keyboardType="numbers-and-punctuation" />
-            <TextInput style={styles.input} value={departure} onChangeText={setDeparture} placeholder="末日出发时间，例如 18:00" accessibilityLabel="末日出发时间" maxLength={5} keyboardType="numbers-and-punctuation" />
+            <TextInput style={styles.input} value={arrival} onChangeText={setArrival} placeholderTextColor={colors.inkTertiary} placeholder="首日抵达时间，例如 14:30" accessibilityLabel="首日抵达时间" maxLength={5} keyboardType="numbers-and-punctuation" />
+            <TextInput style={styles.input} value={departure} onChangeText={setDeparture} placeholderTextColor={colors.inkTertiary} placeholder="末日出发时间，例如 18:00" accessibilityLabel="末日出发时间" maxLength={5} keyboardType="numbers-and-punctuation" />
             {!timesValid ? <Text style={styles.error}>请输入有效时间，格式为 HH:MM</Text> : null}
           </PrefSection>
 

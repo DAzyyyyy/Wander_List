@@ -268,8 +268,8 @@ export default function TodayExpensesScreen() {
       <Text style={styles.liveHint}>共享实时账本 · 保存后同行成员立即可见</Text>
       <WLCard>
         <Text style={styles.label}>金额</Text>
-        <TextInput ref={amountRef} autoFocus keyboardType="decimal-pad" placeholder="0.00" value={amount} onChangeText={setAmount} style={styles.amountInput} />
-        <TextInput placeholder="这笔是什么？" value={title} onChangeText={setTitle} maxLength={120} style={styles.textInput} />
+        <TextInput ref={amountRef} autoFocus keyboardType="decimal-pad" placeholderTextColor={colors.inkTertiary} placeholder="0.00" value={amount} onChangeText={setAmount} style={styles.amountInput} />
+        <TextInput placeholderTextColor={colors.inkTertiary} placeholder="这笔是什么？" value={title} onChangeText={setTitle} maxLength={120} style={styles.textInput} />
         <View style={styles.tags}>{categories.map((item) => <WLTag key={item.value} label={item.label} selected={category === item.value} onPress={() => setCategory(item.value)} />)}</View>
         <Text style={styles.label}>谁付的钱</Text>
         <View style={styles.tags}>{members.map((m) => <WLTag key={m.user_id} label={memberName(m.user_id)} selected={payerId === m.user_id} onPress={() => setPayerId(m.user_id)} />)}</View>

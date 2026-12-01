@@ -124,7 +124,7 @@ export default function NewExpenseScreen() {
               autoFocus
               keyboardType="decimal-pad"
               onChangeText={setAmount}
-              placeholder="0.00"
+              placeholderTextColor={colors.inkTertiary} placeholder="0.00"
               style={styles.amountInput}
               value={amount}
             />
@@ -137,7 +137,7 @@ export default function NewExpenseScreen() {
             accessibilityLabel="消费标题"
             maxLength={120}
             onChangeText={setTitle}
-            placeholder="例如：晚餐火锅"
+            placeholderTextColor={colors.inkTertiary} placeholder="例如：晚餐火锅"
             style={styles.textInput}
             value={title}
           />
