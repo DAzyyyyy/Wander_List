@@ -16,6 +16,33 @@ describe('translateText', () => {
     expect(translateText('今天共 3 笔', 'en')).not.toMatch(/[\u3400-\u9fff]/);
   });
 
+  it('translates preferences, flight inputs and validation messages', () => {
+    const inputs = [
+      '安排三餐', '可多选，未选择的餐次不会安排', '早餐', '午餐', '晚餐', '饭点偏好',
+      '早一点', '正常', '晚一点', '灵活', '逐日游玩时间',
+      '工作日和周末分别填写开始与结束时间；留空使用默认时间。',
+      '工作日开始 HH:MM', '工作日结束 HH:MM', '周末开始 HH:MM', '周末结束 HH:MM',
+      '请成对输入有效时间，且结束时间晚于开始时间', '航班时间',
+      '选填，使用目的地当地时间（24 小时制）。抵达后预留 1 小时，出发前预留 1.5 小时。',
+      '首日抵达时间，例如 14:30', '末日出发时间，例如 18:00', '请输入有效时间，格式为 HH:MM',
+    ];
+    for (const input of inputs) expect(translateText(input, 'en')).not.toMatch(/[\u3400-\u9fff]/);
+  });
+
+  it('formats variable itinerary copy without mixing languages or plural errors', () => {
+    expect(translateText('共 3 天，最多 14 天', 'en')).toBe('3 days total · maximum 14 days');
+    expect(translateText('1 人', 'en')).toBe('1 traveler');
+    expect(translateText('2 人', 'en')).toBe('2 travelers');
+    expect(translateText('1 小时', 'en')).toBe('1 hour');
+    expect(translateText('1.5 小时', 'en')).toBe('1.5 hours');
+    expect(translateText('480 米', 'en')).toBe('480 m');
+    expect(translateText('对第 1 天的安排说点什么…', 'en')).toBe('Ask about your Day 1 plans…');
+    expect(translateText('抵达 Shanghai', 'en')).toBe('Arrive in Shanghai');
+    expect(translateText('离开 Shanghai', 'en')).toBe('Depart from Shanghai');
+    expect(translateText('午餐 · 蟹园一品', 'en')).toBe('Lunch · 蟹园一品');
+    expect(translateText('1 小时', 'zh')).toBe('1 小时');
+  });
+
   it('does not leave Chinese characters in the generated English catalog', () => {
     expect(Object.values(EN_TRANSLATIONS).filter((value) => /[\u3400-\u9fff]/.test(value))).toEqual([]);
   });
