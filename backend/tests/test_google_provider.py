@@ -85,6 +85,68 @@ async def test_search_parses_and_validates_against_shared_model():
 
 
 @pytest.mark.asyncio
+async def test_opening_hours_crossing_midnight_splits_into_two_days():
+    # open 周五 22:00，close 周六 01:00：原样塞进同一天会变成 ["22:00","01:00"]，
+    # 字符串排序上看起来像"关门比开门早"，前端按这个画时间条会画反。拆成两天才对。
+    resp = {
+        "places": [
+            {
+                "id": "ChIJbar",
+                "displayName": {"text": "深夜酒吧"},
+                "location": {"latitude": 35.0, "longitude": 139.0},
+                "primaryType": "bar",
+                "regularOpeningHours": {
+                    "periods": [
+                        {
+                            "open": {"day": 5, "hour": 22, "minute": 0},
+                            "close": {"day": 6, "hour": 1, "minute": 0},
+                        },
+                    ]
+                },
+            }
+        ]
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=resp)
+
+    provider = GooglePlacesProvider("fake-key", client=_client_with_handler(handler))
+    pois = await provider.search("Tokyo", "restaurant", None, 5)
+
+    assert pois[0].opening_hours == {"fri": [["22:00", "23:59"]], "sat": [["00:00", "01:00"]]}
+
+
+@pytest.mark.asyncio
+async def test_any_category_search_omits_included_type():
+    # category="any"（Agent 遇到识别不了的兴趣标签，比如夜生活/日出候选）不该被硬塞进
+    # tourist_attraction 过滤，不然压根搜不到那些地方。见 agent/app/graph/candidates.py 的注释。
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json=_SEARCH_RESPONSE)
+
+    provider = GooglePlacesProvider("fake-key", client=_client_with_handler(handler))
+    await provider.search("Tokyo", "any", "夜市", 5)
+
+    assert "includedType" not in captured["body"]
+
+
+@pytest.mark.asyncio
+async def test_known_category_search_still_sets_included_type():
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json=_SEARCH_RESPONSE)
+
+    provider = GooglePlacesProvider("fake-key", client=_client_with_handler(handler))
+    await provider.search("Tokyo", "restaurant", None, 5)
+
+    assert captured["body"]["includedType"] == "restaurant"
+
+
+@pytest.mark.asyncio
 async def test_nearby_filters_by_min_rating_but_keeps_unrated():
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/v1/places:searchNearby"
