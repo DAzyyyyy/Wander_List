@@ -81,46 +81,47 @@ export function ItineraryCard({ item, position, total, nextStop, width, photo, p
         </View>
       </View>
 
-      <View style={styles.body}>
-        <Text style={styles.title} numberOfLines={2}>
-          {item.title}
-        </Text>
+      <View style={[styles.body, compact && styles.bodyCompact]}>
+        {/* 信息区可以收缩（放不下就裁掉），下面的导航按钮永远保持完整高度、不被顶出卡片 */}
+        <View style={[styles.info, compact && styles.infoCompact]}>
+          <Text style={styles.title} numberOfLines={compact ? 1 : 2}>
+            {item.title}
+          </Text>
 
-        {time ? (
-          <View style={styles.row}>
-            <Ionicons name="time-outline" size={18} color={colors.primary} />
-            <Text style={styles.time}>{time}</Text>
-            {duration ? (
-              <Text style={styles.meta}>
-                {item.kind === 'poi'
-                  ? language === 'en' ? `Suggested ${duration}` : `建议游玩 ${duration}`
-                  : duration}
+          {time ? (
+            <View style={styles.row}>
+              <Ionicons name="time-outline" size={18} color={colors.primary} />
+              <Text style={styles.time}>{time}</Text>
+              {duration ? (
+                <Text style={styles.meta}>
+                  {item.kind === 'poi'
+                    ? language === 'en' ? `Suggested ${duration}` : `建议游玩 ${duration}`
+                    : duration}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+
+          {item.rating !== null || ticket ? (
+            <View style={styles.row}>
+              {item.rating !== null ? (
+                <>
+                  <Ionicons name="star" size={16} color={colors.warning} />
+                  <Text style={styles.metaStrong}>{Number(item.rating).toFixed(1)}</Text>
+                </>
+              ) : null}
+              {ticket ? <Text style={styles.meta}>{language === 'en' ? 'Ticket' : '门票'} {ticket}</Text> : null}
+            </View>
+          ) : null}
+
+          {notes && !compact ? (
+            <View style={styles.notes}>
+              <Text style={styles.notesText} numberOfLines={3}>
+                {notes}
               </Text>
-            ) : null}
-          </View>
-        ) : null}
-
-        {item.rating !== null || ticket ? (
-          <View style={styles.row}>
-            {item.rating !== null ? (
-              <>
-                <Ionicons name="star" size={16} color={colors.warning} />
-                <Text style={styles.metaStrong}>{Number(item.rating).toFixed(1)}</Text>
-              </>
-            ) : null}
-            {ticket ? <Text style={styles.meta}>{language === 'en' ? 'Ticket' : '门票'} {ticket}</Text> : null}
-          </View>
-        ) : null}
-
-        {notes && !compact ? (
-          <View style={styles.notes}>
-            <Text style={styles.notesText} numberOfLines={3}>
-              {notes}
-            </Text>
-          </View>
-        ) : null}
-
-        <View style={styles.spacer} />
+            </View>
+          ) : null}
+        </View>
 
         {onNavigate ? (
           <Pressable
@@ -140,7 +141,7 @@ export function ItineraryCard({ item, position, total, nextStop, width, photo, p
           </Pressable>
         ) : null}
 
-        {nextStop ? (
+        {nextStop && !compact ? (
           <View style={styles.next}>
             <Ionicons name="arrow-forward-circle-outline" size={18} color={colors.inkSecondary} />
             <Text style={styles.nextText} numberOfLines={1}>
@@ -186,7 +187,7 @@ const styles = StyleSheet.create({
   },
   coverImage: { ...StyleSheet.absoluteFill },
   coverEmoji: { fontSize: 64 },
-  coverCompact: { height: 96 },
+  coverCompact: { height: 80 },
   coverEmojiCompact: { fontSize: 36 },
   position: {
     position: 'absolute',
@@ -227,16 +228,19 @@ const styles = StyleSheet.create({
   },
   badgeText: { ...typography.caption, fontWeight: '600', color: colors.white },
   body: { flex: 1, padding: space.md, gap: space.sm },
+  bodyCompact: { paddingVertical: space.sm, gap: space.xs },
+  info: { flex: 1, gap: space.sm, overflow: 'hidden' },
+  infoCompact: { gap: space.xs },
   title: { ...typography.heading, color: colors.ink },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   time: { ...typography.body, fontWeight: '600', color: colors.ink, fontVariant: ['tabular-nums'] },
-  meta: { ...typography.caption, color: colors.inkSecondary },
+  meta: { ...typography.caption, color: colors.inkSecondary, flexShrink: 1 },
   metaStrong: { ...typography.body, fontWeight: '600', color: colors.ink },
   notes: { backgroundColor: colors.bgMuted, borderRadius: radius.sm, padding: space.sm },
   notesText: { ...typography.caption, color: colors.inkSecondary },
-  spacer: { flex: 1 },
   navigate: {
     minHeight: 40,
+    flexShrink: 0,
     borderRadius: radius.sm,
     backgroundColor: colors.primary,
     flexDirection: 'row',

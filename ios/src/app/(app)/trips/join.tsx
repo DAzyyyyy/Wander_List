@@ -57,7 +57,7 @@ export default function JoinTripScreen() {
             setError(null);
           }}
           onSubmitEditing={submit}
-          placeholder="例如 K7QX2M"
+          placeholderTextColor={colors.inkTertiary} placeholder="例如 K7QX2M"
           returnKeyType="join"
           style={styles.input}
           value={code}
