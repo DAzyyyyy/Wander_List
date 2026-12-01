@@ -27,6 +27,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from app.api.chat_en import en_message, en_title
 from app.api.itinerary import (
     current_user,
     get_llm,
@@ -456,6 +457,7 @@ def compose_reply(
 
 
 def _compose_reply_en(lead: str, results: list[dict], failed: list[dict], lost: list[str]) -> str:
+    """英文版：结构和中文版一样。系统写的提示语、天数标签按模板翻成英文（chat_en），地名保持原样。"""
     ok = [r for r in results if r["ok"]]
     if not results:
         return lead.strip()[:240]
@@ -466,19 +468,29 @@ def _compose_reply_en(lead: str, results: list[dict], failed: list[dict], lost: 
     )
     if reply and reply[-1] not in ".!?":
         reply += "."
-    moved = [f"Moved “{m['title']}” to day {m['day']}" for r in ok for m in r.get("moved") or []]
+    moved = [
+        f"Moved “{en_title(m['title'])}” to day {m['day']}"
+        for r in ok
+        for m in r.get("moved") or []
+    ]
     if moved:
         reply += " " + "; ".join(moved) + "."
-    dropped = [t for r in ok for t in r.get("dropped") or []]
+    dropped = [en_title(t) for r in ok for t in r.get("dropped") or []]
     if dropped:
         reply += f" Removed for timing: {', '.join(dict.fromkeys(dropped))}."
-    added = [t for r in ok for t in r.get("added") or []]
+    added = [en_title(t) for r in ok for t in r.get("added") or []]
     if added:
         reply += f" Added: {', '.join(added)}."
     if lost:
-        reply += f" Could not fit: {', '.join(lost)}."
+        reply += f" Could not fit: {', '.join(en_title(t) for t in lost)}."
+    notes = [en_message(r["message"]) for r in ok if r.get("message")]
+    if notes:
+        reply += " " + "; ".join(n[0].upper() + n[1:] for n in notes) + "."
     if failed:
-        reply += f" {len(failed)} change(s) could not be completed."
+        reasons = "; ".join(
+            f"{en_title(r['title'] or '这一项')}: {en_message(r.get('message'))}" for r in failed
+        )
+        reply += f" {len(failed)} change(s) could not be completed ({reasons})."
     return reply
 
 

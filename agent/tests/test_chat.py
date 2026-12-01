@@ -717,3 +717,25 @@ def test_add_lunch_on_afternoon_arrival_day_makes_room(env):
     assert all(x["start_time"][:5] >= "14:00" for x in rows)
     if body["actions"][0].get("dropped"):
         assert "去掉了" in body["reply"]
+
+
+def test_english_failure_reply_says_why_in_english(env):
+    """12-01 真机：英文界面里失败原因整个被省掉，或者混着中文。"""
+    import re
+
+    client, _, state = env
+    state["provider"] = FakeNearby([])  # 附近没有餐厅
+    state["llm"] = FakeLLM(
+        {
+            "reply": "Trying to add dinner on day 1.",
+            "actions": [{"op": "add", "day": 1, "meal": "dinner"}],
+        }
+    )
+    r = say(client, "add dinner on day 1", day_index=1, language="en")
+    assert r.status_code == 200, r.json()
+    reply = r.json()["reply"]
+    assert reply == (
+        "No changes were made. 1 change(s) could not be completed"
+        " (Day 1: no suitable restaurant nearby)."
+    )
+    assert not re.search(r"[一-鿿]", reply)
