@@ -3,6 +3,40 @@ import { EN_TRANSLATIONS } from './translations.generated';
 export type AppLanguage = 'zh' | 'en';
 
 const MANUAL_TRANSLATIONS: Record<string, string> = {
+  '安排三餐': 'Meals',
+  '可多选，未选择的餐次不会安排': 'Choose any meals to include in your itinerary.',
+  '早餐': 'Breakfast',
+  '午餐': 'Lunch',
+  '晚餐': 'Dinner',
+  '饭点偏好': 'Preferred meal times',
+  '早一点': 'Earlier',
+  '正常': 'Regular',
+  '晚一点': 'Later',
+  '灵活': 'Flexible',
+  '逐日游玩时间': 'Daily activity hours',
+  '工作日和周末分别填写开始与结束时间；留空使用默认时间。': 'Set start and end times for weekdays and weekends, or leave them blank to use the defaults.',
+  '工作日开始 HH:MM': 'Weekday start HH:MM',
+  '工作日结束 HH:MM': 'Weekday end HH:MM',
+  '周末开始 HH:MM': 'Weekend start HH:MM',
+  '周末结束 HH:MM': 'Weekend end HH:MM',
+  '工作日开始': 'Weekday start',
+  '工作日结束': 'Weekday end',
+  '周末开始': 'Weekend start',
+  '周末结束': 'Weekend end',
+  '请成对输入有效时间，且结束时间晚于开始时间': 'Enter a valid start and end time, with the end after the start.',
+  '航班时间': 'Flight times',
+  '选填，使用目的地当地时间（24 小时制）。抵达后预留 1 小时，出发前预留 1.5 小时。': 'Optional. Use local destination time (24-hour format). Allow 1 hour after arrival and 1.5 hours before departure.',
+  '首日抵达时间，例如 14:30': 'Arrival time on day 1, e.g. 14:30',
+  '末日出发时间，例如 18:00': 'Departure time on the last day, e.g. 18:00',
+  '首日抵达时间': 'Arrival time on day 1',
+  '末日出发时间': 'Departure time on the last day',
+  '请输入有效时间，格式为 HH:MM': 'Enter a valid time in HH:MM format.',
+  '人均每天约': 'Approx. per person per day',
+  '午餐 · ': 'Lunch · ',
+  '晚餐 · ': 'Dinner · ',
+  '早餐 · ': 'Breakfast · ',
+  '离线时不能用 AI 修改': 'AI editing is unavailable offline',
+  '告诉 AI 怎么改行程': 'Tell AI how to change your itinerary',
   月: 'month',
   日: 'day',
   年: 'year',
@@ -95,9 +129,33 @@ const EN_PARTS = Object.entries(ALL_EN_TRANSLATIONS)
   .filter(([source]) => source.length >= 2)
   .sort(([a], [b]) => b.length - a.length);
 
+
+function translateDynamic(source: string): string | null {
+  let match = source.match(/^共\s*(\d+)\s*天，最多\s*(\d+)\s*天$/);
+  if (match) return `${match[1]} ${Number(match[1]) === 1 ? 'day' : 'days'} total · maximum ${match[2]} days`;
+  match = source.match(/^对第\s*(\d+)\s*天的安排说点什么…$/);
+  if (match) return `Ask about your Day ${match[1]} plans…`;
+  match = source.match(/^(\d+(?:\.\d+)?)\s*(小时|分钟|米|公里)$/);
+  if (match) {
+    const amount = Number(match[1]);
+    const units: Record<string, [string, string]> = {
+      小时: ['hour', 'hours'], 分钟: ['minute', 'minutes'], 米: ['m', 'm'], 公里: ['km', 'km'],
+    };
+    return `${match[1]} ${units[match[2]][amount === 1 ? 0 : 1]}`;
+  }
+  match = source.match(/^(\d+)\s*人$/);
+  if (match) return `${match[1]} ${Number(match[1]) === 1 ? 'traveler' : 'travelers'}`;
+  match = source.match(/^(抵达|离开)\s*(.+)$/);
+  if (match) return `${match[1] === '抵达' ? 'Arrive in' : 'Depart from'} ${match[2]}`;
+  return null;
+}
+
 export function translateText(source: string, language: AppLanguage): string {
   if (language === 'zh' || !/[\u3400-\u9fff]/.test(source)) return source;
   const trimmed = source.trim();
+  // Dynamic UI messages are translated before catalog lookup to preserve word order and plurals.
+  const dynamic = translateDynamic(trimmed);
+  if (dynamic !== null) return preserveOuterWhitespace(source, dynamic);
   const exact = ALL_EN_TRANSLATIONS[trimmed];
   if (exact) return preserveOuterWhitespace(source, exact);
 

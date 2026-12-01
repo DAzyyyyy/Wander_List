@@ -10,6 +10,7 @@ import { formatDuration, formatTicketPrice, formatTimeRange } from './format';
 import type { PhotoSource } from './photo';
 import { Text } from '@/core/i18n/native';
 import { useI18n } from '@/core/i18n';
+import { translateText } from '@/core/i18n/translate';
 
 const KIND_STYLE: Record<ItineraryItemKind, { emoji: string; label: string; bg: string }> = {
   poi: { emoji: '📍', label: '景点', bg: colors.primarySoft },
@@ -38,7 +39,8 @@ export function ItineraryCard({ item, position, total, nextStop, width, photo, p
   const { language } = useI18n();
   const kind = KIND_STYLE[item.kind];
   const time = formatTimeRange(item.start_time, item.end_time);
-  const duration = formatDuration(item.duration_min);
+  const durationRaw = formatDuration(item.duration_min);
+  const duration = durationRaw ? translateText(durationRaw, language) : null;
   const ticket = formatTicketPrice(item.ticket_price_cents);
   const notes = language === 'en' && item.notes && /[\u3400-\u9fff]/.test(item.notes)
     ? `Recommended ${item.kind === 'meal' ? 'dining stop' : 'stop'}${duration ? ` · Suggested visit ${duration}` : ''}`
