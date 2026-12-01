@@ -197,10 +197,17 @@ def apply_to_profile(profile: dict | None, intent: Intent) -> dict:
         out["interests"] = list(
             dict.fromkeys([*(out.get("interests") or []), *intent.add_interests])
         )
+    # 备注里说的时间是对这次行程说的，profile 里工作日 / 周末的默认时间（设了的话）也一起改
     if intent.daily_start:
         out["daily_start"] = intent.daily_start
+        for key in ("weekday_start", "weekend_start"):
+            if out.get(key):
+                out[key] = intent.daily_start
     if intent.daily_end:
         out["daily_end"] = intent.daily_end
+        for key in ("weekday_end", "weekend_end"):
+            if out.get(key):
+                out[key] = intent.daily_end
     return out
 
 
