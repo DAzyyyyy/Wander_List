@@ -455,9 +455,7 @@ def compose_reply(
     return reply
 
 
-def _compose_reply_en(
-    lead: str, results: list[dict], failed: list[dict], lost: list[str]
-) -> str:
+def _compose_reply_en(lead: str, results: list[dict], failed: list[dict], lost: list[str]) -> str:
     ok = [r for r in results if r["ok"]]
     if not results:
         return lead.strip()[:240]
@@ -708,7 +706,8 @@ async def _shift_all(action: ChatAction, env: Env) -> dict:
     per_day = {
         d: (None if start else s, None if end else e) for d, (s, e) in env.ctx.day_windows.items()
     }
-    env.ctx = replace(env.ctx, daily_start=new_start, daily_end=new_end, day_windows=per_day)
+    # with_trip_window：设了工作日 / 周末时间的用户，「全部往后推」也要生效
+    env.ctx = replace(env.ctx.with_trip_window(start, end), day_windows=per_day)
     await env.reload()
 
     affected, dropped, failed_days, removed = list(stale), [], [], set()
@@ -923,8 +922,10 @@ async def _add_named(action: ChatAction, env: Env) -> dict:
     try:
         if "restaurant" in new.tags:
             ch = plan_meal_insert(
-                rs, new, dctx, day - 1, env.provider_name, env.itinerary_id, action.meal
-            )
+                rs, new, dctx, day - 1, env.provider_name, env.itinerary_id, action.meal,
+                make_room=action.meal is not None,
+            )  # fmt: skip
+            dropped = ch.dropped
         else:
             try:
                 sim = plan_insert(rs, new, dctx, day - 1, env.provider_name)
@@ -1009,14 +1010,15 @@ async def _add_meal(action: ChatAction, env: Env) -> dict:
         try:
             changes = plan_meal_insert(
                 rs, restaurant, env.day_ctx(day, rs), day - 1, env.provider_name,
-                env.itinerary_id, action.meal,
+                env.itinerary_id, action.meal, make_room=action.meal is not None,
             )  # fmt: skip
         except ReplanError as exc:
             last_error = exc.message
             continue
         _, affected = await _apply(env.repo, changes, env.rows, restaurant, env.ctx.city)
         return {"op": "add", "day": day, "title": label, "ok": True,
-                "added": [restaurant.name], "_affected": affected, "_days": {day}}  # fmt: skip
+                "added": [restaurant.name], "dropped": [r["title"] for r in changes.dropped],
+                "_affected": affected, "_days": {day}}  # fmt: skip
     return _fail(action, label, last_error)
 
 

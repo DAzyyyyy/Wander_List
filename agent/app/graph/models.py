@@ -152,7 +152,12 @@ def meal_windows(meal_pace: str | None, meals_enabled: list[str] | None) -> Meal
             dinner_required_end=dinner + 60,
         )
     if meals_enabled is not None:
-        mw = replace(mw, breakfast="breakfast" in meals_enabled, lunch="lunch" in meals_enabled, dinner="dinner" in meals_enabled)
+        mw = replace(
+            mw,
+            breakfast="breakfast" in meals_enabled,
+            lunch="lunch" in meals_enabled,
+            dinner="dinner" in meals_enabled,
+        )
     return mw
 
 
@@ -202,6 +207,24 @@ class TripContext:
             return None
         return to_hhmm(max(to_min(self.leave_at) - DEPARTURE_BUFFER_MIN, 0))
 
+    def with_trip_window(self, start: str | None, end: str | None) -> TripContext:
+        """整个行程每天改成从 start 开始 / 到 end 结束（备注里「想睡懒觉」、对话里「全部往后推」）。
+
+        这是对这一次行程明确说的，比 profile 里工作日 / 周末的默认时间优先，所以两个默认窗口也一起改；
+        不然设了工作日 / 周末时间的用户，window() 只看那两个，这里的调整就丢了。
+        """
+
+        def override(w: tuple[str, str] | None) -> tuple[str, str] | None:
+            return None if w is None else (start or w[0], end or w[1])
+
+        return replace(
+            self,
+            daily_start=start or self.daily_start,
+            daily_end=end or self.daily_end,
+            weekday_window=override(self.weekday_window),
+            weekend_window=override(self.weekend_window),
+        )
+
     def window(self, day_index: int) -> tuple[int, int]:
         """第 day_index 天（0 起）从几点排到几点（分钟）。
 
@@ -209,13 +232,24 @@ class TripContext:
         replan 传进来的 ctx 已经被 replan.day_ctx 收窄过，这里再叠一次结果不变。
         """
         from datetime import timedelta
-        preferred = self.weekend_window if (self.start_date + timedelta(days=day_index)).weekday() >= 5 else self.weekday_window
+
+        preferred = (
+            self.weekend_window
+            if (self.start_date + timedelta(days=day_index)).weekday() >= 5
+            else self.weekday_window
+        )
         start, end = (to_min(v) for v in (preferred or (self.daily_start, self.daily_end)))
         # 显式工作日/周末时间优先；否则选中早鸟或夜生活代表愿意早出/晚归。
         if preferred is None:
             if set(self.interests) & {"sunrise", "sunrise_beach", "sunrise_mountain"}:
                 start = min(start, 5 * 60)
-            if set(self.interests) & {"nightlife", "night_market", "bar", "night_walk", "night_photo"}:
+            if set(self.interests) & {
+                "nightlife",
+                "night_market",
+                "bar",
+                "night_walk",
+                "night_photo",
+            }:
                 end = max(end, 23 * 60)
         w_start, w_end = self.day_windows.get(day_index + 1, (None, None))
         if day_index == 0 and self.first_day_start:

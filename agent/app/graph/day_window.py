@@ -28,8 +28,9 @@ def apply_windows(ctx: TripContext, node_timings: dict | None) -> TripContext:
     nt = node_timings or {}
     intent = nt.get("intent") or {}
     window = nt.get(WINDOW_KEY) or {}
-    start = window.get("start") or intent.get("daily_start") or ctx.daily_start
-    end = window.get("end") or intent.get("daily_end") or ctx.daily_end
+    # 这次行程明确说过的开始 / 结束时间（对话里改的优先，其次是生成时备注里的）；没说过就保持默认
+    start = window.get("start") or intent.get("daily_start")
+    end = window.get("end") or intent.get("daily_end")
     per_day: dict[int, tuple[str | None, str | None]] = {}
     for key, w in (nt.get(DAY_WINDOWS_KEY) or {}).items():
         if isinstance(w, dict) and str(key).isdigit():
@@ -37,7 +38,7 @@ def apply_windows(ctx: TripContext, node_timings: dict | None) -> TripContext:
     # 第一天几点到、最后一天几点走：生成时已经写成可见的「抵达 / 离开」卡，之后认卡片（day_ctx），
     # 不再叠 trips 的字段——不然对话里改了到达时间（卡片变了）也改不动
     return replace(
-        ctx, daily_start=start, daily_end=end, day_windows=per_day, arrive_at=None, leave_at=None
+        ctx.with_trip_window(start, end), day_windows=per_day, arrive_at=None, leave_at=None
     )
 
 

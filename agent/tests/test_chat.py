@@ -679,3 +679,41 @@ def test_lost_meal_is_reported():
         {"id": "m2", "day_index": 2, "kind": "meal", "title": "午餐", "sort_order": 2},
     ]
     assert _lost_meals(before, [], {2}, removed={"m2"}) == ["第 2 天的晚餐"]
+
+
+def test_add_lunch_on_afternoon_arrival_day_makes_room(env):
+    """12-01 真机反馈：第一天中午落地，「day1 加午饭」回「排不下午餐」。现在午饭排在落地后，时间不够就去掉一站。"""
+    import uuid
+    from dataclasses import replace
+    from datetime import date
+
+    from app.graph.models import load_fixture
+    from app.graph.persist import plan_to_item_rows
+    from app.graph.pipeline import chengdu_demo_ctx, plan_itinerary
+
+    client, db, state = env
+    pois, _ = load_fixture("chengdu")
+    ctx = replace(chengdu_demo_ctx(date(2026, 10, 6)), arrive_at="13:00")
+    day1 = [r for r in plan_to_item_rows(plan_itinerary(ctx, pois), ITIN_ID) if r["day_index"] == 1]
+    for r in day1:
+        r.update(id=str(uuid.uuid4()), locked=False)
+    db["items"] = [r for r in db["items"] if r["day_index"] != 1] + day1
+    assert not any(r["title"].startswith("午餐") for r in day1)  # 生成时就没有午饭
+
+    state["provider"] = FakeNearby([rpoi("lunch", name="陈麻婆豆腐", rating=4.8)])
+    state["llm"] = FakeLLM(
+        {"reply": "帮你在落地后先安排午饭。", "actions": [{"op": "add", "day": 1, "meal": "lunch"}]}
+    )
+    r = say(client, "第一天到了想先吃饭", day_index=1)
+
+    assert r.status_code == 200, r.json()
+    body = r.json()
+    assert body["actions"][0]["ok"] is True, body
+    assert "陈麻婆豆腐" in body["reply"]
+    rows = editable(db, 1)
+    lunch = next(x for x in rows if x["title"].startswith("午餐"))
+    assert lunch["title"] == "午餐 · 陈麻婆豆腐"
+    assert "14:00" <= lunch["start_time"][:5] <= "14:30"  # 13:00 落地，14:00 开始玩，先吃饭
+    assert all(x["start_time"][:5] >= "14:00" for x in rows)
+    if body["actions"][0].get("dropped"):
+        assert "去掉了" in body["reply"]

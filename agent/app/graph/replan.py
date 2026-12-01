@@ -25,6 +25,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
+from itertools import permutations
 
 from app.graph.format_output import template_reason
 from app.graph.models import POI, PlannedItem, TripContext, to_hhmm, to_min
@@ -32,6 +33,7 @@ from app.graph.nodes import (
     BRUTE_FORCE_MAX_N,
     _best_order,
     _simulate,
+    _simulate_once,
     haversine_km,
     priority,
     travel_min,
@@ -66,6 +68,7 @@ class Changes:
     hidden_ids: set[str] = field(default_factory=set)  # locked 行：只改 sort_order，不进 affected
     target_row_id: str | None = None  # 返回给前端的那个 item（replace / shift_time 原地更新）
     target_poi_id: str | None = None  # insert 的新行写库后才有 id，靠 poi_id 找回
+    dropped: list[dict] = field(default_factory=list)  # 为了腾位置去掉的行（已经在 deletes 里）
 
 
 # ---- 行 ↔ POI ------------------------------------------------------------------
@@ -147,23 +150,26 @@ def day_ctx(rows: list[dict], ctx: TripContext, day: int | None = None) -> TripC
 
     整个行程的默认值已经在 ctx 里（day_window.apply_windows）；这里再叠上
     这一天单独收窄的时间（ctx.day_windows，不可见）和「抵达」/「离开」卡，取最窄的。
+
+    收窄的结果同时写进 day_windows：排期用 ctx.window()，设了工作日 / 周末时间的用户
+    window() 不看 daily_start，只写 daily_start 的话抵达 / 离开卡就不起作用了。
     """
-    start, end = ctx.daily_start, ctx.daily_end
     if day is None and rows:
         day = rows[0]["day_index"]
     w_start, w_end = ctx.day_windows.get(day, (None, None)) if day is not None else (None, None)
-    if w_start:
-        start = max(start, w_start)
-    if w_end:
-        end = min(end, w_end)
     arrive, leave = window_row(rows, ARRIVE_PREFIX), window_row(rows, LEAVE_PREFIX)
     if arrive and arrive.get("start_time"):
-        start = max(start, _hhmm(arrive["start_time"]))
+        w_start = max(w_start or "00:00", _hhmm(arrive["start_time"]))
     if leave and leave.get("start_time"):
-        end = min(end, _hhmm(leave["start_time"]))
-    if (start, end) == (ctx.daily_start, ctx.daily_end):
+        w_end = min(w_end or "23:59", _hhmm(leave["start_time"]))
+    if not w_start and not w_end:
         return ctx
-    return replace(ctx, daily_start=start, daily_end=end)
+    start = max(ctx.daily_start, w_start) if w_start else ctx.daily_start
+    end = min(ctx.daily_end, w_end) if w_end else ctx.daily_end
+    per_day = dict(ctx.day_windows)
+    if day is not None:
+        per_day[day] = (w_start, w_end)
+    return replace(ctx, daily_start=start, daily_end=end, day_windows=per_day)
 
 
 def plan_reflow(
@@ -213,7 +219,7 @@ def plan_reflow(
         sim = fit(keep)
     items, meals, travel = sim
     # 饭点超出这一天的时间（比如 13:00 要走，午饭排到 12:55–13:55）就不吃了，diff_day 会删掉那一行
-    lo, hi = to_min(ctx.daily_start), to_min(ctx.daily_end)
+    lo, hi = ctx.window(day0)
     sim = (items, [m for m in meals if m[1] >= lo and m[2] <= hi], travel)
     ch = diff_day(rows, sim, itinerary_id, day_index)
     ch.deletes.extend(r["id"] for r in dropped)
@@ -382,7 +388,8 @@ def plan_shift(
     d = ctx.start_date + timedelta(days=day0)
     if not any(o <= start and end <= c for o, c in poi.windows_on(d)):
         raise ReplanError(409, "DAY_FULL", f"{start_hhmm} 不在这个景点的开放时间内")
-    if start < to_min(ctx.daily_start) or end > to_min(ctx.daily_end):
+    lo, hi = ctx.window(day0)  # 工作日 / 周末时间、抵达 / 离开卡都算上
+    if start < lo or end > hi:
         raise ReplanError(409, "DAY_FULL", f"{start_hhmm} 超出了每天的出行时间")
     pins = {**locked_pins(rows), poi.poi_id: (start, end)}
     pois = [row_to_poi(r, provider) for r in poi_rows(rows)]
@@ -451,6 +458,72 @@ def plan_meal_replace(
     raise ReplanError(409, "NO_ALTERNATIVE", "附近没有这个时段营业的餐厅")
 
 
+# 用户点名要的那顿饭（对话「加午饭」、餐厅榜指定午餐）：平时的饭点窗口过了也照样排。
+# 平时 14:00 后出发就不补午饭（第一天 13:30 以后才开始玩，生成时就没有午饭）；
+# 用户说了「到了先吃饭」「加午饭」，15:30 前出发都算午饭。晚饭放宽到 20:30 前出发
+FORCED_LUNCH_END = 15 * 60 + 30
+FORCED_DINNER_END = 20 * 60 + 30
+
+
+def _forced_meal_ctx(ctx: TripContext, kind: str) -> TripContext:
+    """把 kind 这顿饭的窗口放宽，并且打开（用户在偏好里关掉了，这次是明确要的）。"""
+    mw = ctx.meals
+    if kind == "lunch":
+        mw = replace(mw, lunch=True, lunch_soft_end=max(mw.lunch_soft_end, FORCED_LUNCH_END))
+    elif kind == "dinner":
+        mw = replace(mw, dinner=True, dinner_latest=max(mw.dinner_latest, FORCED_DINNER_END))
+    return replace(ctx, meals=mw)
+
+
+def _sim_with_meal(
+    pois: list[POI], ctx: TripContext, day0: int, pins: dict, kind: str
+) -> Sim | None:
+    """排一个一定有 kind 这顿饭的方案。
+
+    先按现在的顺序；排不出来、又没有锁定的站（≤6 站）时换顺序试，取路上时间最短的。
+    """
+
+    def has_meal(sim: Sim | None) -> bool:
+        return sim is not None and any(k == kind for k, _, _ in sim[1])
+
+    sim = _simulate_once(tuple(pois), ctx, day0, pins or None, late_meals=True)
+    if has_meal(sim):
+        return sim
+    if pins or len(pois) > BRUTE_FORCE_MAX_N:
+        return None
+    best: Sim | None = None
+    for order in permutations(pois):
+        cand = _simulate_once(order, ctx, day0, None, late_meals=True)
+        if has_meal(cand) and (best is None or cand[2] < best[2]):
+            best = cand
+    return best
+
+
+def _make_room_for_meal(
+    rows: list[dict], ctx: TripContext, day0: int, provider: str, kind: str
+) -> tuple[Sim, list[dict]]:
+    """排不进这顿饭：一次去掉一站（没锁定的、优先级最低的），直到排得进。返回 (排期, 去掉的行)。"""
+    keep = list(poi_rows(rows))
+    pins = locked_pins(rows)
+    dropped: list[dict] = []
+
+    def rank(r: dict):
+        return (priority(row_to_poi(r, provider), ctx.interests), -r["sort_order"])
+
+    def fit(rs: list[dict]) -> Sim | None:
+        return _sim_with_meal([row_to_poi(r, provider) for r in rs], ctx, day0, pins, kind)
+
+    while (sim := fit(keep)) is None:
+        movable = [r for r in keep if not r.get("locked")]
+        if not movable:
+            raise ReplanError(409, "DAY_FULL", f"这一天排不下{MEAL_TITLE[kind]}，换一天试试")
+        enough = [r for r in movable if fit([x for x in keep if x is not r]) is not None]
+        victim = min(enough or movable, key=rank)
+        keep.remove(victim)
+        dropped.append(victim)
+    return sim, dropped
+
+
 def plan_meal_insert(
     rows: list[dict],
     restaurant: POI,
@@ -459,10 +532,32 @@ def plan_meal_insert(
     provider: str,
     itinerary_id: str,
     meal: str | None = None,
+    *,
+    make_room: bool = False,
 ) -> Changes:
-    """餐厅榜「加入行程」：作为当天的一顿饭（午餐 / 晚餐），不当景点排。"""
+    """餐厅榜「加入行程」/ 对话加饭：作为当天的一顿饭（午餐 / 晚餐），不当景点排。
+
+    meal 指定了是哪顿、但平时的排期里没有这顿饭（比如第一天下午才到，午饭点已经过了），
+    就把这顿饭的窗口放宽再排；make_room=True（对话里用户明确要求）时还排不下，
+    去掉优先级最低的一站腾出时间（去掉的在 Changes.dropped，回复里会说）。
+    """
     pois = [row_to_poi(r, provider) for r in poi_rows(rows)]
-    sim = _sim(pois, ctx, day0, locked_pins(rows))
+    pins = locked_pins(rows)
+    sim = _sim(pois, ctx, day0, pins)
+    dropped: list[dict] = []
+    day_start = ctx.window(day0)[0]
+    if meal == "lunch" and day_start > FORCED_LUNCH_END:
+        raise ReplanError(
+            409, "DAY_FULL", f"这一天 {to_hhmm(day_start)} 才开始，已经过了午饭时间，可以加晚饭"
+        )
+    if meal is not None and (sim is None or all(k != meal for k, _, _ in sim[1])):
+        forced = _forced_meal_ctx(ctx, meal)
+        sim = _sim_with_meal(pois, forced, day0, pins, meal)
+        if sim is None and make_room:
+            sim, dropped = _make_room_for_meal(rows, forced, day0, provider, meal)
+        if sim is None:
+            raise ReplanError(409, "DAY_FULL", f"这一天排不下{MEAL_TITLE[meal]}，换一天试试")
+        ctx = forced  # 下面查营业时间用同一个 ctx
     if sim is None:
         raise ReplanError(409, "DAY_FULL", "这一天的时间排不开了")
     items, meals, _ = sim
@@ -470,8 +565,6 @@ def plan_meal_insert(
     by_kind = {meal_kind(r["title"]): r for r in meal_rows(rows)}
 
     if meal is not None:
-        if meal not in slots:
-            raise ReplanError(409, "DAY_FULL", f"这一天排不下{MEAL_TITLE[meal]}，换一天试试")
         order = [meal]
     else:
         order = _meal_order(slots, by_kind, items, restaurant)
@@ -483,6 +576,8 @@ def plan_meal_insert(
         prev = [it for it in items if it.end_min <= s]
         values = restaurant_meal_values(kind, restaurant, prev[-1].poi.name if prev else None)
         ch = diff_day(rows, sim, itinerary_id, day0 + 1, meal_override={kind: values})
+        ch.deletes.extend(r["id"] for r in dropped)
+        ch.dropped = dropped
         old = by_kind.get(kind)
         if old is not None:
             ch.target_row_id = old["id"]
