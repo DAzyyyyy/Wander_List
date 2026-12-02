@@ -8,6 +8,7 @@ import { Text } from '@/core/i18n/native';
 import { communityTripById } from '@/features/community/recommendations';
 import { useCommunityFavorites } from '@/features/community/useCommunityFavorites';
 import { CommunityCover } from '@/features/community/CommunityCover';
+import { dayHighlight } from '@/features/community/dayHighlights';
 import { PageHeader } from '@/features/profile/PageHeader';
 
 export default function CommunityTripScreen() {
@@ -50,6 +51,7 @@ export default function CommunityTripScreen() {
                   <Text style={styles.daySubtitle}>{language === 'zh' ? day.titleZh : day.titleEn}</Text>
                 </View>
               </View>
+              {dayHighlight(trip.id, index, language) && <Text style={styles.highlight}>{dayHighlight(trip.id, index, language)}</Text>}
               <View style={styles.timeline}>
                 {stops.map((stop, stopIndex) => (
                   <View key={stop} style={styles.stopRow}>
@@ -97,6 +99,7 @@ const styles = StyleSheet.create({
   dayNumberText: { ...typography.body, color: colors.white, fontWeight: '700' },
   dayTitle: { ...typography.heading, color: colors.ink },
   daySubtitle: { ...typography.caption, color: colors.inkSecondary },
+  highlight: { ...typography.body, color: colors.inkSecondary, marginTop: space.sm, lineHeight: 23 },
   timeline: { marginTop: space.md, marginLeft: 19, borderLeftWidth: 2, borderLeftColor: colors.primarySoft, gap: space.md, paddingVertical: space.xs },
   stopRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginLeft: -6 },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primarySoft, borderWidth: 2, borderColor: colors.primary },
