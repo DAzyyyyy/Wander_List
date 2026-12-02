@@ -29,9 +29,11 @@ import { HeroInkBackdrop } from '@/features/home/InkBackdrop';
 import { MarketEntryCard } from '@/features/home/MarketEntryCard';
 import { useLatestTrip } from '@/features/home/useLatestTrip';
 import { Text } from '@/core/i18n/native';
+import { useI18n } from '@/core/i18n';
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { t } = useI18n();
   const { session, profile } = useAuth();
   const { trip, photo, loading, refreshing, error, refresh } = useLatestTrip();
 
@@ -82,7 +84,7 @@ export default function HomeScreen() {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="使用邀请码加入行程"
+          accessibilityLabel={t('使用邀请码加入行程')}
           onPress={() => router.push('/trips/join' as Href)}
           style={({ pressed }) => [styles.joinRow, pressed && styles.pressed]}
         >

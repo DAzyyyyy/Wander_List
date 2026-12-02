@@ -12,6 +12,12 @@ describe('translateText', () => {
     expect(translateText('天', 'en')).toBe('days');
   });
 
+  it('translates the complete invite entry and its accessibility label', () => {
+    expect(translateText('有邀请码？加入同行人的行程', 'en')).toBe('Have an invite code? Join a trip');
+    expect(translateText('使用邀请码加入行程', 'en')).toBe('Join a trip with an invite code');
+    expect(translateText('有邀请码？加入同行人的行程', 'zh')).toBe('有邀请码？加入同行人的行程');
+  });
+
   it('translates known fragments in runtime messages', () => {
     expect(translateText('今天共 3 笔', 'en')).not.toMatch(/[\u3400-\u9fff]/);
   });
