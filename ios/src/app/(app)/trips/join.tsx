@@ -5,11 +5,13 @@ import { colors, radius, space, typography, WLButton, WLCard } from '@/core/desi
 import { ApiError } from '@/core/network/apiClient';
 import { joinTrip } from '@/features/members/api';
 import { Text, TextInput } from '@/core/i18n/native';
+import { useI18n } from '@/core/i18n';
 
 const CODE_PATTERN = /^[A-HJ-NP-Z2-9]{6}$/;
 
 export default function JoinTripScreen() {
   const params = useLocalSearchParams<{ code?: string }>();
+  const { t } = useI18n();
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isJoining, setIsJoining] = useState(false);
@@ -48,7 +50,7 @@ export default function JoinTripScreen() {
       <Text style={styles.subtitle}>向创建者索取 6 位邀请码</Text>
       <WLCard>
         <TextInput
-          accessibilityLabel="行程邀请码"
+          accessibilityLabel={t('行程邀请码')}
           autoCapitalize="characters"
           autoCorrect={false}
           maxLength={6}
@@ -57,7 +59,7 @@ export default function JoinTripScreen() {
             setError(null);
           }}
           onSubmitEditing={submit}
-          placeholderTextColor={colors.inkTertiary} placeholder="例如 K7QX2M"
+          placeholderTextColor={colors.inkTertiary} placeholder="K7QX2M"
           returnKeyType="join"
           style={styles.input}
           value={code}
@@ -91,9 +93,10 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.md,
     color: colors.ink,
-    fontSize: 28,
+    fontSize: 24,
     fontWeight: '700',
-    letterSpacing: 8,
+    letterSpacing: 4,
+    paddingHorizontal: space.sm,
     textAlign: 'center',
     backgroundColor: colors.bgMuted,
   },

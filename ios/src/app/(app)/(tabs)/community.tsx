@@ -5,25 +5,29 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
 import { useI18n } from '@/core/i18n';
-import { Text } from '@/core/i18n/native';
+import { Alert, Text, TextInput } from '@/core/i18n/native';
 import { triggerFeedback } from '@/core/interaction/pressFeedback';
 import { COMMUNITY_TRIPS, type CommunityTrip } from '@/features/community/recommendations';
 import { useCommunityFavorites } from '@/features/community/useCommunityFavorites';
 import { BrandMark } from '@/features/brand/BrandMark';
-import { DestinationFallbackCover } from '@/features/home/DestinationFallbackCover';
+import { CommunityCover } from '@/features/community/CommunityCover';
 
-type Filter = 'discover' | 'saved';
+type Filter = 'all' | 'short' | 'long';
 
 export default function CommunityScreen() {
   const router = useRouter();
   const { language } = useI18n();
   const { favoriteIds, toggle, refresh } = useCommunityFavorites();
-  const [filter, setFilter] = useState<Filter>('discover');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [query, setQuery] = useState('');
   useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
 
   const trips = useMemo(
-    () => filter === 'discover' ? COMMUNITY_TRIPS : COMMUNITY_TRIPS.filter((trip) => favoriteIds.includes(trip.id)),
-    [favoriteIds, filter],
+    () => COMMUNITY_TRIPS.filter((trip) => {
+      const text = [trip.cityZh, trip.cityEn, trip.summaryZh, trip.summaryEn, ...trip.tagsZh, ...trip.tagsEn, ...trip.days.flatMap((day) => [...day.stopsZh, ...day.stopsEn])].join(' ').toLowerCase();
+      return text.includes(query.trim().toLowerCase()) && (filter === 'all' || (filter === 'short' ? trip.duration <= 3 : trip.duration >= 4));
+    }),
+    [filter, query],
   );
 
   return (
@@ -42,15 +46,26 @@ export default function CommunityScreen() {
           <View style={styles.flex}>
             <Text style={styles.heroTitle}>{language === 'zh' ? '从好路线开始灵感' : 'Start with a route you love'}</Text>
             <Text style={styles.heroBody}>
-              {language === 'zh' ? '收藏大家的路线，也可以作为 AI 生成新行程的参考。' : 'Save community routes or use one as a reference for your next AI plan.'}
+              {language === 'zh' ? '收藏精选路线，也可以作为 AI 生成新行程的参考。' : 'Save curated routes or use one as a reference for your next AI plan.'}
             </Text>
           </View>
         </View>
 
+        <TextInput
+          accessibilityLabel={language === 'zh' ? '搜索路线' : 'Search routes'}
+          placeholder={language === 'zh' ? '搜索城市、兴趣或路线' : 'Search cities or interests'}
+          placeholderTextColor={colors.inkTertiary}
+          value={query}
+          onChangeText={setQuery}
+          style={styles.search}
+          autoCorrect={false}
+        />
         <View style={styles.segment}>
-          <SegmentButton active={filter === 'discover'} label={language === 'zh' ? '精选推荐' : 'Discover'} onPress={() => setFilter('discover')} />
-          <SegmentButton active={filter === 'saved'} label={language === 'zh' ? `已收藏 ${favoriteIds.length}` : `Saved ${favoriteIds.length}`} onPress={() => setFilter('saved')} />
+          <SegmentButton active={filter === 'all'} label={language === 'zh' ? '全部' : 'All'} onPress={() => setFilter('all')} />
+          <SegmentButton active={filter === 'short'} label={language === 'zh' ? '3 天及以内' : 'Up to 3 days'} onPress={() => setFilter('short')} />
+          <SegmentButton active={filter === 'long'} label={language === 'zh' ? '4 天及以上' : '4+ days'} onPress={() => setFilter('long')} />
         </View>
+        <Text style={styles.resultCount}>{language === 'zh' ? `精选路线 · ${trips.length} 条` : `${trips.length} curated routes`}</Text>
 
         {trips.length ? trips.map((trip) => (
           <CommunityCard
@@ -58,14 +73,14 @@ export default function CommunityScreen() {
             trip={trip}
             language={language}
             saved={favoriteIds.includes(trip.id)}
-            onToggle={() => { triggerFeedback('light'); void toggle(trip.id); }}
+            onToggle={() => { triggerFeedback('light'); void toggle(trip.id).catch(() => Alert.alert('操作失败', '请稍后重试')); }}
             onOpen={() => router.push(`/community/${trip.id}` as Href)}
           />
         )) : (
           <View style={styles.empty}>
-            <Ionicons name="heart-outline" size={34} color={colors.inkTertiary} />
-            <Text style={styles.emptyTitle}>{language === 'zh' ? '还没有收藏路线' : 'No saved routes yet'}</Text>
-            <Text style={styles.emptyBody}>{language === 'zh' ? '去精选推荐里点一下爱心吧' : 'Tap a heart in Discover to save one.'}</Text>
+            <Ionicons name="search-outline" size={34} color={colors.inkTertiary} />
+            <Text style={styles.emptyTitle}>{language === 'zh' ? '没有找到路线' : 'No routes found'}</Text>
+            <Text style={styles.emptyBody}>{language === 'zh' ? '试试其他城市或筛选条件' : 'Try another city or filter.'}</Text>
           </View>
         )}
       </ScrollView>
@@ -93,7 +108,7 @@ function CommunityCard({ trip, language, saved, onToggle, onOpen }: {
   return (
     <Pressable onPress={onOpen} style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
       <View style={styles.cover}>
-        <DestinationFallbackCover city={city} market="domestic" />
+        <CommunityCover trip={trip} city={city} />
         <View style={styles.daysPill}><Text style={styles.daysText}>{trip.duration} {language === 'zh' ? '天' : 'days'}</Text></View>
         <Pressable accessibilityRole="button" accessibilityLabel={saved ? '取消收藏' : '收藏路线'} onPress={(event) => { event.stopPropagation(); onToggle(); }} style={styles.heartButton}>
           <Ionicons name={saved ? 'heart' : 'heart-outline'} size={24} color={saved ? colors.danger : colors.ink} />
@@ -102,9 +117,9 @@ function CommunityCard({ trip, language, saved, onToggle, onOpen }: {
       <View style={styles.cardBody}>
         <View style={styles.cardHeading}>
           <Text style={styles.cardTitle}>{city} · {trip.duration} {language === 'zh' ? '日路线' : 'day route'}</Text>
-          <View style={styles.likes}><Ionicons name="heart" size={13} color={colors.danger} /><Text style={styles.likesText}>{trip.likes}</Text></View>
+
         </View>
-        <Text style={styles.author}>{trip.author}</Text>
+        <Text style={styles.author}>{language === 'zh' ? 'Wander List 精选' : 'Curated by Wander List'}</Text>
         <Text style={styles.summary}>{language === 'zh' ? trip.summaryZh : trip.summaryEn}</Text>
         <View style={styles.tags}>{tags.map((tag) => <View key={tag} style={styles.tag}><Text style={styles.tagText}>{tag}</Text></View>)}</View>
         <View style={styles.openRow}>
@@ -128,6 +143,8 @@ const styles = StyleSheet.create({
   heroTitle: { ...typography.heading, color: colors.white },
   heroBody: { ...typography.caption, color: 'rgba(255,255,255,0.82)', marginTop: 2 },
   flex: { flex: 1 },
+  search: { ...typography.body, color: colors.ink, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 12 },
+  resultCount: { ...typography.caption, color: colors.inkSecondary, fontWeight: '600' },
   segment: { flexDirection: 'row', padding: 4, borderRadius: radius.pill, backgroundColor: colors.bgMuted },
   segmentButton: { flex: 1, minHeight: 40, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   segmentActive: { backgroundColor: colors.surface, ...cardShadow },
@@ -142,8 +159,6 @@ const styles = StyleSheet.create({
   cardBody: { padding: space.md, gap: space.sm },
   cardHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   cardTitle: { ...typography.heading, color: colors.ink, flex: 1 },
-  likes: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  likesText: { ...typography.caption, color: colors.inkSecondary },
   author: { ...typography.caption, color: colors.inkTertiary },
   summary: { ...typography.body, color: colors.inkSecondary },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },

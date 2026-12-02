@@ -7,7 +7,7 @@ import { useI18n } from '@/core/i18n';
 import { Text } from '@/core/i18n/native';
 import { communityTripById } from '@/features/community/recommendations';
 import { useCommunityFavorites } from '@/features/community/useCommunityFavorites';
-import { DestinationFallbackCover } from '@/features/home/DestinationFallbackCover';
+import { CommunityCover } from '@/features/community/CommunityCover';
 import { PageHeader } from '@/features/profile/PageHeader';
 
 export default function CommunityTripScreen() {
@@ -32,10 +32,10 @@ export default function CommunityTripScreen() {
       <PageHeader title={`${city} · ${trip.duration} ${language === 'zh' ? '天' : 'days'}`} />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.cover}>
-          <DestinationFallbackCover city={city} market="domestic" />
+          <CommunityCover trip={trip} city={city} />
           <View style={styles.coverShade}>
             <Text style={styles.coverTitle}>{language === 'zh' ? trip.summaryZh : trip.summaryEn}</Text>
-            <Text style={styles.author}>{trip.author} · {trip.likes} {language === 'zh' ? '人喜欢' : 'likes'}</Text>
+            <Text style={styles.author}>{language === 'zh' ? 'Wander List 精选' : 'Curated by Wander List'}</Text>
           </View>
         </View>
 
