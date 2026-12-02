@@ -3,6 +3,16 @@ import { EN_TRANSLATIONS } from './translations.generated';
 export type AppLanguage = 'zh' | 'en';
 
 const MANUAL_TRANSLATIONS: Record<string, string> = {
+  '行程邀请码': 'Trip invite code',
+  '加入同行旅程': 'Join a trip',
+  '向创建者索取 6 位邀请码': 'Ask the trip creator for a 6-character invite code',
+  '加入行程': 'Join trip',
+  '正在加入…': 'Joining…',
+  '扫码加入': 'Scan QR code',
+  '需要相机权限': 'Camera access required',
+  '授权相机才能扫描同行人分享的邀请码二维码。': 'Allow camera access to scan an invite QR code.',
+  '允许访问相机': 'Allow camera access',
+  '把邀请码二维码对准框内': 'Position the invite QR code inside the frame',
   '有邀请码？加入同行人的行程': 'Have an invite code? Join a trip',
   '使用邀请码加入行程': 'Join a trip with an invite code',
   '安排三餐': 'Meals',

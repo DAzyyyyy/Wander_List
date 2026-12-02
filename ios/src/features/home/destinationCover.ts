@@ -7,7 +7,7 @@ import { fetchRankings } from '@/features/rankings/api';
 const cache = new Map<string, PhotoSource | null>();
 
 /** Use the destination's top-ranked landmark, never Day 1's first itinerary item. */
-export async function loadDestinationCover(trip: Trip): Promise<PhotoSource | null> {
+export async function loadDestinationCover(trip: Pick<Trip, 'id' | 'destination_city' | 'market'>): Promise<PhotoSource | null> {
   if (cache.has(trip.id)) return cache.get(trip.id) ?? null;
   try {
     const landmarks = await fetchRankings({

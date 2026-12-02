@@ -18,6 +18,12 @@ describe('translateText', () => {
     expect(translateText('有邀请码？加入同行人的行程', 'zh')).toBe('有邀请码？加入同行人的行程');
   });
 
+  it('translates the invite entry and QR scanner flow', () => {
+    const inputs = ['行程邀请码', '加入同行旅程', '向创建者索取 6 位邀请码', '加入行程', '正在加入…', '扫码加入', '需要相机权限', '授权相机才能扫描同行人分享的邀请码二维码。', '允许访问相机', '把邀请码二维码对准框内'];
+    for (const input of inputs) expect(translateText(input, 'en')).not.toMatch(/[\u3400-\u9fff]/);
+    expect(translateText('扫码加入', 'en')).toBe('Scan QR code');
+  });
+
   it('translates known fragments in runtime messages', () => {
     expect(translateText('今天共 3 笔', 'en')).not.toMatch(/[\u3400-\u9fff]/);
   });

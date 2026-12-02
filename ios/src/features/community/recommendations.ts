@@ -70,6 +70,30 @@ export const COMMUNITY_TRIPS: CommunityTrip[] = [
       { titleZh: '运河慢行', titleEn: 'Grand Canal stroll', stopsZh: ['小河直街', '桥西历史街区', '湖滨夜景'], stopsEn: ['Xiaohe Street', 'Qiaoxi Historic District', 'Hubin at night'] },
     ],
   },
+  {
+    id: 'shanghai-city-3d', cityZh: '上海', cityEn: 'Shanghai', duration: 3,
+    summaryZh: '从外滩建筑到街区漫步，感受上海的城市节奏。',
+    summaryEn: 'Waterfront architecture, historic neighborhoods and Shanghai city life.',
+    author: 'Wander List 精选', likes: 0,
+    tagsZh: ['城市漫步', '建筑', '美食'], tagsEn: ['City walks', 'Architecture', 'Food'],
+    days: [
+      { titleZh: '外滩与老城', titleEn: 'The Bund & old town', stopsZh: ['外滩', '豫园', '城隍庙'], stopsEn: ['The Bund', 'Yu Garden', 'City God Temple'] },
+      { titleZh: '街区漫步', titleEn: 'Neighborhood walks', stopsZh: ['武康路', '安福路', '静安寺'], stopsEn: ['Wukang Road', 'Anfu Road', "Jing'an Temple"] },
+      { titleZh: '城市天际线', titleEn: 'City skyline', stopsZh: ['上海博物馆', '陆家嘴', '滨江大道'], stopsEn: ['Shanghai Museum', 'Lujiazui', 'Riverside Promenade'] },
+    ],
+  },
+  {
+    id: 'xiamen-coast-3d', cityZh: '厦门', cityEn: 'Xiamen', duration: 3,
+    summaryZh: '海边散步、老街与岛屿风景，慢慢体验鹭岛。',
+    summaryEn: 'Coastal walks, old streets and island views at a relaxed pace.',
+    author: 'Wander List 精选', likes: 0,
+    tagsZh: ['海边', '自然', '轻松'], tagsEn: ['Coast', 'Nature', 'Easy'],
+    days: [
+      { titleZh: '海边与老城', titleEn: 'Coast & old town', stopsZh: ['中山路', '沙坡尾', '演武大桥观景台'], stopsEn: ['Zhongshan Road', 'Shapowei', 'Yanwu Bridge Viewpoint'] },
+      { titleZh: '鼓浪屿', titleEn: 'Gulangyu Island', stopsZh: ['鼓浪屿', '菽庄花园', '日光岩'], stopsEn: ['Gulangyu Island', 'Shuzhuang Garden', 'Sunlight Rock'] },
+      { titleZh: '环岛慢行', titleEn: 'Along the coast', stopsZh: ['厦门植物园', '曾厝垵', '环岛路'], stopsEn: ['Xiamen Botanical Garden', 'Zengcuoan', 'Huandao Road'] },
+    ],
+  },
 ];
 
 export function communityTripById(id?: string): CommunityTrip | undefined {

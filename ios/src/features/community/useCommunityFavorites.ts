@@ -16,8 +16,8 @@ export function useCommunityFavorites() {
     const next = favoriteIds.includes(id)
       ? favoriteIds.filter((item) => item !== id)
       : [...favoriteIds, id];
-    setFavoriteIds(next);
     await saveCommunityFavorites(next);
+    setFavoriteIds(next);
   }, [favoriteIds]);
 
   return { favoriteIds, loaded, toggle, refresh };
