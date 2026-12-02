@@ -151,10 +151,10 @@ export function DietPicker({
 
 const styles = StyleSheet.create({
   section: { gap: space.sm },
-  // 说明短就跟在标题后面；长了整段换到下一行，并在页面宽度内折行
-  sectionHeader: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: space.sm, rowGap: space.xs },
+  // 提示独占一行，避免中英文长句与标题争抢宽度。
+  sectionHeader: { alignItems: 'stretch', gap: space.xs, minWidth: 0 },
   sectionTitle: { ...typography.heading, color: colors.ink },
-  sectionHint: { ...typography.caption, color: colors.inkTertiary, flexShrink: 1 },
+  sectionHint: { ...typography.caption, color: colors.inkTertiary, flexShrink: 1, maxWidth: '100%' },
   sectionBody: { backgroundColor: colors.bgMuted, borderRadius: radius.lg, padding: space.md, gap: space.md },
   paceList: { gap: space.md },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },

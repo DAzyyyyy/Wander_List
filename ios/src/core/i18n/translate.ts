@@ -3,6 +3,8 @@ import { EN_TRANSLATIONS } from './translations.generated';
 export type AppLanguage = 'zh' | 'en';
 
 const MANUAL_TRANSLATIONS: Record<string, string> = {
+  '有邀请码？加入同行人的行程': 'Have an invite code? Join a trip',
+  '使用邀请码加入行程': 'Join a trip with an invite code',
   '安排三餐': 'Meals',
   '可多选，未选择的餐次不会安排': 'Choose any meals to include in your itinerary.',
   '早餐': 'Breakfast',
