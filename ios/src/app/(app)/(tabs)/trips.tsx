@@ -1,4 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { supabase } from '@/core/supabase/client';
+import { useI18n } from '@/core/i18n';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, space, typography, WLEmptyState, WLLoadingState } from '@/core/design-system';
@@ -12,14 +15,31 @@ import { useTripLibrary, type TripLibraryItem } from '@/features/home/useTripLib
 import { deleteTrip, leaveTrip } from '@/features/members/api';
 import { Alert, Text } from '@/core/i18n/native';
 
-type ListTab = 'future' | 'past';
+type ListTab = 'future' | 'past' | 'published';
 
 export default function TripsTabScreen() {
   const { session } = useAuth();
+  const { language } = useI18n();
+  const router = useRouter();
+  const { tab: requestedTab } = useLocalSearchParams<{ tab?: string }>();
+  const [publishedIds, setPublishedIds] = useState<string[]>([]);
+  const [publishedError, setPublishedError] = useState(false);
   const [tab, setTab] = useState<ListTab>('future');
+  useEffect(() => { if (requestedTab === 'published') { setTab('published'); router.setParams({ tab: undefined }); } }, [requestedTab, router]);
   const { items, loading, refreshing, error, refresh, toggleFavorite, removeLocal } = useTripLibrary();
   const groups = useMemo(() => splitTrips(items), [items]);
-  const visible = groups[tab];
+  const ownerTripIds = useMemo(() => items.filter((item) => item.trip.owner_id === session?.user.id).map((item) => item.trip.id).join(','), [items, session?.user.id]);
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    const ids = ownerTripIds ? ownerTripIds.split(',') : [];
+    void Promise.all(ids.map((id) => supabase.rpc('my_community_publication', { p_trip_id: id }))).then((results) => {
+      if (!active) return;
+      if (results.some((result) => result.error)) { setPublishedError(true); return; }
+      setPublishedError(false); setPublishedIds(ids.filter((_, index) => (results[index].data?.length ?? 0) > 0));
+    }).catch(() => { if (active) setPublishedError(true); });
+    return () => { active = false; };
+  }, [ownerTripIds]));
+  const visible = tab === 'published' ? items.filter((item) => publishedIds.includes(item.trip.id)) : groups[tab];
 
   function confirmRemove(item: TripLibraryItem) {
     const owner = item.trip.owner_id === session?.user.id;
@@ -57,8 +77,9 @@ export default function TripsTabScreen() {
 
         <View style={styles.tabs}>
           {([
-            { value: 'future' as const, label: '未来行程', count: groups.future.length },
-            { value: 'past' as const, label: '过去行程', count: groups.past.length },
+            { value: 'future' as const, label: language === 'zh' ? '未来' : 'Upcoming', count: groups.future.length },
+            { value: 'past' as const, label: language === 'zh' ? '过去' : 'Past', count: groups.past.length },
+            { value: 'published' as const, label: language === 'zh' ? '已分享' : 'Shared', count: publishedIds.length },
           ]).map((item) => (
             <FeedbackPressable
               key={item.value}
@@ -75,19 +96,23 @@ export default function TripsTabScreen() {
           ))}
         </View>
 
+        {tab === 'published' && publishedError ? <Text style={styles.titleCaption}>{language === 'zh' ? '分享状态加载失败，请返回后重试。' : 'Could not load sharing status. Please try again.'}</Text> : null}
         {loading ? (
           <WLLoadingState message="正在加载行程…" />
         ) : error ? (
           <WLEmptyState emoji="📡" title={error} actionLabel="重试" onAction={refresh} />
-        ) : visible.length === 0 ? (
+        ) : tab === 'published' && publishedError ? null : visible.length === 0 ? (
           <WLEmptyState
             emoji={tab === 'future' ? '🧳' : '🗺️'}
-            title={tab === 'future' ? '还没有未来行程' : '还没有过去行程'}
-            message={tab === 'future' ? '回首页选国内或国外，开始规划下一站' : '完成的旅行会按日期出现在这里'}
+            title={tab === 'published' ? (language === 'zh' ? '还没有分享的行程' : 'No shared trips yet') : tab === 'future' ? '还没有未来行程' : '还没有过去行程'}
+            message={tab === 'published' ? (language === 'zh' ? '发布或预约发布的行程会出现在这里' : 'Published and scheduled trips appear here.') : tab === 'future' ? '回首页选国内或国外，开始规划下一站' : '完成的旅行会按日期出现在这里'}
           />
         ) : (
           <View style={styles.list}>
             {visible.map((item) => (
+              <View key={item.trip.id}>
+              {tab === 'published' && <Text style={styles.titleCaption}>{Date.now() >= Date.parse(`${item.trip.end_date}T12:00:00Z`) + 86400000 ? (language === 'zh' ? '已公开' : 'Public') : (language === 'zh' ? '已预约，行程结束后公开' : 'Scheduled to publish after your trip')}</Text>}
+              {tab === 'published' && <FeedbackPressable accessibilityRole="button" onPress={() => router.push(`/trips/${item.trip.id}/publish` as Href)}><Text style={styles.manage}>{language === 'zh' ? '管理分享与评价 ›' : 'Manage sharing & review ›'}</Text></FeedbackPressable>}
               <SwipeTripRow
                 key={item.trip.id}
                 favorite={item.favorite}
@@ -96,6 +121,7 @@ export default function TripsTabScreen() {
               >
                 <TripCard trip={item.trip} photo={item.photo} favorite={item.favorite} />
               </SwipeTripRow>
+              </View>
             ))}
           </View>
         )}
@@ -117,4 +143,5 @@ const styles = StyleSheet.create({
   tabText: { ...typography.body, color: colors.inkSecondary, fontWeight: '600' },
   tabTextActive: { color: colors.white },
   list: { gap: space.md },
+  manage: { ...typography.caption, color: colors.primary, fontWeight: '700', paddingBottom: space.xs },
 });
