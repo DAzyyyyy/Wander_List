@@ -4,6 +4,9 @@ import {
   Link,
   useRouter,
   type Href } from 'expo-router';
+import { useState } from 'react';
+import { COMMUNITY_TRIPS, type CommunityTrip } from '@/features/community/recommendations';
+import { triggerFeedback } from '@/core/interaction/pressFeedback';
 import { Image,
   Pressable,
   RefreshControl,
@@ -33,7 +36,8 @@ import { useI18n } from '@/core/i18n';
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const [surprise, setSurprise] = useState<CommunityTrip | null>(null);
   const { session, profile } = useAuth();
   const { trip, photo, loading, refreshing, error, refresh } = useLatestTrip();
 
@@ -80,6 +84,13 @@ export default function HomeScreen() {
         <View style={styles.entries}>
           <MarketEntryCard emoji="🏯" title="国内" caption="高铁、自驾、周末游" onPress={() => startTrip('domestic')} />
           <MarketEntryCard emoji="✈️" title="国外" tone="sand" caption="机票、签证、跨时区" onPress={() => startTrip('overseas')} />
+        </View>
+
+        <View style={styles.inspiration}>
+          <Pressable accessibilityRole="button" onPress={() => { triggerFeedback('selection'); setSurprise((previous) => { const choices = COMMUNITY_TRIPS.filter((item) => item.id !== previous?.id); return choices[Math.floor(Math.random() * choices.length)]; }); }}>
+            <Text style={styles.inspirationTitle}>{language === 'zh' ? '🎲 不知道去哪？抽个旅行灵感' : '🎲 Need inspiration? Surprise me'}</Text>
+          </Pressable>
+          {surprise && <Pressable accessibilityRole="button" onPress={() => router.push(`/community/${surprise.id}` as Href)}><Text style={styles.inspirationCopy}>{language === 'zh' ? surprise.cityZh : surprise.cityEn} · {language === 'zh' ? surprise.summaryZh : surprise.summaryEn} →</Text></Pressable>}
         </View>
 
         <Pressable
@@ -140,6 +151,9 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space.md, gap: space.lg, paddingBottom: space.xl },
+  inspiration: { padding: space.md, borderRadius: radius.lg, backgroundColor: colors.dangerSoft, gap: space.sm },
+  inspirationTitle: { ...typography.body, color: colors.ink, fontWeight: '700' },
+  inspirationCopy: { ...typography.body, color: colors.primary },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   brand: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   brandText: { ...typography.heading, color: colors.ink },

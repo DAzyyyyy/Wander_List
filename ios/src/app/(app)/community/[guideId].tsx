@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { LayoutAnimation, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { cardShadow, colors, radius, space, typography, WLButton } from '@/core/design-system';
 import { useI18n } from '@/core/i18n';
@@ -8,10 +9,14 @@ import { Text } from '@/core/i18n/native';
 import { communityTripById } from '@/features/community/recommendations';
 import { useCommunityFavorites } from '@/features/community/useCommunityFavorites';
 import { CommunityCover } from '@/features/community/CommunityCover';
+import { PlacePhoto } from '@/features/community/PlacePhoto';
+import { triggerFeedback } from '@/core/interaction/pressFeedback';
+import { placeHighlight } from '@/features/community/placeHighlights';
 import { dayHighlight } from '@/features/community/dayHighlights';
 import { PageHeader } from '@/features/profile/PageHeader';
 
 export default function CommunityTripScreen() {
+  const [selectedStops, setSelectedStops] = useState<Record<number, number>>({});
   const { guideId } = useLocalSearchParams<{ guideId: string }>();
   const router = useRouter();
   const { language } = useI18n();
@@ -42,6 +47,8 @@ export default function CommunityTripScreen() {
 
         {trip.days.map((day, index) => {
           const stops = language === 'zh' ? day.stopsZh : day.stopsEn;
+          const selected = selectedStops[index] ?? 0;
+          const stopTip = placeHighlight(day.stopsZh[selected], language);
           return (
             <View key={day.titleZh} style={styles.dayCard}>
               <View style={styles.dayHeader}>
@@ -54,11 +61,17 @@ export default function CommunityTripScreen() {
               {dayHighlight(trip.id, index, language) && <Text style={styles.highlight}>{dayHighlight(trip.id, index, language)}</Text>}
               <View style={styles.timeline}>
                 {stops.map((stop, stopIndex) => (
-                  <View key={stop} style={styles.stopRow}>
-                    <View style={[styles.dot, stopIndex === 0 && styles.dotActive]} />
-                    <Text style={styles.stopText}>{stop}</Text>
-                  </View>
+                  <Pressable key={stop} accessibilityRole="button" accessibilityState={{ selected: stopIndex === selected }} onPress={() => { triggerFeedback('selection'); LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); setSelectedStops((current) => ({ ...current, [index]: stopIndex })); }} style={styles.stopRow}>
+                    <View style={[styles.dot, stopIndex === selected && styles.dotActive]} />
+                    <Text style={[styles.stopText, stopIndex === selected && styles.stopSelected]}>{stop}</Text>
+                    <Ionicons name="chevron-forward" size={16} color={colors.inkTertiary} />
+                  </Pressable>
                 ))}
+              </View>
+              <View style={styles.placeDetail}>
+                <PlacePhoto city={trip.cityZh} name={day.stopsZh[selected]} nameEn={day.stopsEn[selected]} language={language} />
+                <Text style={styles.placeName}>{stops[selected]}</Text>
+                <Text style={styles.placeTip}>{stopTip ?? (language === 'zh' ? '查看上方的当日路线建议，探索这一站。' : 'See the day’s route suggestion above for ideas for this stop.')}</Text>
               </View>
             </View>
           );
@@ -101,10 +114,14 @@ const styles = StyleSheet.create({
   daySubtitle: { ...typography.caption, color: colors.inkSecondary },
   highlight: { ...typography.body, color: colors.inkSecondary, marginTop: space.sm, lineHeight: 23 },
   timeline: { marginTop: space.md, marginLeft: 19, borderLeftWidth: 2, borderLeftColor: colors.primarySoft, gap: space.md, paddingVertical: space.xs },
-  stopRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginLeft: -6 },
+  stopRow: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: space.sm, marginLeft: -6 },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primarySoft, borderWidth: 2, borderColor: colors.primary },
   dotActive: { backgroundColor: colors.danger, borderColor: colors.danger },
-  stopText: { ...typography.body, color: colors.ink },
+  stopText: { ...typography.body, color: colors.ink, flex: 1 },
+  stopSelected: { fontWeight: '700', color: colors.danger },
+  placeDetail: { marginTop: space.md, padding: space.sm, borderRadius: radius.md, backgroundColor: colors.bgMuted, gap: space.xs },
+  placeName: { ...typography.heading, color: colors.ink, marginTop: space.xs },
+  placeTip: { ...typography.body, color: colors.inkSecondary },
   actions: { flexDirection: 'row', gap: space.sm },
   flex: { flex: 1 },
   tip: { flexDirection: 'row', gap: space.sm, alignItems: 'flex-start', padding: space.md, borderRadius: radius.md, backgroundColor: colors.dangerSoft },

@@ -21,6 +21,7 @@ export default function CommunityScreen() {
   const { favoriteIds, toggle, refresh } = useCommunityFavorites();
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
+  const [surprise, setSurprise] = useState<CommunityTrip | null>(null);
   const [publications, setPublications] = useState<Publication[]>([]);
   const [publicationError, setPublicationError] = useState(false);
   useFocusEffect(useCallback(() => { void refresh(); void loadPublications().then((data) => { setPublications(data); setPublicationError(false); }).catch(() => setPublicationError(true)); }, [refresh]));
@@ -56,6 +57,10 @@ export default function CommunityScreen() {
           </View>
         </View>
 
+        <Pressable accessibilityRole="button" onPress={() => { triggerFeedback('selection'); setSurprise((previous) => { const choices = COMMUNITY_TRIPS.filter((item) => item.id !== previous?.id); return choices[Math.floor(Math.random() * choices.length)]; }); }} style={styles.surprise}>
+          <Text style={styles.surpriseTitle}>{language === 'zh' ? '🎲 不知道去哪？抽个旅行灵感' : '🎲 Need inspiration? Surprise me'}</Text>
+          {surprise && <Text style={styles.surpriseCopy} onPress={(event) => { event.stopPropagation(); router.push(`/community/${surprise.id}` as Href); }}>{language === 'zh' ? surprise.cityZh : surprise.cityEn} · {language === 'zh' ? surprise.summaryZh : surprise.summaryEn} →</Text>}
+        </Pressable>
         <TextInput
           accessibilityLabel={language === 'zh' ? '搜索路线' : 'Search routes'}
           placeholder={language === 'zh' ? '搜索城市、兴趣或路线' : 'Search cities or interests'}
@@ -145,6 +150,9 @@ const styles = StyleSheet.create({
   headerCopy: { gap: 1 },
   title: { ...typography.title, color: colors.ink },
   subtitle: { ...typography.caption, color: colors.inkSecondary },
+  surprise: { padding: space.md, borderRadius: radius.lg, backgroundColor: colors.dangerSoft, gap: space.xs },
+  surpriseTitle: { ...typography.body, color: colors.ink, fontWeight: '700' },
+  surpriseCopy: { ...typography.body, color: colors.primary },
   hero: { flexDirection: 'row', gap: space.md, alignItems: 'center', padding: space.md, borderRadius: radius.lg, backgroundColor: colors.primary },
   heroIcon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.15)' },
   heroTitle: { ...typography.heading, color: colors.white },
