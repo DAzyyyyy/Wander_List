@@ -282,3 +282,15 @@ def test_flags_filled_in_background_and_shown_on_next_request(env):
     row = next(r for r in state["cached"] if r["poi_id"] == "panda")
     assert row["payload"][FLAGS_KEY] and row["payload"]["needs_ticket"] is True
     assert state["llm"].asked == ["大熊猫基地"]  # 只问了一次
+
+
+def test_community_place_search_uses_keyword_and_caches_for_photo_proxy(env):
+    client, state = env
+    state['provider'] = FakeSearch({'断桥残雪': [amap('bridge', name='断桥残雪')]})
+    response = client.get('/api/community/place-search', params={'city': '杭州', 'keyword': '断桥残雪'})
+    assert response.status_code == 200
+    assert response.json()['items'][0]['name'] == '断桥残雪'
+    assert 'raw' not in response.json()['items'][0]
+    assert state['provider'].calls == [('杭州', 'any', '断桥残雪', 20)]
+    assert state['cached'][0]['poi_id'] == 'bridge'
+    assert state['closed'] == 1
