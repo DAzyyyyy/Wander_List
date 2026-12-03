@@ -77,7 +77,7 @@ export default function ItineraryScreen() {
   const slots = useRef<Record<string, string>>({}); // 换掉的新 item 沿用旧 item 的 key，列表里才是「原地翻转」而不是销毁重建
   const toast = useToast();
   const { session } = useAuth();
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [timeTarget, setTimeTarget] = useState<ItineraryItem | null>(null); // 正在调整时间的 item
   const [chatOpen, setChatOpen] = useState(false); // 下半屏的 AI 对话框；默认收起，卡片占满；展开后卡片区只有半屏，卡片切成 compact
 
@@ -336,6 +336,7 @@ export default function ItineraryScreen() {
               { icon: 'trophy-outline', label: '景点餐厅榜单', onPress: () => router.push(`/trips/${tripId}/rankings` as Href) },
               { icon: 'map-outline', label: '查看地图', onPress: () => router.push(`/trips/${tripId}/map?day=${day?.dayIndex ?? 1}` as Href) },
               // 成员 / 邀请码在 D 的成员页
+              ...(isOwner ? [{ icon: 'share-social-outline' as const, label: language === 'zh' ? '发布到社区' : 'Publish to Community', onPress: () => router.push(`/trips/${tripId}/publish` as Href) }] : []),
               { icon: 'people-outline', label: '同行成员', onPress: () => router.push(`/trips/${tripId}/members` as Href) },
               ...(isOwner ? [{ icon: 'trash-outline' as const, label: '删除行程', onPress: confirmDeleteTrip, destructive: true }] : []),
             ]}

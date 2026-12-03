@@ -11,6 +11,7 @@ import { COMMUNITY_TRIPS, type CommunityTrip } from '@/features/community/recomm
 import { useCommunityFavorites } from '@/features/community/useCommunityFavorites';
 import { BrandMark } from '@/features/brand/BrandMark';
 import { CommunityCover } from '@/features/community/CommunityCover';
+import { loadPublications, type Publication } from '@/features/community/publications';
 
 type Filter = 'all' | 'short' | 'long';
 
@@ -20,7 +21,9 @@ export default function CommunityScreen() {
   const { favoriteIds, toggle, refresh } = useCommunityFavorites();
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
-  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+  const [publications, setPublications] = useState<Publication[]>([]);
+  const [publicationError, setPublicationError] = useState(false);
+  useFocusEffect(useCallback(() => { void refresh(); void loadPublications().then((data) => { setPublications(data); setPublicationError(false); }).catch(() => setPublicationError(true)); }, [refresh]));
 
   const trips = useMemo(
     () => COMMUNITY_TRIPS.filter((trip) => {
@@ -29,6 +32,8 @@ export default function CommunityScreen() {
     }),
     [filter, query],
   );
+
+  const matchingPublications = publications.filter((p) => `${p.city} ${p.review}`.toLowerCase().includes(query.trim().toLowerCase()) && (filter === 'all' || (filter === 'short' ? p.duration <= 3 : p.duration >= 4)));
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -65,6 +70,8 @@ export default function CommunityScreen() {
           <SegmentButton active={filter === 'short'} label={language === 'zh' ? '3 天及以内' : 'Up to 3 days'} onPress={() => setFilter('short')} />
           <SegmentButton active={filter === 'long'} label={language === 'zh' ? '4 天及以上' : '4+ days'} onPress={() => setFilter('long')} />
         </View>
+        {publicationError && <Text style={styles.resultCount}>{language === 'zh' ? '用户分享暂时无法加载，请稍后重试。' : 'Unable to load shared trips. Please try again later.'}</Text>}
+        {matchingPublications.map((p) => <Pressable key={p.id} style={styles.card} onPress={() => router.push(`/community/shared/${p.id}` as Href)}><View style={styles.cover}><CommunityCover city={p.city} trip={{ id: p.id, cityZh: p.city, cityEn: p.city, summaryZh: p.review, summaryEn: p.review, duration: p.duration, author: p.author ?? '', likes: 0, tagsZh: [], tagsEn: [], days: [] }} /></View><View style={styles.cardBody}><Text style={styles.cardTitle}>{p.city} · {p.duration} {language === 'zh' ? '天' : 'days'}</Text><Text style={styles.author}>{p.author ?? (language === 'zh' ? '匿名旅客' : 'Anonymous traveler')}</Text><Text style={styles.summary}>{'★'.repeat(p.rating)}{'☆'.repeat(5 - p.rating)} · {p.review}</Text><Text style={styles.openText}>{language === 'zh' ? '查看分享行程 →' : 'View shared trip →'}</Text></View></Pressable>)}
         <Text style={styles.resultCount}>{language === 'zh' ? `精选路线 · ${trips.length} 条` : `${trips.length} curated routes`}</Text>
 
         {trips.length ? trips.map((trip) => (
@@ -76,7 +83,7 @@ export default function CommunityScreen() {
             onToggle={() => { triggerFeedback('light'); void toggle(trip.id).catch(() => Alert.alert('操作失败', '请稍后重试')); }}
             onOpen={() => router.push(`/community/${trip.id}` as Href)}
           />
-        )) : (
+        )) : matchingPublications.length ? null : (
           <View style={styles.empty}>
             <Ionicons name="search-outline" size={34} color={colors.inkTertiary} />
             <Text style={styles.emptyTitle}>{language === 'zh' ? '没有找到路线' : 'No routes found'}</Text>
