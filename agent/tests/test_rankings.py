@@ -294,3 +294,18 @@ def test_community_place_search_uses_keyword_and_caches_for_photo_proxy(env):
     assert state['provider'].calls == [('杭州', 'any', '断桥残雪', 20)]
     assert state['cached'][0]['poi_id'] == 'bridge'
     assert state['closed'] == 1
+    assert state['trips'][-1] == {'market': None}  # 不传按国内，跟 rankings() 一致
+
+
+def test_community_place_search_overseas_routes_to_google_not_amap(env):
+    # 回归测试：之前这里硬编码 market='domestic'，分享的海外行程（比如东京）搜景点
+    # 会一律走高德，查不到结果，照片一直是占位图。
+    client, state = env
+    state['provider'] = FakeSearch({'东京塔': [google('tokyo-tower', category='shopping')]})
+    response = client.get(
+        '/api/community/place-search',
+        params={'city': 'Tokyo', 'keyword': '东京塔', 'market': 'overseas'},
+    )
+    assert response.status_code == 200
+    assert response.json()['items'][0]['name'] == 'tokyo-tower'
+    assert state['trips'][-1] == {'market': 'overseas'}

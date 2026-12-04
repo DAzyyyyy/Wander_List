@@ -193,12 +193,16 @@ async def community_place_search(
     user_id: Annotated[str, Depends(current_user)],
     repo_factory: Annotated[object, Depends(get_repo_factory)],
     poi_provider_factory: Annotated[object, Depends(get_poi_provider_factory)],
+    market: Annotated[Literal['domestic', 'overseas'] | None, Query()] = None,
 ) -> dict:
     """Search individual curated stops and make their photos available to the proxy."""
+    # 之前硬编码成 domestic：社区分享的海外行程（比如东京、巴黎）搜景点会一律走高德，
+    # 查不到结果，照片一直显示占位图。跟 rankings() 一样改成按 market 走，不传按国内
+    # （兼容还没传 market 的旧客户端），见 provider_name_for_trip 的默认规则。
     city, keyword = city.strip(), keyword.strip()
     if not city or not keyword:
         return {'items': []}
-    trip_like = {'market': 'domestic'}
+    trip_like = {'market': market}
     repo = repo_factory()
     try:
         provider = poi_provider_factory(trip_like, repo)
