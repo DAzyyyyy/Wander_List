@@ -1,3 +1,5 @@
+import { TripNavigation } from '@/features/itinerary/TripNavigation';
+import { TripMemberAvatars } from '@/features/itinerary/TripMemberAvatars';
 // 预算预览卡（Task 2.14，screens.md 第 5 节）：生成完成后先看交通 / 住宿 / 门票 / 餐饮四段 + 人均，再进卡片页。
 // 数据直接读 itineraries.est_total_cents / est_breakdown（读操作走 Supabase SDK）。
 // Agent 的预算估算（Task 2.10）上线前这两列是空的，这时只显示能确定的门票，其余标「待估算」。
@@ -35,11 +37,11 @@ import {
 
 type LoadState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; data: LoadedItinerary };
 
-export default function PreviewScreen() {
+export default function PreviewScreen({ embedded = false }: { embedded?: boolean } = {}) {
   const router = useRouter();
   // from=itinerary：从行程页右上角进来的，返回即可；否则是刚生成完，往前进到行程页
   const { tripId, from } = useLocalSearchParams<{ tripId: string; itineraryId?: string; from?: string }>();
-  const fromItinerary = from === 'itinerary';
+  const fromItinerary = embedded || from === 'itinerary';
   const [state, setState] = useState<LoadState>({ status: 'loading' });
 
   const load = useCallback(async () => {
@@ -61,7 +63,7 @@ export default function PreviewScreen() {
 
   if (state.status === 'loading') {
     return (
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <SafeAreaView style={styles.safe} edges={embedded ? [] : ['top', 'bottom']}>
         <WLLoadingState fill message="正在算预算…" />
       </SafeAreaView>
     );
@@ -70,7 +72,7 @@ export default function PreviewScreen() {
   // 预算读不出来不该挡住看行程：给重试，也给直接看行程的出口
   if (state.status === 'error' || !state.data.itinerary) {
     return (
-      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <SafeAreaView style={styles.safe} edges={embedded ? [] : ['top', 'bottom']}>
         <WLEmptyState
           fill
           emoji="🧮"
@@ -92,8 +94,10 @@ export default function PreviewScreen() {
   const summary = itinerarySummary(items);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+    <SafeAreaView style={styles.safe} edges={embedded ? [] : ['top', 'bottom']}>
+      {fromItinerary && !embedded && <TripNavigation tripId={tripId} active="budget" />}
       <ScrollView contentContainerStyle={styles.content}>
+        {fromItinerary && <TripMemberAvatars tripId={tripId} />}
         <View style={styles.header}>
           <Text style={styles.title}>{fromItinerary ? '预算预览' : '行程排好了 🎉'}</Text>
           <Text style={styles.subtitle}>{tripSubtitle(trip)}</Text>
@@ -120,10 +124,10 @@ export default function PreviewScreen() {
         </View>
       </ScrollView>
 
-      <View style={styles.footer}>
+      {!embedded && <View style={styles.footer}>
         <WLButton label={fromItinerary ? '返回行程' : '查看详细行程'} onPress={openItinerary} />
         {fromItinerary ? null : <WLButton label="回首页" variant="ghost" onPress={() => router.dismissTo('/')} />}
-      </View>
+      </View>}
     </SafeAreaView>
   );
 }

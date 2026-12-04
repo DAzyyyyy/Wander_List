@@ -1,3 +1,4 @@
+import { TripNavigation } from '@/features/itinerary/TripNavigation';
 // 单日地图（Task 3.6，screens.md 第 7 节）：当天 route（住宿起点）+ 编号 marker，点 marker ↔ 底部卡片联动。
 // 整页就是全屏地图；点底部卡片的「查看卡片」回到行程页对应那张。
 import {
@@ -38,7 +39,7 @@ const GAP = space.sm;
 
 type LoadState = { status: 'loading' } | { status: 'error' } | { status: 'ready'; data: LoadResult };
 
-export default function DayMapScreen() {
+export default function DayMapScreen({ embedded = false, onOpenCard }: { embedded?: boolean; onOpenCard?: (dayIndex: number, itemId: string) => void } = {}) {
   const router = useRouter();
   const { tripId, day: dayParam } = useLocalSearchParams<{ tripId: string; day?: string }>();
   const { width } = useWindowDimensions();
@@ -102,12 +103,14 @@ export default function DayMapScreen() {
 
   function openCard(itemId: string) {
     if (!day) return;
-    router.navigate(`/trips/${tripId}/itinerary?day=${day.dayIndex}&item=${itemId}` as Href);
+    if (onOpenCard) onOpenCard(day.dayIndex, itemId);
+    else router.navigate(`/trips/${tripId}/itinerary?day=${day.dayIndex}&item=${itemId}` as Href);
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <PageHeader title={ready ? `${ready.trip.title} · 地图` : '地图'} />
+    <SafeAreaView style={styles.safe} edges={embedded ? [] : ['top', 'bottom']}>
+      {!embedded && <PageHeader title={ready ? `${ready.trip.title} · 地图` : '地图'} />}
+      {!embedded && <TripNavigation tripId={tripId} active="map" />}
 
       {state.status === 'loading' ? <WLLoadingState fill message="正在加载行程…" /> : null}
       {state.status === 'error' ? (

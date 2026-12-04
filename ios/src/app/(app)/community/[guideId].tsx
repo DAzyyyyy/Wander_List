@@ -38,7 +38,7 @@ export default function CommunityTripScreen() {
       <PageHeader title={`${city} · ${trip.duration} ${language === 'zh' ? '天' : 'days'}`} />
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.cover}>
-          <CommunityCover trip={trip} city={city} />
+          <CommunityCover trip={trip} city={city} market="domestic" />
           <View style={styles.coverShade}>
             <Text style={styles.coverTitle}>{language === 'zh' ? trip.summaryZh : trip.summaryEn}</Text>
             <Text style={styles.author}>{language === 'zh' ? 'Wander List 精选' : 'Curated by Wander List'}</Text>
@@ -69,7 +69,7 @@ export default function CommunityTripScreen() {
                 ))}
               </View>
               <View style={styles.placeDetail}>
-                <PlacePhoto city={trip.cityZh} name={day.stopsZh[selected]} nameEn={day.stopsEn[selected]} language={language} />
+                <PlacePhoto market="domestic" city={trip.cityZh} name={day.stopsZh[selected]} nameEn={day.stopsEn[selected]} language={language} />
                 <Text style={styles.placeName}>{stops[selected]}</Text>
                 <Text style={styles.placeTip}>{stopTip ?? (language === 'zh' ? '查看上方的当日路线建议，探索这一站。' : 'See the day’s route suggestion above for ideas for this stop.')}</Text>
               </View>

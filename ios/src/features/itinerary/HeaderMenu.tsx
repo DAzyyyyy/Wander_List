@@ -50,7 +50,7 @@ export function HeaderMenu({ items }: { items: HeaderMenuItem[] }) {
 
   function open() {
     buttonRef.current?.measureInWindow((x, y, w, h) => {
-      setAnchor({ top: y + h + 8, right: windowWidth - (x + w) });
+      setAnchor({ top: y + h + 8, right: Math.min(windowWidth - (x + w), Math.max(8, windowWidth - 220)) });
       progress.forEach((p) => p.setValue(reduceMotion.current ? 1 : 0));
       backdrop.setValue(reduceMotion.current ? 1 : 0);
       setVisible(true);

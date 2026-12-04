@@ -1,3 +1,4 @@
+import { TripNavigation } from '@/features/itinerary/TripNavigation';
 // 榜单页（Task 3.8，screens.md 第 9 节）：景点 / 餐厅两个 tab，「加入行程」→ 选哪一天 → replan insert。
 // 榜单接口在 Agent 服务里，返回的 POI 都已写进 poi_cache，所以 insert 和封面图都能直接用。
 import {
@@ -41,7 +42,7 @@ const TABS: { type: RankingType; label: string }[] = [
   { type: 'restaurant', label: '餐厅榜' },
 ];
 
-export default function RankingsScreen() {
+export default function RankingsScreen({ embedded = false }: { embedded?: boolean } = {}) {
   const router = useRouter();
   const { tripId } = useLocalSearchParams<{ tripId: string }>();
   const toast = useToast();
@@ -126,8 +127,9 @@ export default function RankingsScreen() {
   const canAdd = !!trip?.itinerary && !offline;
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <PageHeader title={trip ? `${trip.trip.destination_city}榜单` : '榜单'} />
+    <SafeAreaView style={styles.safe} edges={embedded ? [] : ['top', 'bottom']}>
+      {!embedded && <PageHeader title={trip ? `${trip.trip.destination_city}榜单` : '榜单'} />}
+      {!embedded && <TripNavigation tripId={tripId} active="rankings" />}
 
       {tripError ? (
         <WLEmptyState fill emoji="📡" title="行程没加载出来" message="检查一下网络再试" actionLabel="重试" onAction={loadTrip} />

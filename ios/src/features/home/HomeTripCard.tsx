@@ -4,6 +4,7 @@ import {
   type Href } from 'expo-router';
 import { useState } from 'react';
 import { Image,
+  Pressable,
   StyleSheet,
   View,
 } from 'react-native';
@@ -13,6 +14,7 @@ import { tripStatusLabel, tripSubtitle } from '@/features/home/formatTrip';
 import { localDateKey, tripPeriod } from '@/features/home/tripTimeline';
 import type { PhotoSource } from '@/features/itinerary/photo';
 import { Text } from '@/core/i18n/native';
+import { TripCardExport } from './TripCardExport';
 import { DestinationFallbackCover } from './DestinationFallbackCover';
 
 export function HomeTripCard({ trip, photo }: { trip: Trip; photo: PhotoSource | null }) {
@@ -23,7 +25,8 @@ export function HomeTripCard({ trip, photo }: { trip: Trip; photo: PhotoSource |
 
   return (
     <View style={styles.card}>
-      <View style={styles.cover}>
+      <Pressable accessibilityRole="button" accessibilityLabel={trip.title} onPress={() => router.push(`/trips/${trip.id}/itinerary` as Href)} style={StyleSheet.absoluteFill} />
+      <View pointerEvents="none" style={styles.cover}>
         <DestinationFallbackCover city={trip.destination_city} market={trip.market} />
         {showPhoto ? (
           <Image
@@ -34,8 +37,8 @@ export function HomeTripCard({ trip, photo }: { trip: Trip; photo: PhotoSource |
           />
         ) : null}
       </View>
-      <View style={styles.body}>
-        <View style={styles.header}>
+      <View pointerEvents="box-none" style={styles.body}>
+        <View pointerEvents="none" style={styles.header}>
           <Text style={styles.title} numberOfLines={1}>
             {trip.title}
           </Text>
@@ -44,23 +47,17 @@ export function HomeTripCard({ trip, photo }: { trip: Trip; photo: PhotoSource |
             tone={period === 'ongoing' ? 'danger' : 'neutral'}
           />
         </View>
-        <Text style={styles.subtitle} numberOfLines={2}>
+        <Text pointerEvents="none" style={styles.subtitle} numberOfLines={2}>
           {tripSubtitle(trip)}
         </Text>
         <View style={styles.actions}>
           <WLButton
-            label="打开行程"
-            compact
-            onPress={() => router.push(`/trips/${trip.id}/itinerary` as Href)}
-            style={styles.action}
-          />
-          <WLButton
             label="机票 / 酒店"
             compact
-            variant="secondary"
             onPress={() => router.push(`/trips/${trip.id}/compare` as Href)}
             style={styles.action}
           />
+          <TripCardExport tripId={trip.id} />
         </View>
       </View>
     </View>

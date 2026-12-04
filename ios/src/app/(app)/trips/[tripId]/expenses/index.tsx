@@ -1,3 +1,4 @@
+import { TripNavigation } from '@/features/itinerary/TripNavigation';
 // 账本：一个行程的所有消费，按天看。
 // 入口：行程页右上角菜单「记账」（带上当前是第几天）、同行成员页「打开账本」。
 // 每天：这天记了哪些账、合计多少、几个人确认了；可以去这天的共享账本记账 / 改账（expenses/today?date=），
@@ -67,7 +68,7 @@ async function loadLedger(tripId: string): Promise<LedgerData> {
   return { trip, members, days };
 }
 
-export default function TripLedgerScreen() {
+export default function TripLedgerScreen({ embedded = false }: { embedded?: boolean } = {}) {
   const { tripId, day: dayParam } = useLocalSearchParams<{ tripId: string; day?: string }>();
   const [data, setData] = useState<LedgerData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -178,8 +179,9 @@ export default function TripLedgerScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <PageHeader title="账本" />
+    <SafeAreaView style={styles.safe} edges={embedded ? [] : ['top']}>
+      {!embedded && <PageHeader title="账本" />}
+      {!embedded && <TripNavigation tripId={tripId} active="ledger" />}
       {loading ? <WLLoadingState fill message="正在打开账本…" /> : null}
       {!loading && error ? (
         <WLEmptyState fill title="账本没加载出来" message={error} actionLabel="重试" onAction={() => void load()} />

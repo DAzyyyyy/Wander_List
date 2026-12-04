@@ -1,6 +1,13 @@
 // 行程卡片页 v1（Task 2.15，screens.md 第 6 节）：Day tab + 左右滑动的卡片 + 角标，只做静态展示。
 // 一键修改、地图、导出日历、底部工具条留到 Phase 3。
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { captureRef } from 'react-native-view-shot';
+import { TripNavigation, type TripTab } from '@/features/itinerary/TripNavigation';
+import PreviewScreen from './preview';
+import DayMapScreen from './map';
+import RankingsScreen from './rankings';
+import CompareScreen from './compare';
+import TripLedgerScreen from './expenses/index';
 import {
   useFocusEffect,
   useLocalSearchParams,
@@ -21,11 +28,13 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   useWindowDimensions,
   View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  type ViewInstance,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, space, typography, useToast, WLEmptyState, WLLoadingState } from '@/core/design-system';
@@ -67,10 +76,12 @@ export default function ItineraryScreen() {
   const router = useRouter();
   const { tripId, day: dayParam, item: itemParam } = useLocalSearchParams<{ tripId: string; day?: string; item?: string }>();
   const { width: windowWidth } = useWindowDimensions();
+  const [activeTab, setActiveTab] = useState<TripTab>('itinerary');
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [dayIndex, setDayIndex] = useState<number | null>(dayParam ? Number(dayParam) : null); // null = 用第一天；地图页点「查看卡片」会带 day / item
   const [cardIndex, setCardIndex] = useState(0);
   const listRef = useRef<FlatList<ItineraryItem>>(null);
+  const exportRef = useRef<ViewInstance>(null);
   const transition = useDayTransition();
   const [token, setToken] = useState<string | undefined>();
   const [pendingId, setPendingId] = useState<string | null>(null); // 正在一键修改的 item；同一时间只允许一个，避免同日时间互相踩
@@ -168,22 +179,28 @@ export default function ItineraryScreen() {
     if (day && cardIndex >= day.items.length) setCardIndex(Math.max(0, day.items.length - 1));
   }, [day, cardIndex]);
 
-  // 导出日历（Task 3.7）：每个 trip 一个独立日历，可一键删除
-  function openCalendarMenu() {
+  function openExportMenu() {
     if (state.status !== 'ready') return;
+    const zh = language === 'zh';
+    const exportImage = async () => {
+      if (!exportRef.current) return;
+      try {
+        const url = await captureRef(exportRef, { format: 'png', quality: 1, result: 'tmpfile' });
+        await Share.share({ title: state.data.trip.title, url });
+      } catch { Alert.alert(zh ? '导出失败' : 'Export failed', zh ? '无法生成行程图片，请稍后重试。' : 'Could not create the image. Please try again.'); }
+    };
     if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions(
-        { title: t('日历'), options: [t('导出到系统日历'), t('删除已导出的日历'), t('取消')], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
-        (i) => {
-          if (i === 0) void runCalendarExport();
-          if (i === 1) void runCalendarDelete();
-        },
-      );
+      ActionSheetIOS.showActionSheetWithOptions({ title: zh ? '导出行程' : 'Export itinerary', options: [zh ? '导出图片' : 'Share as image', zh ? '导出到日历' : 'Export to calendar', zh ? '管理已导出日历' : 'Manage exported calendar', zh ? '取消' : 'Cancel'], cancelButtonIndex: 3 }, (index) => {
+        if (index === 0) void exportImage();
+        if (index === 1) void runCalendarExport();
+        if (index === 2) void runCalendarDelete();
+      });
     } else {
-      Alert.alert('日历', undefined, [
-        { text: '导出到系统日历', onPress: () => void runCalendarExport() },
-        { text: '删除已导出的日历', style: 'destructive', onPress: () => void runCalendarDelete() },
-        { text: '取消', style: 'cancel' },
+      Alert.alert(zh ? '导出行程' : 'Export itinerary', undefined, [
+        { text: zh ? '导出图片' : 'Share as image', onPress: () => void exportImage() },
+        { text: zh ? '导出到日历' : 'Export to calendar', onPress: () => void runCalendarExport() },
+        { text: zh ? '删除已导出日历' : 'Remove exported calendar', onPress: () => void runCalendarDelete(), style: 'destructive' },
+        { text: zh ? '取消' : 'Cancel', style: 'cancel' },
       ]);
     }
   }
@@ -325,25 +342,27 @@ export default function ItineraryScreen() {
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <PageHeader
         title={title}
-        right={
-          <HeaderMenu
-            items={[
-              // 记账单独一个入口（之前藏在「同行成员」里）；带上当前是第几天，账本直接打开这一天
-              { icon: 'receipt-outline', label: '记账', onPress: () => router.push(`/trips/${tripId}/expenses?day=${day?.dayIndex ?? 1}` as Href) },
-              { icon: 'pricetags-outline', label: '机票酒店比价', onPress: () => router.push({ pathname: '/trips/[tripId]/compare', params: { tripId } }) },
-              { icon: 'wallet-outline', label: '预算预览', onPress: () => router.push({ pathname: '/trips/[tripId]/preview', params: { tripId, from: 'itinerary' } }) },
-              { icon: 'calendar-outline', label: '导出日历', onPress: openCalendarMenu },
-              { icon: 'trophy-outline', label: '景点餐厅榜单', onPress: () => router.push(`/trips/${tripId}/rankings` as Href) },
-              { icon: 'map-outline', label: '查看地图', onPress: () => router.push(`/trips/${tripId}/map?day=${day?.dayIndex ?? 1}` as Href) },
-              // 成员 / 邀请码在 D 的成员页
-              ...(isOwner ? [{ icon: 'share-social-outline' as const, label: language === 'zh' ? '发布到社区' : 'Publish to Community', onPress: () => router.push(`/trips/${tripId}/publish` as Href) }] : []),
-              { icon: 'people-outline', label: '同行成员', onPress: () => router.push(`/trips/${tripId}/members` as Href) },
-              ...(isOwner ? [{ icon: 'trash-outline' as const, label: '删除行程', onPress: confirmDeleteTrip, destructive: true }] : []),
-            ]}
-          />
-        }
+        right={<FeedbackPressable accessibilityRole="button" accessibilityLabel={language === 'zh' ? '导出行程' : 'Export itinerary'} onPress={openExportMenu} contentStyle={styles.headerShare}><Ionicons name="share-outline" size={25} color={colors.ink} /></FeedbackPressable>}
       />
 
+      <TripNavigation tripId={tripId} active={activeTab} onSelect={(tab) => { setActiveTab(tab); if (tab === 'itinerary' && takeItineraryDirty(tripId)) void reloadQuietly(); }} itineraryMenu={isOwner ? <HeaderMenu items={[
+        { icon: 'share-social-outline', label: language === 'zh' ? '发布到社区' : 'Publish to Community', onPress: () => router.push(`/trips/${tripId}/publish` as Href) },
+        { icon: 'trash-outline', label: '删除行程', onPress: confirmDeleteTrip, destructive: true },
+      ]} /> : undefined} />
+      {state.status === 'ready' && <View ref={exportRef} collapsable={false} style={styles.exportCard}><Text style={styles.exportTitle}>{state.data.trip.title}</Text>{days.map((d) => <View key={d.dayIndex}><Text style={styles.exportDay}>Day {d.dayIndex} · {dayDateLabel(state.data.trip.start_date, d.dayIndex)}</Text>{d.items.map((item) => <Text key={item.id} style={styles.exportItem}>{item.start_time?.slice(0, 5)}  {item.title}</Text>)}</View>)}</View>}
+
+      {activeTab === 'budget' && <PreviewScreen embedded />}
+      {activeTab === 'map' && <DayMapScreen embedded onOpenCard={(targetDay, targetItem) => {
+        const target = days.find((item) => item.dayIndex === targetDay);
+        const index = Math.max(0, target?.items.findIndex((item) => item.id === targetItem) ?? 0);
+        setDayIndex(targetDay); setCardIndex(index); setActiveTab('itinerary');
+        if (takeItineraryDirty(tripId)) void reloadQuietly();
+        setTimeout(() => listRef.current?.scrollToOffset({ offset: index * snap, animated: false }), 100);
+      }} />}
+      {activeTab === 'rankings' && <RankingsScreen embedded />}
+      {activeTab === 'compare' && <CompareScreen embedded />}
+      {activeTab === 'ledger' && <TripLedgerScreen embedded />}
+      {activeTab === 'itinerary' && <>
       {state.status === 'ready' && state.data.fromCache && state.data.cachedAt ? (
         <View style={styles.offline} accessibilityRole="alert">
           <Ionicons name="cloud-offline-outline" size={16} color={colors.ink} />
@@ -461,6 +480,7 @@ export default function ItineraryScreen() {
           if (target) void runReplan(target, 'shift_time', hhmm);
         }}
       />
+      </>}
       {toast.node}
     </SafeAreaView>
   );
@@ -471,6 +491,11 @@ function CardGap() {
 }
 
 const styles = StyleSheet.create({
+  headerShare: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  exportCard: { position: 'absolute', left: -10000, top: 0, width: 390, padding: 24, gap: 12, backgroundColor: colors.bg },
+  exportTitle: { ...typography.title, color: colors.ink },
+  exportDay: { ...typography.heading, color: colors.primary, marginTop: 10 },
+  exportItem: { ...typography.body, color: colors.ink, marginTop: 5 },
   safe: { flex: 1, backgroundColor: colors.bg },
   offline: {
     flexDirection: 'row',

@@ -76,7 +76,7 @@ export default function CommunityScreen() {
           <SegmentButton active={filter === 'long'} label={language === 'zh' ? '4 天及以上' : '4+ days'} onPress={() => setFilter('long')} />
         </View>
         {publicationError && <Text style={styles.resultCount}>{language === 'zh' ? '用户分享暂时无法加载，请稍后重试。' : 'Unable to load shared trips. Please try again later.'}</Text>}
-        {matchingPublications.map((p) => <Pressable key={p.id} style={styles.card} onPress={() => router.push(`/community/shared/${p.id}` as Href)}><View style={styles.cover}><CommunityCover city={p.city} trip={{ id: p.id, cityZh: p.city, cityEn: p.city, summaryZh: p.review, summaryEn: p.review, duration: p.duration, author: p.author ?? '', likes: 0, tagsZh: [], tagsEn: [], days: [] }} /></View><View style={styles.cardBody}><Text style={styles.cardTitle}>{p.city} · {p.duration} {language === 'zh' ? '天' : 'days'}</Text><Text style={styles.author}>{p.author ?? (language === 'zh' ? '匿名旅客' : 'Anonymous traveler')}</Text><Text style={styles.summary}>{'★'.repeat(p.rating)}{'☆'.repeat(5 - p.rating)} · {p.review}</Text><Text style={styles.openText}>{language === 'zh' ? '查看分享行程 →' : 'View shared trip →'}</Text></View></Pressable>)}
+        {matchingPublications.map((p) => <Pressable key={p.id} style={styles.card} onPress={() => router.push(`/community/shared/${p.id}` as Href)}><View style={styles.cover}><CommunityCover city={p.city} market={p.market} trip={{ id: p.id, cityZh: p.city, cityEn: p.city, summaryZh: p.review, summaryEn: p.review, duration: p.duration, author: p.author ?? '', likes: 0, tagsZh: [], tagsEn: [], days: [] }} /></View><View style={styles.cardBody}><Text style={styles.cardTitle}>{p.city} · {p.duration} {language === 'zh' ? '天' : 'days'}</Text><Text style={styles.author}>{p.author ?? (language === 'zh' ? '匿名旅客' : 'Anonymous traveler')}</Text><Text style={styles.summary}>{'★'.repeat(p.rating)}{'☆'.repeat(5 - p.rating)} · {p.review}</Text><Text style={styles.openText}>{language === 'zh' ? '查看分享行程 →' : 'View shared trip →'}</Text></View></Pressable>)}
         <Text style={styles.resultCount}>{language === 'zh' ? `精选路线 · ${trips.length} 条` : `${trips.length} curated routes`}</Text>
 
         {trips.length ? trips.map((trip) => (
@@ -120,7 +120,7 @@ function CommunityCard({ trip, language, saved, onToggle, onOpen }: {
   return (
     <Pressable onPress={onOpen} style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
       <View style={styles.cover}>
-        <CommunityCover trip={trip} city={city} />
+        <CommunityCover trip={trip} city={city} market="domestic" />
         <View style={styles.daysPill}><Text style={styles.daysText}>{trip.duration} {language === 'zh' ? '天' : 'days'}</Text></View>
         <Pressable accessibilityRole="button" accessibilityLabel={saved ? '取消收藏' : '收藏路线'} onPress={(event) => { event.stopPropagation(); onToggle(); }} style={styles.heartButton}>
           <Ionicons name={saved ? 'heart' : 'heart-outline'} size={24} color={saved ? colors.danger : colors.ink} />
