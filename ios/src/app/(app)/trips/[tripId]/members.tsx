@@ -2,7 +2,7 @@ import {
   useCallback,
   useEffect,
   useState } from 'react';
-import { RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Image, RefreshControl, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import QRCode from 'react-native-qrcode-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -103,7 +103,7 @@ export default function TripMembersScreen() {
         {members.map((member) => (
           <WLCard key={member.user_id}>
             <View style={styles.memberRow}>
-              <View style={styles.avatar}><Text style={styles.avatarText}>{(member.profile?.display_name ?? '旅').slice(0, 1)}</Text></View>
+              <MemberAvatar name={member.profile?.display_name} uri={member.profile?.avatar_url} />
               <View style={styles.memberText}>
                 <Text style={styles.memberName}>{member.profile?.display_name || '未设置昵称'}</Text>
                 <Text style={styles.payment}>{member.profile?.payment_note ? '已填写收款备注' : '未填写收款备注'}</Text>
@@ -126,6 +126,20 @@ export default function TripMembersScreen() {
   );
 }
 
+function MemberAvatar({ name, uri }: { name?: string | null; uri?: string | null }) {
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const avatarUri = uri?.trim();
+  return (
+    <View style={styles.avatar}>
+      {avatarUri && avatarUri !== failedUri ? (
+        <Image source={{ uri: avatarUri }} style={styles.avatarImage} onError={() => setFailedUri(avatarUri)} accessibilityLabel={name || '同行成员头像'} />
+      ) : (
+        <Text style={styles.avatarText}>{(name?.trim() || '旅').slice(0, 1)}</Text>
+      )}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bgMuted },
   container: { padding: space.lg, paddingTop: space.sm, gap: space.md, backgroundColor: colors.bgMuted, flexGrow: 1 },
@@ -138,6 +152,7 @@ const styles = StyleSheet.create({
   list: { gap: space.sm },
   memberRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   avatar: { width: 44, height: 44, borderRadius: radius.pill, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  avatarImage: { width: '100%', height: '100%', borderRadius: radius.pill },
   avatarText: { ...typography.heading, color: colors.primary },
   memberText: { flex: 1 },
   memberName: { ...typography.body, color: colors.ink, fontWeight: '600' },
