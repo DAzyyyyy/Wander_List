@@ -3,7 +3,12 @@ name = "wanderlist-backend"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.115",
+    # 精确锁定：0.145+ 内置的 OpenTelemetry ASGI 中间件和解析到的
+    # opentelemetry-api 版本不兼容，_logs.get_logger() 参数个数对不上，整个 app
+    # 起不来（TypeError get_logger() takes 1 positional argument but 3...），
+    # 不是我们代码的问题。0.140.0 用干净 venv 验证过全部测试通过，锁死这个版本，
+    # 不用原来的 >=0.115 浮动写法（那样会被动吃到之后的破坏性发布）。
+    "fastapi==0.140.0",
     "uvicorn[standard]>=0.32",
     "python-jose[cryptography]>=3.3",
     "httpx>=0.27",
