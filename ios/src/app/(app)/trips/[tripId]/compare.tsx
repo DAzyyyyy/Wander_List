@@ -1,3 +1,4 @@
+import { TripNavigation } from '@/features/itinerary/TripNavigation';
 import {
   useCallback,
   useEffect,
@@ -54,7 +55,7 @@ const tabs: { value: CompareTab; label: string }[] = [
   { value: 'hotel', label: '🏨 酒店' },
 ];
 
-export default function CompareScreen() {
+export default function CompareScreen({ embedded = false }: { embedded?: boolean } = {}) {
   const router = useRouter();
   const { tripId, tab: initialTab } = useLocalSearchParams<{ tripId: string; tab?: string }>();
   const [tab, setTab] = useState<CompareTab>(initialTab === 'hotel' ? 'hotel' : initialTab === 'train' ? 'train' : 'flight');
@@ -333,8 +334,9 @@ export default function CompareScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <PageHeader title="比价" />
+    <SafeAreaView style={styles.safe} edges={embedded ? [] : ['top', 'bottom']}>
+      {!embedded && <PageHeader title="比价" />}
+      {!embedded && <TripNavigation tripId={tripId} active="compare" />}
       <ScrollView
         contentContainerStyle={styles.container}
         keyboardShouldPersistTaps="handled"

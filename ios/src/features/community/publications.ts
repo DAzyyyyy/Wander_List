@@ -1,8 +1,10 @@
+import type { Market } from '@/core/models';
 import { supabase } from '@/core/supabase/client';
 
 export type Publication = {
   id: string;
   city: string;
+  market?: Market;
   duration: number;
   author: string | null;
   rating: number;
