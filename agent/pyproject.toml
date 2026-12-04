@@ -3,7 +3,10 @@ name = "wanderlist-agent"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "fastapi>=0.115",
+    # 跟 backend/pyproject.toml 锁的是同一个版本，原因也一样：0.145+ 内置的
+    # OpenTelemetry ASGI 中间件会在启动时抛 TypeError（get_logger 参数个数不对），
+    # 跟我们代码无关，是 fastapi 这个版本区间的 bug。
+    "fastapi==0.140.0",
     "uvicorn[standard]>=0.32",
     "langgraph>=0.2",
     "langchain-core>=0.3",
