@@ -1,5 +1,6 @@
 // 个人资料（按低保真）：用户名 / 设置 / 修改偏好选项 / 每日记账提醒时间 / 收款方式备注。
 // 偏好（节奏、兴趣、住宿、忌口）在二级页 /preferences 改；其余卡片就地修改、就地保存。
+// 这是底部 tab 之一，标题区跟其他 tab（社群、行程）统一用 BrandMark + 标题，不需要返回按钮。
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   useRouter } from 'expo-router';
@@ -21,15 +22,18 @@ import type { Profile } from '@/core/models';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { displayNameOf } from '@/features/home/greeting';
 import { INTEREST_OPTIONS, PACE_OPTIONS } from '@/features/onboarding/options';
+import { BrandMark } from '@/features/brand/BrandMark';
 import { TimeStepper } from '@/features/profile/TimeStepper';
 import { toHHMM } from '@/features/profile/updateProfile';
 import { useSaveProfile } from '@/features/profile/useSaveProfile';
 import { uploadAvatar } from '@/features/profile/avatar';
+import { useI18n } from '@/core/i18n';
 import { Alert, Text, TextInput } from '@/core/i18n/native';
 
 export default function ProfileScreen() {
   const { session, profile } = useAuth();
   const router = useRouter();
+  const { language } = useI18n();
   const { save, saving, error } = useSaveProfile();
 
   // 根路由保证进到 (app) 时 profile 已加载
@@ -40,15 +44,8 @@ export default function ProfileScreen() {
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <View style={styles.header}>
-            <Text style={styles.title}>👤 个人资料</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="回首页"
-              onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-              style={({ pressed }) => [styles.homeButton, pressed && styles.pressed]}
-            >
-              <Ionicons name="home" size={22} color={colors.white} />
-            </Pressable>
+            <BrandMark size={38} />
+            <Text style={styles.title}>{language === 'zh' ? '个人资料' : 'Profile'}</Text>
           </View>
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -334,16 +331,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   flexShrink: { flexShrink: 1, gap: 2 },
   content: { padding: space.md, gap: space.md, paddingBottom: space.xl },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: space.sm },
-  title: { ...typography.heading, color: colors.ink },
-  homeButton: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.pill,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  header: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
+  title: { ...typography.title, color: colors.ink },
   pressed: { opacity: 0.7 },
   error: { ...typography.caption, color: colors.danger },
   avatarSection: { alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
