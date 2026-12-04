@@ -342,13 +342,22 @@ export default function ItineraryScreen() {
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <PageHeader
         title={title}
-        right={<FeedbackPressable accessibilityRole="button" accessibilityLabel={language === 'zh' ? '导出行程' : 'Export itinerary'} onPress={openExportMenu} contentStyle={styles.headerShare}><Ionicons name="share-outline" size={25} color={colors.ink} /></FeedbackPressable>}
+        right={
+          <View style={styles.headerRight}>
+            <FeedbackPressable accessibilityRole="button" accessibilityLabel={language === 'zh' ? '导出行程' : 'Export itinerary'} onPress={openExportMenu} contentStyle={styles.headerShare}><Ionicons name="share-outline" size={25} color={colors.ink} /></FeedbackPressable>
+            {isOwner ? (
+              <HeaderMenu
+                items={[
+                  { icon: 'share-social-outline', label: language === 'zh' ? '发布到社区' : 'Publish to Community', onPress: () => router.push(`/trips/${tripId}/publish` as Href) },
+                  { icon: 'trash-outline', label: '删除行程', onPress: confirmDeleteTrip, destructive: true },
+                ]}
+              />
+            ) : null}
+          </View>
+        }
       />
 
-      <TripNavigation tripId={tripId} active={activeTab} onSelect={(tab) => { setActiveTab(tab); if (tab === 'itinerary' && takeItineraryDirty(tripId)) void reloadQuietly(); }} itineraryMenu={isOwner ? <HeaderMenu items={[
-        { icon: 'share-social-outline', label: language === 'zh' ? '发布到社区' : 'Publish to Community', onPress: () => router.push(`/trips/${tripId}/publish` as Href) },
-        { icon: 'trash-outline', label: '删除行程', onPress: confirmDeleteTrip, destructive: true },
-      ]} /> : undefined} />
+      <TripNavigation tripId={tripId} active={activeTab} onSelect={(tab) => { setActiveTab(tab); if (tab === 'itinerary' && takeItineraryDirty(tripId)) void reloadQuietly(); }} />
       {state.status === 'ready' && <View ref={exportRef} collapsable={false} style={styles.exportCard}><Text style={styles.exportTitle}>{state.data.trip.title}</Text>{days.map((d) => <View key={d.dayIndex}><Text style={styles.exportDay}>Day {d.dayIndex} · {dayDateLabel(state.data.trip.start_date, d.dayIndex)}</Text>{d.items.map((item) => <Text key={item.id} style={styles.exportItem}>{item.start_time?.slice(0, 5)}  {item.title}</Text>)}</View>)}</View>}
 
       {activeTab === 'budget' && <PreviewScreen embedded />}
@@ -491,6 +500,7 @@ function CardGap() {
 }
 
 const styles = StyleSheet.create({
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   headerShare: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   exportCard: { position: 'absolute', left: -10000, top: 0, width: 390, padding: 24, gap: 12, backgroundColor: colors.bg },
   exportTitle: { ...typography.title, color: colors.ink },
@@ -515,14 +525,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     borderRadius: radius.md,
-    backgroundColor: colors.bgMuted,
+    // Day 行用浅色描边样式，和上面实心的功能标签区分开
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     minWidth: 72,
   },
-  tabSelected: { backgroundColor: colors.primary },
+  tabSelected: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
   tabTitle: { ...typography.body, fontWeight: '600', color: colors.ink },
-  tabTitleSelected: { color: colors.white },
+  tabTitleSelected: { color: colors.primary },
   tabDate: { ...typography.caption, color: colors.inkSecondary },
-  tabDateSelected: { color: colors.white },
+  tabDateSelected: { color: colors.primary },
   body: { flex: 1 },
   swap: { flex: 1 },
   list: { flex: 1 },

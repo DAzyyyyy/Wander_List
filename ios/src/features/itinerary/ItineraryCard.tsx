@@ -2,7 +2,7 @@
 // 封面：itinerary_items 里没有图片地址（图在 poi_cache，客户端读不到），先用按类型配色的占位封面。
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { ActivityIndicator, Animated, Image, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
 import { triggerFeedback, usePressFeedback } from '@/core/interaction/pressFeedback';
 import type { ItineraryItem, ItineraryItemKind } from '@/core/models';
@@ -28,7 +28,7 @@ export type ItineraryCardProps = {
   width: number;
   pending?: boolean; // 一键修改进行中：卡片置灰转圈，等结果回来再翻转
   onMenu?: () => void; // 不传 = 不显示 ⋯（locked 的 item、离线时）
-  compact?: boolean; // AI 对话框展开时卡片区只有半屏：封面压矮、不显示推荐理由，正文才放得下
+  compact?: boolean; // AI 对话框展开时卡片区只有半屏：封面压矮、不显示下一站，其余内容在卡片里滚动查看
   photo?: PhotoSource | null; // 有就盖在占位封面上；加载失败（404 / 离线）自动退回占位
   onNavigate?: () => void;
 };
@@ -48,109 +48,109 @@ export function ItineraryCard({ item, position, total, nextStop, width, photo, p
 
   return (
     <View style={[styles.card, { width }]}>
-      <View style={[styles.cover, compact && styles.coverCompact, { backgroundColor: kind.bg }]}>
-        <Text style={[styles.coverEmoji, compact && styles.coverEmojiCompact]}>{kind.emoji}</Text>
-        {photo && photo.uri !== failedUri ? (
-          <Image
-            source={{ uri: photo.uri, headers: photo.headers }}
-            style={styles.coverImage}
-            resizeMode="cover"
-            onError={() => setFailedUri(photo.uri)}
-            accessibilityIgnoresInvertColors
-          />
-        ) : null}
-        <View style={styles.position}>
-          <Text style={styles.positionText}>
-            {kind.label} · {position}/{total}
-          </Text>
-        </View>
-        {/* 这两个角标是产品卖点，要显眼：红底白字 */}
-        {onMenu ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`修改「${item.title}」`}
-            onPress={onMenu}
-            disabled={pending}
-            hitSlop={8}
-            style={styles.menu}
-          >
-            <Ionicons name="ellipsis-horizontal" size={20} color={colors.ink} />
-          </Pressable>
-        ) : null}
-        <View style={styles.badges}>
-          {item.needs_ticket ? <Badge label="🎫 需提前购票" /> : null}
-          {item.needs_reservation ? <Badge label="📅 需提前预定" /> : null}
-        </View>
-      </View>
-
-      <View style={[styles.body, compact && styles.bodyCompact]}>
-        {/* 信息区可以收缩（放不下就裁掉），下面的导航按钮永远保持完整高度、不被顶出卡片 */}
-        <View style={[styles.info, compact && styles.infoCompact]}>
-          <Text style={styles.title} numberOfLines={compact ? 1 : 2}>
-            {item.title}
-          </Text>
-
-          {time ? (
-            <View style={styles.row}>
-              <Ionicons name="time-outline" size={18} color={colors.primary} />
-              <Text style={styles.time}>{time}</Text>
-              {duration ? (
-                <Text style={styles.meta}>
-                  {item.kind === 'poi'
-                    ? language === 'en' ? `Suggested ${duration}` : `建议游玩 ${duration}`
-                    : duration}
-                </Text>
-              ) : null}
+      <View style={styles.clip}>
+        {/* 封面和介绍一起上下滚动，超出卡片的部分被裁掉；导航按钮固定在卡片底部 */}
+        <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} nestedScrollEnabled>
+          <View style={[styles.cover, compact && styles.coverCompact, { backgroundColor: kind.bg }]}>
+            <Text style={[styles.coverEmoji, compact && styles.coverEmojiCompact]}>{kind.emoji}</Text>
+            {photo && photo.uri !== failedUri ? (
+              <Image
+                source={{ uri: photo.uri, headers: photo.headers }}
+                style={styles.coverImage}
+                resizeMode="cover"
+                onError={() => setFailedUri(photo.uri)}
+                accessibilityIgnoresInvertColors
+              />
+            ) : null}
+            <View style={styles.position}>
+              <Text style={styles.positionText}>
+                {kind.label} · {position}/{total}
+              </Text>
             </View>
+            {/* 这两个角标是产品卖点，要显眼：红底白字 */}
+            {onMenu ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`修改「${item.title}」`}
+                onPress={onMenu}
+                disabled={pending}
+                hitSlop={8}
+                style={styles.menu}
+              >
+                <Ionicons name="ellipsis-horizontal" size={20} color={colors.ink} />
+              </Pressable>
+            ) : null}
+            <View style={styles.badges}>
+              {item.needs_ticket ? <Badge label="🎫 需提前购票" /> : null}
+              {item.needs_reservation ? <Badge label="📅 需提前预定" /> : null}
+            </View>
+          </View>
+
+          <View style={[styles.info, compact && styles.infoCompact]}>
+            <Text style={styles.title}>{item.title}</Text>
+
+            {time ? (
+              <View style={styles.row}>
+                <Ionicons name="time-outline" size={18} color={colors.primary} />
+                <Text style={styles.time}>{time}</Text>
+                {duration ? (
+                  <Text style={styles.meta}>
+                    {item.kind === 'poi'
+                      ? language === 'en' ? `Suggested ${duration}` : `建议游玩 ${duration}`
+                      : duration}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+
+            {item.rating !== null || ticket ? (
+              <View style={styles.row}>
+                {item.rating !== null ? (
+                  <>
+                    <Ionicons name="star" size={16} color={colors.warning} />
+                    <Text style={styles.metaStrong}>{Number(item.rating).toFixed(1)}</Text>
+                  </>
+                ) : null}
+                {ticket ? <Text style={styles.meta}>{language === 'en' ? 'Ticket' : '门票'} {ticket}</Text> : null}
+              </View>
+            ) : null}
+
+            {notes ? (
+              <View style={styles.notes}>
+                <Text style={styles.notesText}>{notes}</Text>
+              </View>
+            ) : null}
+          </View>
+        </ScrollView>
+
+        <View style={[styles.footer, compact && styles.footerCompact]}>
+          {onNavigate ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`导航到${item.title}`}
+              onPress={() => {
+                triggerFeedback('light');
+                onNavigate();
+              }}
+              onPressIn={feedback.onPressIn}
+              onPressOut={feedback.onPressOut}
+            >
+              <Animated.View style={[styles.navigate, feedback.animatedStyle]}>
+                <Ionicons name="navigate" size={18} color={colors.white} />
+                <Text style={styles.navigateText}>一键导航</Text>
+              </Animated.View>
+            </Pressable>
           ) : null}
 
-          {item.rating !== null || ticket ? (
-            <View style={styles.row}>
-              {item.rating !== null ? (
-                <>
-                  <Ionicons name="star" size={16} color={colors.warning} />
-                  <Text style={styles.metaStrong}>{Number(item.rating).toFixed(1)}</Text>
-                </>
-              ) : null}
-              {ticket ? <Text style={styles.meta}>{language === 'en' ? 'Ticket' : '门票'} {ticket}</Text> : null}
-            </View>
-          ) : null}
-
-          {notes && !compact ? (
-            <View style={styles.notes}>
-              <Text style={styles.notesText} numberOfLines={3}>
-                {notes}
+          {nextStop && !compact ? (
+            <View style={styles.next}>
+              <Ionicons name="arrow-forward-circle-outline" size={18} color={colors.inkSecondary} />
+              <Text style={styles.nextText} numberOfLines={1}>
+                {language === 'en' ? 'Next' : '下一站'} {nextStop.title} · {language === 'en' ? 'approx.' : '直线约'} {nextStop.distance}
               </Text>
             </View>
           ) : null}
         </View>
-
-        {onNavigate ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`导航到${item.title}`}
-            onPress={() => {
-              triggerFeedback('light');
-              onNavigate();
-            }}
-            onPressIn={feedback.onPressIn}
-            onPressOut={feedback.onPressOut}
-          >
-            <Animated.View style={[styles.navigate, feedback.animatedStyle]}>
-              <Ionicons name="navigate" size={18} color={colors.white} />
-              <Text style={styles.navigateText}>一键导航</Text>
-            </Animated.View>
-          </Pressable>
-        ) : null}
-
-        {nextStop && !compact ? (
-          <View style={styles.next}>
-            <Ionicons name="arrow-forward-circle-outline" size={18} color={colors.inkSecondary} />
-            <Text style={styles.nextText} numberOfLines={1}>
-              {language === 'en' ? 'Next' : '下一站'} {nextStop.title} · {language === 'en' ? 'approx.' : '直线约'} {nextStop.distance}
-            </Text>
-          </View>
-        ) : null}
       </View>
       {pending ? (
         <View style={styles.pending} accessibilityLabel="正在修改">
@@ -179,10 +179,10 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     ...cardShadow,
   },
+  clip: { flex: 1, borderRadius: radius.lg, overflow: 'hidden' },
+  scroll: { flex: 1 },
   cover: {
     height: 180,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -229,10 +229,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.danger,
   },
   badgeText: { ...typography.caption, fontWeight: '600', color: colors.white },
-  body: { flex: 1, padding: space.md, gap: space.sm },
-  bodyCompact: { paddingVertical: space.sm, gap: space.xs },
-  info: { flex: 1, gap: space.sm, overflow: 'hidden' },
-  infoCompact: { gap: space.xs },
+  info: { padding: space.md, gap: space.sm },
+  infoCompact: { paddingVertical: space.sm, gap: space.xs },
+  // 固定在卡片底部，不随上面的内容滚动
+  footer: { paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.md, gap: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, backgroundColor: colors.surface },
+  footerCompact: { paddingTop: space.xs, paddingBottom: space.sm, gap: space.xs },
   title: { ...typography.heading, color: colors.ink },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   time: { ...typography.body, fontWeight: '600', color: colors.ink, fontVariant: ['tabular-nums'] },
