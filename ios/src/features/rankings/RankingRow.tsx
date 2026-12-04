@@ -45,21 +45,26 @@ export function RankingRow({ poi, rank, photo, state, onAdd, disabled }: Props) 
         <Text style={styles.name} numberOfLines={2}>
           {poi.name}
         </Text>
-        <View style={styles.meta}>
-          {poi.rating !== null ? <Text style={styles.rating}>★ {Number(poi.rating).toFixed(1)}</Text> : null}
-          {reviews ? <Text style={styles.metaText}>{reviews}</Text> : null}
-          {duration && poi.category !== 'restaurant' ? <Text style={styles.metaText}>建议 {duration}</Text> : null}
-          {ticket ? <Text style={styles.metaText}>门票 {ticket}</Text> : null}
-        </View>
-        {poi.needs_ticket || poi.needs_reservation ? (
-          <View style={styles.badges}>
-            {poi.needs_ticket ? <Text style={styles.badge}>🎫 需提前购票</Text> : null}
-            {poi.needs_reservation ? <Text style={styles.badge}>📅 需提前预定</Text> : null}
+        {/* 名称独占一行；按钮放到下面一行右侧，避免窄屏上名称和角标被挤成两行 */}
+        <View style={styles.footer}>
+          <View style={styles.details}>
+            <View style={styles.meta}>
+              {poi.rating !== null ? <Text style={styles.rating}>★ {Number(poi.rating).toFixed(1)}</Text> : null}
+              {reviews ? <Text style={styles.metaText}>{reviews}</Text> : null}
+              {duration && poi.category !== 'restaurant' ? <Text style={styles.metaText}>建议 {duration}</Text> : null}
+              {ticket ? <Text style={styles.metaText}>门票 {ticket}</Text> : null}
+            </View>
+            {poi.needs_ticket || poi.needs_reservation ? (
+              <View style={styles.badges}>
+                {/* 角标整体换到下一行，不在文字中间断开 */}
+                {poi.needs_ticket ? <Text style={styles.badge} numberOfLines={1}>🎫 需提前购票</Text> : null}
+                {poi.needs_reservation ? <Text style={styles.badge} numberOfLines={1}>📅 需提前预定</Text> : null}
+              </View>
+            ) : null}
           </View>
-        ) : null}
+          <AddButton state={state} onPress={onAdd} disabled={disabled} name={poi.name} />
+        </View>
       </View>
-
-      <AddButton state={state} onPress={onAdd} disabled={disabled} name={poi.name} />
     </View>
   );
 }
@@ -97,11 +102,11 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     ...cardShadow,
   },
-  rank: { ...typography.heading, width: 24, textAlign: 'center', color: colors.inkTertiary },
+  rank: { ...typography.heading, width: 22, textAlign: 'center', color: colors.inkTertiary },
   rankTop: { color: colors.primary },
   thumb: {
-    width: 64,
-    height: 64,
+    width: 60,
+    height: 60,
     borderRadius: radius.md,
     overflow: 'hidden',
     alignItems: 'center',
@@ -109,7 +114,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primarySoft,
   },
   thumbEmoji: { fontSize: 28 },
-  body: { flex: 1, gap: space.xs },
+  body: { flex: 1, minWidth: 0, gap: space.xs },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  details: { flex: 1, minWidth: 0, gap: space.xs },
   name: { ...typography.body, fontWeight: '600', color: colors.ink },
   meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
   rating: { ...typography.caption, fontWeight: '700', color: colors.warning },
@@ -123,8 +130,10 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: radius.pill,
     overflow: 'hidden',
+    flexShrink: 0,
   },
   add: {
+    flexShrink: 0,
     minWidth: 76,
     alignItems: 'center',
     justifyContent: 'center',
