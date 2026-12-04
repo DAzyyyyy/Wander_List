@@ -43,19 +43,12 @@ export default function FavoritesScreen() {
         ) : error ? (
           <WLEmptyState emoji="📡" title={error} actionLabel="重试" onAction={refresh} />
         ) : favorites.length === 0 ? (
-          <WLEmptyState emoji="🤍" title="还没有收藏行程" message="在行程列表中向左滑动即可收藏" />
+          <WLEmptyState emoji="🤍" title="还没有收藏行程" message={language === 'zh' ? '在行程卡片上点击爱心即可收藏' : 'Tap the heart on a trip to save it.'} />
         ) : (
           <View style={styles.list}>
             {favorites.map((item) => (
               <View key={item.trip.id}>
-                <TripCard trip={item.trip} photo={item.photo} favorite />
-                <Text
-                  accessibilityRole="button"
-                  onPress={() => { void toggleFavorite(item.trip.id).catch(() => Alert.alert('操作失败', '请稍后重试')); }}
-                  style={styles.remove}
-                >
-                  取消收藏
-                </Text>
+                <TripCard trip={item.trip} photo={item.photo} favorite onFavorite={() => { void toggleFavorite(item.trip.id).catch(() => Alert.alert('操作失败', '请稍后重试')); }} />
               </View>
             ))}
           </View>
