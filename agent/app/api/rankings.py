@@ -184,3 +184,28 @@ async def rankings(
 
     # raw 是 Provider 原始响应，只留档不给前端（见 providers/models.py）
     return {"items": [p.model_dump(mode="json", exclude={"raw"}) for p in ranked[:limit]]}
+
+
+@router.get('/community/place-search')
+async def community_place_search(
+    city: Annotated[str, Query(min_length=1, max_length=50)],
+    keyword: Annotated[str, Query(min_length=1, max_length=80)],
+    user_id: Annotated[str, Depends(current_user)],
+    repo_factory: Annotated[object, Depends(get_repo_factory)],
+    poi_provider_factory: Annotated[object, Depends(get_poi_provider_factory)],
+) -> dict:
+    """Search individual curated stops and make their photos available to the proxy."""
+    city, keyword = city.strip(), keyword.strip()
+    if not city or not keyword:
+        return {'items': []}
+    trip_like = {'market': 'domestic'}
+    repo = repo_factory()
+    try:
+        provider = poi_provider_factory(trip_like, repo)
+        places = await provider.search(city, 'any', keyword, 20)
+        await _write_poi_cache(repo, places, city)
+        return {'items': [p.model_dump(mode='json', exclude={'raw'}) for p in places]}
+    except (ProviderError, httpx.HTTPError) as exc:
+        raise AgentError(504, 'PROVIDER_TIMEOUT', '地图服务暂时不可用，稍后再试', retriable=True) from exc
+    finally:
+        await repo.aclose()
