@@ -3,7 +3,7 @@ import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, radius, space, typography, WLEmptyState, WLLoadingState } from '@/core/design-system';
-import { BrandMark } from '@/features/brand/BrandMark';
+import { PageHeader } from '@/features/profile/PageHeader';
 import { TripCard } from '@/features/home/TripCard';
 import { useTripLibrary } from '@/features/home/useTripLibrary';
 import { Alert, Text } from '@/core/i18n/native';
@@ -25,14 +25,11 @@ export default function FavoritesScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
+      <PageHeader title={language === 'zh' ? '收藏' : 'Favorites'} />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { refresh(); void refreshCommunity(); }} tintColor={colors.primary} />}
       >
-        <View style={styles.titleRow}>
-          <BrandMark size={36} />
-          <Text style={styles.title}>{language === 'zh' ? '收藏' : 'Favorites'}</Text>
-        </View>
         <View style={styles.tabs} accessibilityRole="tablist">
           <FeedbackPressable accessibilityRole="tab" selected={selected === 'trips'} onPress={() => setSelected('trips')} style={styles.tabButton} contentStyle={[styles.tab, selected === 'trips' && styles.tabActive]}>
             <Text style={[styles.tabText, selected === 'trips' && styles.tabTextActive]}>{language === 'zh' ? '我的行程' : 'My trips'} · {favorites.length}</Text>
@@ -95,8 +92,6 @@ export default function FavoritesScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space.md, gap: space.lg, paddingBottom: space.xl },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingTop: space.sm },
-  title: { ...typography.title, color: colors.ink },
   list: { gap: space.md },
   tabs: { flexDirection: 'row', backgroundColor: colors.bgMuted, borderRadius: radius.pill, padding: 4 },
   tabButton: { flex: 1 },

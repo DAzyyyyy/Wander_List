@@ -7,8 +7,7 @@ import {
 import { useState } from 'react';
 import { COMMUNITY_TRIPS, type CommunityTrip } from '@/features/community/recommendations';
 import { triggerFeedback } from '@/core/interaction/pressFeedback';
-import { Image,
-  Pressable,
+import { Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -59,15 +58,11 @@ export default function HomeScreen() {
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="个人资料"
-            onPress={() => router.push('/profile')}
+            accessibilityLabel={language === 'zh' ? '收藏' : 'Favorites'}
+            onPress={() => router.push('/favorites')}
             style={({ pressed }) => [styles.profileButton, pressed && styles.pressed]}
           >
-            {profile?.avatar_url ? (
-              <Image source={{ uri: profile.avatar_url }} style={styles.profileImage} />
-            ) : (
-              <Ionicons name="person" size={20} color={colors.primary} />
-            )}
+            <Ionicons name="heart" size={20} color={colors.primary} />
           </Pressable>
         </View>
 
@@ -166,7 +161,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  profileImage: { width: '100%', height: '100%' },
   pressed: { opacity: 0.7 },
   hero: {
     overflow: 'hidden',
