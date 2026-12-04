@@ -71,8 +71,11 @@ export default function TripsTabScreen() {
           <BrandMark size={38} />
           <View>
             <Text style={styles.title}>我的行程</Text>
-            <Text style={styles.titleCaption}>左滑可收藏或删除</Text>
+            <Text style={styles.titleCaption}>{language === 'zh' ? '点击爱心收藏 · 左滑删除' : 'Tap the heart to save · Swipe left to remove'}</Text>
           </View>
+          <FeedbackPressable accessibilityRole="button" accessibilityLabel={language === 'zh' ? '查看收藏' : 'View favorites'} onPress={() => router.push('/favorites' as Href)} style={styles.favoritesButton} contentStyle={styles.favoritesContent}>
+            <Text style={styles.favoritesText}>{language === 'zh' ? '♡ 收藏' : '♡ Saved'}</Text>
+          </FeedbackPressable>
         </View>
 
         <View style={styles.tabs}>
@@ -119,7 +122,7 @@ export default function TripsTabScreen() {
                 onFavorite={() => { void toggleFavorite(item.trip.id).catch(() => Alert.alert('收藏失败', '请稍后重试')); }}
                 onDelete={() => confirmRemove(item)}
               >
-                <TripCard trip={item.trip} photo={item.photo} favorite={item.favorite} />
+                <TripCard trip={item.trip} photo={item.photo} favorite={item.favorite} onFavorite={() => { void toggleFavorite(item.trip.id).catch(() => Alert.alert('收藏失败', '请稍后重试')); }} />
               </SwipeTripRow>
               </View>
             ))}
@@ -134,6 +137,9 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   content: { padding: space.md, gap: space.lg, paddingBottom: space.xl },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingTop: space.sm },
+  favoritesButton: { marginLeft: 'auto' },
+  favoritesContent: { paddingHorizontal: space.sm, paddingVertical: space.sm, borderRadius: radius.pill, backgroundColor: colors.primarySoft },
+  favoritesText: { ...typography.body, color: colors.primary, fontWeight: '700' },
   title: { ...typography.title, color: colors.ink },
   titleCaption: { ...typography.caption, color: colors.inkTertiary },
   tabs: { flexDirection: 'row', backgroundColor: colors.bgMuted, borderRadius: radius.pill, padding: 4 },
