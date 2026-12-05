@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
 
-from app.graph.models import Plan, TripContext, meal_windows, to_hhmm, to_min
+from app.graph.indoor import is_outdoor
+from app.graph.models import Plan, PlannedItem, TripContext, meal_windows, to_hhmm, to_min
+from app.weather import DayWeather
 
 MEAL_TITLE = {"breakfast": "早餐", "lunch": "午餐", "dinner": "晚餐"}
 MEAL_SEP = " · "  # 选了餐厅的用餐行标题：「午餐 · 陈麻婆豆腐」
@@ -179,6 +181,29 @@ def _transit_row(title: str, at: str, note: str) -> dict:
     }
 
 
+SUNRISE_TAGS = {"sunrise", "sunrise_beach", "sunrise_mountain"}
+NIGHT_TAGS = {"nightlife", "night_market", "bar", "night_walk", "night_photo"}
+
+
+def rain_note(w: DayWeather) -> str:
+    prob = f"（降水概率 {w.precip_prob}%）" if w.precip_prob is not None else ""
+    return f"当天预计{w.text_zh}{prob}，记得带伞"
+
+
+def item_notes(it: PlannedItem, weather: DayWeather | None) -> str:
+    """itinerary_items 没有专门的"推荐理由"列，理由和提醒都放 notes，用「 · 」隔开。"""
+    p = it.poi
+    tags = set(p.tags)
+    tips = [it.reason]
+    if tags & SUNRISE_TAGS:
+        tips.append("日出时间及开放情况请提前确认")
+    elif p.opening_hours is None and tags & NIGHT_TAGS:
+        tips.append("营业时间请提前确认")
+    if weather is not None and weather.rainy and is_outdoor(p):
+        tips.append(rain_note(weather))
+    return " · ".join(filter(None, tips))
+
+
 def plan_to_item_rows(plan: Plan, itinerary_id: str) -> list[dict]:
     """Plan → itinerary_items 行。景点、用餐和首尾日的抵达 / 离开卡按开始时间合并成一条时间线。"""
     rows: list[dict] = []
@@ -208,8 +233,7 @@ def plan_to_item_rows(plan: Plan, itinerary_id: str) -> list[dict]:
                         "ticket_price_cents": p.ticket_price_cents,
                         "rating": round(p.rating, 1) if p.rating is not None else None,
                         "booking_url": p.deep_link,
-                        # itinerary_items 没有专门的"推荐理由"列，先放 notes
-                        "notes": " · ".join(filter(None, [it.reason, "日出时间及开放情况请提前确认" if set(p.tags) & {"sunrise", "sunrise_beach", "sunrise_mountain"} else ("营业时间请提前确认" if p.opening_hours is None and set(p.tags) & {"nightlife", "night_market", "bar", "night_walk", "night_photo"} else None)])),
+                        "notes": item_notes(it, plan.ctx.weather.get(dp.day_index)),
                     },
                 )
             )
@@ -263,6 +287,7 @@ def run_success_update(plan: Plan) -> dict:
             "replan_attempts": plan.meta.get("replan_attempts"),
             "violations": len(plan.violations),
             "candidates": plan.meta.get("candidates"),  # 来源 provider / fixture，排查用
+            "weather": plan.meta.get("weather"),  # 生成时查到的逐日天气（超出 16 天的没有）
             # Task 3.2：缓存命中 / LLM 判断了几个
             "booking_flags": plan.meta.get("booking_flags"),
             # Task 2.9：几顿配上了真实餐厅

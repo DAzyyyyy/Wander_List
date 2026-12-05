@@ -1018,6 +1018,86 @@ paths:
                         to_payment_note: null
                         alipay_scheme: null
 
+  /api/weather:
+    get:
+      tags: [Search]
+      summary: 某地未来 16 天逐日天气
+      description: >-
+        【C 实现，部署在 Agent 服务，客户端用 EXPO_PUBLIC_AGENT_BASE_URL】首页天气卡用。
+        数据来自 Open-Meteo（免费、全球），和生成行程时排期用的是同一份；同一地点服务端缓存 3 小时。
+        天气服务不可用时返回 200 + 空 days，不报错。
+      operationId: getWeather
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema: { type: number, minimum: -90, maximum: 90, example: 39.9 }
+        - name: lng
+          in: query
+          required: true
+          schema: { type: number, minimum: -180, maximum: 180, example: 116.4 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  horizon_days: { type: integer, example: 16 }
+                  days:
+                    type: array
+                    items: { $ref: "#/components/schemas/DayWeather" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+
+  /api/itinerary/{itineraryId}/weather:
+    get:
+      tags: [Itinerary]
+      summary: 行程每天的天气 + 下雨天户外景点提醒
+      description: >-
+        【C 实现，部署在 Agent 服务】打开行程页时调。只有出发前 16 天以内的日子有预报，更远的 weather 为 null。
+        下雨天（降水概率 ≥ 50% 且是雨 / 雪 / 雷阵雨）排了户外景点时给 tip（带伞），
+        有不下雨、户外景点更少的另一天时给 swap_with（建议和哪天对调，可以发给 /api/itinerary/chat 执行）。
+        只给建议，不改行程。生成行程时也会按天气把户外景点多的那天放到不下雨的日子（出发前 16 天内生成才有效）。
+      operationId: getItineraryWeather
+      parameters:
+        - name: itineraryId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  horizon_days: { type: integer, example: 16 }
+                  has_forecast: { type: boolean, description: "false：整个行程都超出 16 天或天气服务不可用" }
+                  tips_zh: { type: array, items: { type: string } }
+                  tips_en: { type: array, items: { type: string } }
+                  days:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        day_index: { type: integer, description: "从 1 开始", example: 2 }
+                        date: { type: string, format: date }
+                        weather:
+                          nullable: true
+                          allOf: [{ $ref: "#/components/schemas/DayWeather" }]
+                        outdoor_stops: { type: array, items: { type: string }, example: ["景山公园"] }
+                        tip_zh: { type: string, nullable: true, example: "Day 2 预计雨（降水概率 90%，记得带伞），景山公园 是户外景点，可以考虑和 Day 3 对调" }
+                        tip_en: { type: string, nullable: true }
+                        swap_with: { type: integer, nullable: true, example: 3 }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404":
+          description: 行程不存在或不是成员
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /api/agent/runs/{runId}:
     get:
       tags: [System]
@@ -1103,6 +1183,18 @@ components:
               value: { error: { code: PROVIDER_TIMEOUT, message: "高德 POI 搜索超时", retriable: true } }
 
   schemas:
+    DayWeather:
+      type: object
+      description: Open-Meteo 逐日预报（日期是当地日期）
+      properties:
+        date: { type: string, format: date }
+        code: { type: integer, description: "WMO 天气代码", example: 63 }
+        precip_prob: { type: integer, nullable: true, description: "当天最大降水概率 %", example: 90 }
+        t_max: { type: number, nullable: true, example: 18.0 }
+        t_min: { type: number, nullable: true, example: 12.0 }
+        rainy: { type: boolean, description: "降水概率 ≥ 50% 且是雨 / 雪 / 雷阵雨" }
+        text_zh: { type: string, example: "雨" }
+        text_en: { type: string, example: "Rain" }
     ErrorCode:
       type: string
       enum:

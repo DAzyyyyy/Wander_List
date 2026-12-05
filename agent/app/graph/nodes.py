@@ -15,6 +15,7 @@ import math
 from datetime import timedelta
 from itertools import permutations
 
+from app.graph.indoor import is_outdoor
 from app.graph.models import (
     POI,
     DayPlan,
@@ -530,11 +531,23 @@ def _schedule_one_day(
     )
 
 
+def wet_outdoor_count(days: list[DayPlan], ctx: TripContext) -> int:
+    """下雨天排了几个户外景点（排期打分用，越少越好）。"""
+    n = 0
+    for dp in days:
+        w = ctx.weather.get(dp.day_index)
+        if w is not None and w.rainy:
+            n += sum(1 for it in dp.items if is_outdoor(it.poi))
+    return n
+
+
 def schedule_days(clusters: list[list[POI]], pool: list[POI], ctx: TripContext) -> list[DayPlan]:
     """先决定"哪一簇放哪一天"，再逐天排序。
 
     簇分配要看日期：周一闭馆的博物馆所在的簇不能放周一。
-    天数 ≤ 5 时枚举所有分配（5! = 120），选"排进去的景点最多、总通勤最短"的。
+    天数 ≤ 5 时枚举所有分配（5! = 120），选"排进去的景点最多 → 下雨天的户外景点最少 → 总通勤最短"的。
+    天气只在出发前 16 天内查得到（ctx.weather），查不到时这一项都是 0，和以前一样。
+    整簇换天而不是拆景点：每天的地理聚类不被打乱，效果就是「晴天的户外那天和下雨的室内那天对调」。
     """
     n = len(clusters)
 
@@ -546,7 +559,7 @@ def schedule_days(clusters: list[list[POI]], pool: list[POI], ctx: TripContext) 
         ]
         placed = sum(len(dp.items) for dp in days)
         travel = sum(dp.total_travel_min for dp in days)
-        return days, (-placed, travel)
+        return days, (-placed, wet_outdoor_count(days, ctx), travel)
 
     candidates = permutations(range(n)) if n <= 5 else [tuple(range(n))]
     best_days, best_key = None, None

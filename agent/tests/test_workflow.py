@@ -28,7 +28,8 @@ def test_graph_shape():
     for edge in [
         "budget_gate --> parse_intent",
         "parse_intent --> fetch_candidates",
-        "fetch_candidates --> cluster_by_geo",
+        "fetch_candidates --> fetch_weather",
+        "fetch_weather --> cluster_by_geo",
         "cluster_by_geo --> schedule_days",
         "schedule_days --> validate_constraints",
         "validate_constraints -.-> cluster_by_geo",  # 重排回路
@@ -44,6 +45,7 @@ def test_eval_entry_skips_online_nodes_and_times_every_node():
     plan = asyncio.run(generate(chengdu_demo_ctx(date(2026, 10, 6)), pois, None))
     nodes = plan.meta["timing_ms"]["nodes"]
     assert "budget_gate" not in nodes and "fetch_candidates" not in nodes  # 从 cluster_by_geo 开始
+    assert "fetch_weather" not in nodes  # eval 不查天气（不发网络请求）
     assert {"cluster_by_geo", "schedule_days", "validate_constraints", "format_output"} <= set(
         nodes
     )
