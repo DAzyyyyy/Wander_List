@@ -3,6 +3,7 @@ import { EN_TRANSLATIONS } from './translations.generated';
 export type AppLanguage = 'zh' | 'en';
 
 const MANUAL_TRANSLATIONS: Record<string, string> = {
+  '注册一个': 'Register',
   '行程邀请码': 'Trip invite code',
   '加入同行旅程': 'Join a trip',
   '向创建者索取 6 位邀请码': 'Ask the trip creator for a 6-character invite code',
