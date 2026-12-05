@@ -40,6 +40,7 @@ from app.graph.restaurants import restaurant_pois
 from app.graph.workflow import Deps, run_plan_graph
 from app.http_clients import shared_client
 from app.llm.router import LLMRouter
+from app.weather import trip_weather
 from providers import CachingPOIProvider, POIProvider, ProviderError
 
 log = logging.getLogger(__name__)
@@ -235,7 +236,13 @@ async def run_generation(
             # 生成中页面的进度（A 的 progress.ts 按节点名显示步骤）。不等写完，不拖慢生成
             progress.append(asyncio.create_task(_report_node(repo, run_id, name)))
 
-        deps = Deps(repo=repo, llm=llm, poi_provider_factory=poi_provider_factory, on_node=on_node)
+        deps = Deps(
+            repo=repo,
+            llm=llm,
+            poi_provider_factory=poi_provider_factory,
+            on_node=on_node,
+            weather=trip_weather,
+        )
         out = await run_plan_graph({"trip": trip, "profile": profile, "note": note}, deps)
         plan: Plan = out["plan"]
         plan.meta["degrade"] = degrade  # 演示降级跑出来的行程，agent_runs 里看得出来

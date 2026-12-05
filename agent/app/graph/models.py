@@ -11,6 +11,7 @@ from dataclasses import MISSING, dataclass, field, fields, replace
 from datetime import date
 from pathlib import Path
 
+from app.weather import DayWeather
 from providers.geo import gcj02_to_wgs84
 
 
@@ -188,6 +189,8 @@ class TripContext:
     arrive_at: str | None = None
     leave_at: str | None = None
     meals: MealWindows = field(default_factory=MealWindows)
+    # 行程第几天（0 起）→ 天气预报。只有出发前 16 天内查得到的日子才有，排期把户外景点往不下雨的天放
+    weather: dict[int, DayWeather] = field(default_factory=dict)
 
     @property
     def items_per_day(self) -> int:

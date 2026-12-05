@@ -1,6 +1,6 @@
 """Task 2.6：生成行程的 LangGraph 图（答辩讲的那张图）。
 
-    budget_gate → parse_intent → fetch_candidates → cluster_by_geo → schedule_days
+    budget_gate → parse_intent → fetch_candidates → fetch_weather → cluster_by_geo → schedule_days
         → validate_constraints ──(有违规且重试 < 2 次)──→ cluster_by_geo（去掉违规的景点重排）
                                └─(通过)─→ insert_restaurants ┐
                                           booking_flags      ├→ estimate_budget → END
@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Annotated, Any, TypedDict
 
@@ -87,6 +87,8 @@ class Deps:
     llm: Any = None
     poi_provider_factory: Callable | None = None
     on_node: Callable[[str], None] | None = None  # 节点开始时回调（写 current_node）
+    # (start, days, lat, lng) → {第几天: DayWeather}。None 时不查天气（单测 / 离线）
+    weather: Callable[..., Awaitable[dict]] | None = None
 
 
 # ---- 节点 -----------------------------------------------------------------------------
@@ -143,6 +145,25 @@ async def _fetch_candidates(s: PlanState, d: Deps) -> dict:
         "source": source,
         "intent_meta": intent_meta,
     }
+
+
+async def _fetch_weather(s: PlanState, d: Deps) -> dict:
+    """[天气] 出发前 16 天内的日子查逐日预报，排期把户外景点往不下雨的天放。查不到就跳过。"""
+    ctx = s["ctx"]
+    if d.weather is None:
+        return {}
+    try:
+        ctx.weather = await d.weather(ctx.start_date, ctx.days, ctx.base_lat, ctx.base_lng)
+        log.info(
+            "weather: city=%s forecast_days=%d rainy_days=%s",
+            ctx.city,
+            len(ctx.weather),
+            [i + 1 for i, w in sorted(ctx.weather.items()) if w.rainy],
+        )
+    except Exception as e:  # noqa: BLE001 — 天气只是加分项，任何失败都不影响生成
+        log.warning("fetch_weather_failed: %s", type(e).__name__)
+        ctx.weather = {}
+    return {}
 
 
 async def _cluster_by_geo(s: PlanState, d: Deps) -> dict:
@@ -267,6 +288,7 @@ NODES: list[tuple[str, Callable]] = [
     ("budget_gate", _budget_gate),
     ("parse_intent", _parse_intent),
     ("fetch_candidates", _fetch_candidates),
+    ("fetch_weather", _fetch_weather),
     ("cluster_by_geo", _cluster_by_geo),
     ("schedule_days", _schedule_days),
     ("validate_constraints", _validate_constraints),
@@ -275,7 +297,7 @@ NODES: list[tuple[str, Callable]] = [
     ("format_output", _format_output),
     ("estimate_budget", _estimate_budget),
 ]
-# A 的进度页认识的节点（agent-design.md 的七个 + 预算）；booking_flags / budget_gate 不上报
+# A 的进度页认识的节点（agent-design.md 的七个 + 预算）；booking_flags / budget_gate / fetch_weather 不上报
 REPORTED_NODES = {
     "parse_intent",
     "fetch_candidates",
@@ -312,7 +334,8 @@ def build_graph(deps: Deps):
     g.add_conditional_edges(START, _start, ["budget_gate", "cluster_by_geo"])
     g.add_edge("budget_gate", "parse_intent")
     g.add_edge("parse_intent", "fetch_candidates")
-    g.add_edge("fetch_candidates", "cluster_by_geo")
+    g.add_edge("fetch_candidates", "fetch_weather")
+    g.add_edge("fetch_weather", "cluster_by_geo")
     g.add_edge("cluster_by_geo", "schedule_days")
     g.add_edge("schedule_days", "validate_constraints")
     g.add_conditional_edges(
@@ -338,6 +361,9 @@ async def run_plan_graph(state: PlanState, deps: Deps) -> PlanState:
         "total": round((time.perf_counter() - t0) * 1000),
         "nodes": timings,
     }
+    ctx = plan.ctx
+    if ctx.weather:
+        plan.meta["weather"] = {str(i + 1): w.to_dict() for i, w in sorted(ctx.weather.items())}
     if "cand_meta" in out:
         plan.meta["candidates"] = out["cand_meta"]
     if "intent" in out:
