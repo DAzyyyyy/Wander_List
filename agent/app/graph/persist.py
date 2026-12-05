@@ -187,7 +187,7 @@ NIGHT_TAGS = {"nightlife", "night_market", "bar", "night_walk", "night_photo"}
 
 def rain_note(w: DayWeather) -> str:
     prob = f"（降水概率 {w.precip_prob}%）" if w.precip_prob is not None else ""
-    return f"当天预计{w.text_zh}{prob}，记得带伞"
+    return f"☔ 当天预计{w.text_zh}{prob}，记得带伞"
 
 
 def item_notes(it: PlannedItem, weather: DayWeather | None) -> str:
@@ -195,12 +195,12 @@ def item_notes(it: PlannedItem, weather: DayWeather | None) -> str:
     p = it.poi
     tags = set(p.tags)
     tips = [it.reason]
+    if weather is not None and weather.rainy and is_outdoor(p):
+        tips.insert(0, rain_note(weather))  # 放最前面：卡片上一眼能看到
     if tags & SUNRISE_TAGS:
         tips.append("日出时间及开放情况请提前确认")
     elif p.opening_hours is None and tags & NIGHT_TAGS:
         tips.append("营业时间请提前确认")
-    if weather is not None and weather.rainy and is_outdoor(p):
-        tips.append(rain_note(weather))
     return " · ".join(filter(None, tips))
 
 

@@ -167,7 +167,10 @@ def test_widens_search_then_falls_back_to_placeholder():
     assert any((2000, "restaurant", 4.0) == c[1:] for c in provider.calls)
 
 
-def test_provider_errors_keep_placeholders():
+def test_provider_errors_keep_placeholders(monkeypatch):
+    from app.graph import restaurants as rmod
+
+    monkeypatch.setattr(rmod, "RETRY_DELAY_S", 0)
     plan = _plan()
     for err in (ProviderError("PROVIDER_TIMEOUT", "x", retriable=True), RuntimeError("boom")):
         meta = asyncio.run(insert_restaurants(plan, FakeNearby(error=err)))
@@ -262,3 +265,31 @@ def test_lunch_before_a_long_drive_that_would_skip_it():
 def test_bubble_tea_chains_are_not_dinner():
     for name in ("CHAGEE霸王茶姬(海南三亚蜈支洲岛店)", "喜茶(太古里店)", "蜜雪冰城"):
         assert not usable(rest("x", typecode="050000", name=name)), name
+
+
+def test_failed_search_is_retried_once(monkeypatch):
+    """高德 QPS 限流时第一次搜索失败：重试一次拿到结果，饭点不再只剩「午餐」两个字。"""
+    from app.graph import restaurants as rmod
+
+    monkeypatch.setattr(rmod, "RETRY_DELAY_S", 0)
+    plan = _plan()
+    good = [rest(f"r{i}", rating=4.3 + i / 100) for i in range(12)]
+
+    class Flaky(FakeNearby):
+        def __init__(self):
+            super().__init__()
+            self.seen: set = set()
+
+        async def nearby(self, lat, lng, radius_m, category, min_rating):
+            key = (round(lat, 4), round(lng, 4), radius_m)
+            self.calls.append((round(lat, 3), radius_m, category, min_rating))
+            if key not in self.seen:  # 每个新请求第一次都失败
+                self.seen.add(key)
+                raise ProviderError(
+                    "PROVIDER_RATE_LIMITED", "CUQPS_HAS_EXCEEDED_THE_LIMIT", retriable=True
+                )
+            return good if radius_m == 1000 else []
+
+    meta = asyncio.run(insert_restaurants(plan, Flaky()))
+    assert meta["filled"] == sum(len(d.meals) for d in plan.days)
+    assert meta["failed_searches"] == 0
