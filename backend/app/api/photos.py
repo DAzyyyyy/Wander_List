@@ -14,9 +14,11 @@ POI 才会被写进 poi_cache（见 providers/cache.py），nearby() / 过期 7 
 不是这个接口能单独解决的，开场群里提了一句。
 """
 
+from typing import Literal
+
 import httpx
 from fastapi import APIRouter, Depends
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from app.auth import current_user
 from app.config import get_settings
@@ -28,14 +30,15 @@ router = APIRouter(tags=["Photos"])
 _GOOGLE_MEDIA_BASE = "https://places.googleapis.com/v1"
 
 
-@router.get("/photos/{provider}/{poi_id}")
+@router.get("/photos/{provider}/{poi_id}", response_class=RedirectResponse)
 async def get_poi_photo(
     provider: str,
     poi_id: str,
     w: int = 480,
+    format: Literal["redirect", "json"] = "redirect",
     user_id: str = Depends(current_user),
     supabase: httpx.AsyncClient = Depends(get_supabase),
-) -> RedirectResponse:
+) -> Response:
     resp = await supabase.get(
         "/poi_cache",
         params={
@@ -57,17 +60,19 @@ async def get_poi_photo(
         photo_url = payload.get("photo_url")
         if not photo_url:
             raise APIError("NOT_FOUND", "这个 POI 没有封面图", status_code=404)
-        return RedirectResponse(photo_url, status_code=302)
-
-    if provider == "google":
+        target = photo_url
+    elif provider == "google":
         photos = raw.get("photos") or []
         if not photos:
             raise APIError("NOT_FOUND", "这个 POI 没有封面图", status_code=404)
         photo_name = photos[0]["name"]
         target = await _resolve_google_photo_url(photo_name, w)
-        return RedirectResponse(target, status_code=302)
+    else:
+        raise APIError("NOT_FOUND", f"不认识的 provider: {provider}", status_code=404)
 
-    raise APIError("NOT_FOUND", f"不认识的 provider: {provider}", status_code=404)
+    if format == "json":
+        return JSONResponse({"url": target}, headers={"Cache-Control": "private, no-store"})
+    return RedirectResponse(target, status_code=302)
 
 
 async def _resolve_google_photo_url(photo_name: str, max_width_px: int) -> str:

@@ -54,6 +54,26 @@ def test_amap_photo_redirects_to_stored_public_url(client_for):
     assert resp.headers["location"] == "https://example.com/amap-photo.jpg"
 
 
+@pytest.mark.parametrize("provider", ["amap", "google"])
+def test_requesting_json_returns_the_public_photo_url(client_for, monkeypatch, provider):
+    from app.api import photos as photos_module
+
+    public_url = "https://example.com/public-photo.jpg"
+
+    async def fake_resolve(photo_name, max_width_px):
+        return public_url
+
+    monkeypatch.setattr(photos_module, "_resolve_google_photo_url", fake_resolve)
+    cached = [{"payload": {"photo_url": public_url, "raw": {"photos": [{"name": "test-photo"}]}}}]
+    client, _ = client_for([httpx.Response(200, json=cached)])
+
+    resp = client.get(f"/api/photos/{provider}/test-poi?format=json", follow_redirects=False)
+
+    assert resp.status_code == 200
+    assert resp.json() == {"url": public_url}
+    assert resp.headers["cache-control"] == "private, no-store"
+
+
 def test_amap_photo_missing_returns_404(client_for):
     cached = [{"payload": {"photo_url": None, "raw": {}}}]
     client, _ = client_for([httpx.Response(200, json=cached)])

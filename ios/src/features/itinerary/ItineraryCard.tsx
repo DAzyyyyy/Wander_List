@@ -1,8 +1,9 @@
 // 行程卡片 v1（Task 2.15）：静态展示。一键修改（⋯）、地图、翻转动画留到 Phase 3。
 // 封面：itinerary_items 里没有图片地址（图在 poi_cache，客户端读不到），先用按类型配色的占位封面。
+import { PoiImage } from '@/features/itinerary/PoiImage';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { ActivityIndicator, Animated, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
 import { triggerFeedback, usePressFeedback } from '@/core/interaction/pressFeedback';
 import type { ItineraryItem, ItineraryItemKind } from '@/core/models';
@@ -54,8 +55,8 @@ export function ItineraryCard({ item, position, total, nextStop, width, photo, p
           <View style={[styles.cover, compact && styles.coverCompact, { backgroundColor: kind.bg }]}>
             <Text style={[styles.coverEmoji, compact && styles.coverEmojiCompact]}>{kind.emoji}</Text>
             {photo && photo.uri !== failedUri ? (
-              <Image
-                source={{ uri: photo.uri, headers: photo.headers }}
+              <PoiImage
+                source={photo}
                 style={styles.coverImage}
                 resizeMode="cover"
                 onError={() => setFailedUri(photo.uri)}

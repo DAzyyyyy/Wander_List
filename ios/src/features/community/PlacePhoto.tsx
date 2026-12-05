@@ -1,5 +1,6 @@
+import { PoiImage } from '@/features/itinerary/PoiImage';
 import { useEffect, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Text } from '@/core/i18n/native';
 import { colors } from '@/core/design-system';
 import { config } from '@/core/config';
@@ -66,7 +67,7 @@ export function PlacePhoto({ city, name, nameEn, language, market }: { city: str
   const poiId = candidates[index];
   const source: PhotoSource | null = poiId ? poiPhotoSource({ kind: 'poi', poi_id: poiId }, market, token, config.apiBaseUrl, 720) : null;
   return source
-    ? <Image key={poiId} source={source} style={styles.image} resizeMode="cover" onError={() => setIndex((i) => i + 1)} accessibilityLabel={language === 'zh' ? keyword : keywordEn ?? keyword} />
+    ? <PoiImage key={poiId} source={source} style={styles.image} resizeMode="cover" onError={() => setIndex((i) => i + 1)} accessibilityLabel={language === 'zh' ? keyword : keywordEn ?? keyword} />
     : <View style={styles.placeholder}><Text style={styles.emoji}>📍</Text><Text style={styles.placeholderText}>{language === 'zh' ? '暂无此地点的照片' : 'No photo available for this place'}</Text></View>;
 }
 const styles = StyleSheet.create({ image: { width: '100%', height: 184, borderRadius: 12 }, placeholder: { width: '100%', height: 184, borderRadius: 12, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center', gap: 8 }, emoji: { fontSize: 32 }, placeholderText: { color: colors.inkSecondary, fontSize: 13 } });

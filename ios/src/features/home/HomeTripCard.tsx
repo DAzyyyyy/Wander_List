@@ -1,9 +1,10 @@
 // Home 的「进行中的行程」卡片：左边封面（第一个景点的图），右边标题 / 状态 / 日期 / 两个入口。
+import { PoiImage } from '@/features/itinerary/PoiImage';
 import {
   useRouter,
   type Href } from 'expo-router';
 import { useState } from 'react';
-import { Animated, Image,
+import { Animated,
   Pressable,
   StyleSheet,
   View,
@@ -31,8 +32,8 @@ export function HomeTripCard({ trip, photo }: { trip: Trip; photo: PhotoSource |
       <View pointerEvents="none" style={styles.cover}>
         <DestinationFallbackCover city={trip.destination_city} market={trip.market} />
         {showPhoto ? (
-          <Image
-            source={{ uri: photo.uri, headers: photo.headers }}
+          <PoiImage
+            source={photo}
             style={styles.coverImage}
             resizeMode="cover"
             onError={() => setFailedUri(photo.uri)}
