@@ -2,6 +2,8 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import type { Trip } from '@/core/models';
 import { supabase } from '@/core/supabase/client';
+import { useAuth } from '@/features/auth/AuthProvider';
+import { DEMO_TRIPS } from '@/features/demo/demoData';
 import type { PhotoSource } from '@/features/itinerary/photo';
 import { loadDestinationCover } from './destinationCover';
 
@@ -12,6 +14,7 @@ export type TripLibraryItem = {
 };
 
 export function useTripLibrary() {
+  const { isDemo } = useAuth();
   const [items, setItems] = useState<TripLibraryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -20,6 +23,14 @@ export function useTripLibrary() {
 
   const load = useCallback(async (mode: 'initial' | 'refresh' | 'silent') => {
     if (mode === 'refresh') setRefreshing(true);
+    if (isDemo) {
+      setItems(DEMO_TRIPS.map((trip) => ({ trip, photo: null, favorite: false })));
+      setError(null);
+      loadedOnce.current = true;
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     try {
       const [tripsResult, favoritesResult] = await Promise.all([
         supabase.from('trips').select('*').order('start_date', { ascending: true }),
@@ -44,7 +55,7 @@ export function useTripLibrary() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [isDemo]);
 
   useFocusEffect(useCallback(() => {
     void load(loadedOnce.current ? 'silent' : 'initial');
@@ -55,6 +66,7 @@ export function useTripLibrary() {
     setItems((value) => value.map((item) => (
       item.trip.id === tripId ? { ...item, favorite: !current } : item
     )));
+    if (isDemo) return; // 演示模式下收藏只在本地生效，不落库
     const { data } = await supabase.auth.getSession();
     const userId = data.session?.user.id;
     if (!userId) throw new Error('not signed in');
@@ -67,7 +79,7 @@ export function useTripLibrary() {
       )));
       throw result.error;
     }
-  }, [items]);
+  }, [items, isDemo]);
 
   const removeLocal = useCallback((tripId: string) => {
     setItems((value) => value.filter((item) => item.trip.id !== tripId));

@@ -4,6 +4,8 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import type { Trip } from '@/core/models';
 import { supabase } from '@/core/supabase/client';
+import { useAuth } from '@/features/auth/AuthProvider';
+import { DEMO_TRIP } from '@/features/demo/demoData';
 import type { PhotoSource } from '@/features/itinerary/photo';
 import { loadDestinationCover } from './destinationCover';
 import { localDateKey, tripPeriod } from './tripTimeline';
@@ -11,6 +13,7 @@ import { localDateKey, tripPeriod } from './tripTimeline';
 const ACTIVE_STATUSES: Trip['status'][] = ['draft', 'planned', 'ongoing'];
 
 export function useLatestTrip() {
+  const { isDemo } = useAuth();
   const [trip, setTrip] = useState<Trip | null>(null);
   const [photo, setPhoto] = useState<PhotoSource | null>(null);
   const [loading, setLoading] = useState(true);
@@ -20,6 +23,15 @@ export function useLatestTrip() {
 
   const load = useCallback(async (mode: 'initial' | 'refresh' | 'silent') => {
     if (mode === 'refresh') setRefreshing(true);
+    if (isDemo) {
+      setError(null);
+      setTrip(DEMO_TRIP);
+      setPhoto(null);
+      loadedOnce.current = true;
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     const today = localDateKey();
     const { data, error: err } = await supabase
       .from('trips')
@@ -42,7 +54,7 @@ export function useLatestTrip() {
     loadedOnce.current = true;
     setLoading(false);
     setRefreshing(false);
-  }, []);
+  }, [isDemo]);
 
   useFocusEffect(
     useCallback(() => {
