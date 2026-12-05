@@ -3,7 +3,7 @@ import {
   useRouter,
   type Href } from 'expo-router';
 import { useState } from 'react';
-import { Image,
+import { Animated, Image,
   Pressable,
   StyleSheet,
   View,
@@ -15,6 +15,7 @@ import { localDateKey, tripPeriod } from '@/features/home/tripTimeline';
 import type { PhotoSource } from '@/features/itinerary/photo';
 import { Text } from '@/core/i18n/native';
 import { useI18n } from '@/core/i18n';
+import { triggerFeedback, usePressFeedback } from '@/core/interaction/pressFeedback';
 import { TripCardExport } from './TripCardExport';
 import { DestinationFallbackCover } from './DestinationFallbackCover';
 
@@ -25,6 +26,7 @@ export function TripCard({ trip, photo, favorite = false, onFavorite }: {
   onFavorite?: () => void;
 }) {
   const router = useRouter();
+  const feedback = usePressFeedback(0.97);
   const { language } = useI18n();
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const period = tripPeriod(trip, localDateKey());
@@ -32,8 +34,8 @@ export function TripCard({ trip, photo, favorite = false, onFavorite }: {
   const status = period === 'ongoing' ? '进行中' : period === 'future' ? '待出发' : '已结束';
 
   return (
-    <View style={styles.card}>
-      <Pressable accessibilityRole="button" accessibilityLabel={trip.title} onPress={() => router.push(`/trips/${trip.id}/itinerary` as Href)} style={StyleSheet.absoluteFill} />
+    <Animated.View style={[styles.card, feedback.animatedStyle]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={trip.title} onPressIn={feedback.onPressIn} onPressOut={feedback.onPressOut} onPress={() => { triggerFeedback(); router.push(`/trips/${trip.id}/itinerary` as Href); }} style={StyleSheet.absoluteFill} />
       <View pointerEvents="none" style={styles.cover}>
         <DestinationFallbackCover city={trip.destination_city} market={trip.market} />
         {showPhoto ? (
@@ -62,7 +64,7 @@ export function TripCard({ trip, photo, favorite = false, onFavorite }: {
           <TripCardExport tripId={trip.id} />
         </View>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 
