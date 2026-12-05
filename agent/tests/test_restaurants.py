@@ -293,3 +293,35 @@ def test_failed_search_is_retried_once(monkeypatch):
     meta = asyncio.run(insert_restaurants(plan, Flaky()))
     assert meta["filled"] == sum(len(d.meals) for d in plan.days)
     assert meta["failed_searches"] == 0
+
+
+def test_tries_the_next_stop_when_the_first_anchor_runs_out():
+    """12-04 厦门 Day 2：高德只回最近 10 家，早饭用掉能用的那家后，午饭在同一站附近就没得选了。
+    换成饭后一站附近再找，能拿到另一批餐厅。"""
+    from app.graph.models import DayPlan, Plan, PlannedItem
+
+    pois = {p.name: p for p in load_fixture("chengdu")[0]}
+    a, b = pois["人民公园"], pois["武侯祠"]
+    items = [
+        PlannedItem(a, 0, 0, 10 * 60, 11 * 60, 0),
+        PlannedItem(b, 0, 1, 13 * 60, 14 * 60, 20),
+    ]
+    # 早饭（没有饭前一站 → 锚人民公园）和午饭（饭前一站也是人民公园）锚在同一个地方
+    day = DayPlan(
+        0,
+        date(2026, 10, 6),
+        items,
+        20,
+        meals=[("breakfast", 8 * 60, 9 * 60), ("lunch", 11 * 60 + 15, 12 * 60 + 15)],
+    )
+    plan = Plan(ctx=chengdu_demo_ctx(date(2026, 10, 6)), days=[day])
+
+    class OnePerPlace(FakeNearby):
+        async def nearby(self, lat, lng, radius_m, category, min_rating):
+            self.calls.append((round(lat, 3), radius_m, category, min_rating))
+            return [rest(f"r-{lat:.4f}", rating=4.5)]  # 不管半径多大，每个地方只有这一家
+
+    meta = asyncio.run(insert_restaurants(plan, OnePerPlace()))
+    assert meta["filled"] == 2
+    assert day.restaurants["breakfast"].poi_id == f"r-{a.lat:.4f}"
+    assert day.restaurants["lunch"].poi_id == f"r-{b.lat:.4f}"  # 换到饭后一站武侯祠附近

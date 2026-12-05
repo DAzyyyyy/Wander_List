@@ -114,14 +114,27 @@ def score(p) -> float:
     return p.rating * math.log1p(max(reviews, 0))
 
 
-def anchor_for(day: DayPlan, meal_start: int, base: tuple[float, float]) -> tuple[float, float]:
+def anchors_for(
+    day: DayPlan, meal_start: int, base: tuple[float, float]
+) -> list[tuple[float, float]]:
+    """这顿饭可以在哪附近找：饭前最后一站 → 饭后第一站 → 出发点（去重，按顺序试）。
+
+    高德 /v5/place/around 只按距离返回最近的 10 家（没传 page_size），放宽半径拿到的还是同一批；
+    同一天早饭、午饭常锚在同一站，最近那几家被早饭用掉、剩下的又多是咖啡 / 快餐被过滤，
+    这顿饭就只剩「午餐」两个字（12-04 厦门 Day 2）。换个锚点才能拿到另一批餐厅。
+    """
     before = [it for it in day.items if it.end_min <= meal_start]
-    if before:
-        return before[-1].poi.lat, before[-1].poi.lng
     after = [it for it in day.items if it.start_min >= meal_start]
-    if after:
-        return after[0].poi.lat, after[0].poi.lng
-    return base
+    stops = ([before[-1].poi] if before else []) + ([after[0].poi] if after else [])
+    out: list[tuple[float, float]] = []
+    for a in [(p.lat, p.lng) for p in stops] + [base]:
+        if a not in out and a != (0.0, 0.0):
+            out.append(a)
+    return out or [base]
+
+
+def anchor_for(day: DayPlan, meal_start: int, base: tuple[float, float]) -> tuple[float, float]:
+    return anchors_for(day, meal_start, base)[0]
 
 
 PREFER_BOOST = 1.3  # 用户说了想吃的（parse_intent 的 food_keywords），名字对得上的加成
@@ -168,13 +181,21 @@ async def insert_restaurants(plan: Plan, provider, prefer: list[str] | None = No
             cache[key] = [p for p in found if usable(p)]
         return cache[key]
 
-    anchors = [anchor_for(day, s, base) for day, _, s in meals]
-    # 先并发把 1km 的都搜了；选的时候按时间顺序，保证同一家不重复
-    first = await asyncio.gather(*(search(lat, lng, RADIUS_M, MIN_RATING) for lat, lng in anchors))
+    anchor_lists = [anchors_for(day, s, base) for day, _, s in meals]
+    # 先并发把每顿饭主锚点 1km 的都搜了；选的时候按时间顺序，保证同一家不重复
+    first = await asyncio.gather(
+        *(search(lat, lng, RADIUS_M, MIN_RATING) for (lat, lng), *_ in anchor_lists)
+    )
     used: set[tuple[str, str]] = set()
-    for (day, kind, _), (lat, lng), found in zip(meals, anchors, first, strict=True):
+    for (day, kind, _), anchors, found in zip(meals, anchor_lists, first, strict=True):
         pick = _best(found, used, prefer)
-        for radius, min_rating in SEARCH_TIERS[1:]:
+        tries = [
+            (a, tier)
+            for a in anchors
+            for tier in SEARCH_TIERS
+            if (a, tier) != (anchors[0], SEARCH_TIERS[0])
+        ]
+        for (lat, lng), (radius, min_rating) in tries:
             if pick is not None:
                 break
             pick = _best(await search(lat, lng, radius, min_rating), used, prefer)
