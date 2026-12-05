@@ -12,19 +12,25 @@ import { useCommunityFavorites } from '@/features/community/useCommunityFavorite
 import { BrandMark } from '@/features/brand/BrandMark';
 import { CommunityCover } from '@/features/community/CommunityCover';
 import { loadPublications, type Publication } from '@/features/community/publications';
+import { useAuth } from '@/features/auth/AuthProvider';
 
 type Filter = 'all' | 'short' | 'long';
 
 export default function CommunityScreen() {
   const router = useRouter();
   const { language } = useI18n();
+  const { isDemo } = useAuth();
   const { favoriteIds, toggle, refresh } = useCommunityFavorites();
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [surprise, setSurprise] = useState<CommunityTrip | null>(null);
   const [publications, setPublications] = useState<Publication[]>([]);
   const [publicationError, setPublicationError] = useState(false);
-  useFocusEffect(useCallback(() => { void refresh(); void loadPublications().then((data) => { setPublications(data); setPublicationError(false); }).catch(() => setPublicationError(true)); }, [refresh]));
+  useFocusEffect(useCallback(() => {
+    if (isDemo) return; // 演示模式：只展示静态精选路线，不请求真实用户分享
+    void refresh();
+    void loadPublications().then((data) => { setPublications(data); setPublicationError(false); }).catch(() => setPublicationError(true));
+  }, [refresh, isDemo]));
 
   const trips = useMemo(
     () => COMMUNITY_TRIPS.filter((trip) => {

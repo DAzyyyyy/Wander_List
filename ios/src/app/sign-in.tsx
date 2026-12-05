@@ -13,6 +13,7 @@ import {
 import { colors, radius, space, typography, WLButton } from '@/core/design-system';
 import { supabase } from '@/core/supabase/client';
 import { authErrorMessage } from '@/features/auth/authErrors';
+import { useAuth } from '@/features/auth/AuthProvider';
 import { Text, TextInput } from '@/core/i18n/native';
 import { useI18n } from '@/core/i18n';
 
@@ -28,6 +29,7 @@ export default function SignInScreen() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { language, setLanguage } = useI18n();
+  const { enterDemoMode } = useAuth();
 
   const isSignUp = mode === 'signUp';
   const trimmedEmail = email.trim();
@@ -135,6 +137,12 @@ export default function SignInScreen() {
             <Text style={styles.switchLink}>{isSignUp ? '去登录' : '注册一个'}</Text>
           </Text>
         </Pressable>
+
+        <Pressable onPress={enterDemoMode} disabled={submitting} style={styles.demoButton}>
+          <Text style={styles.demoText}>
+            {language === 'en' ? 'Just browsing? Try the demo →' : '先体验一下，不用注册 →'}
+          </Text>
+        </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -168,6 +176,8 @@ const styles = StyleSheet.create({
   switch: { alignItems: 'center', padding: space.sm },
   switchText: { ...typography.body, color: colors.inkSecondary },
   switchLink: { color: colors.primary, fontWeight: '600' },
+  demoButton: { alignItems: 'center', padding: space.sm },
+  demoText: { ...typography.caption, color: colors.inkTertiary, fontWeight: '600' },
   languageSwitch: {
     position: 'absolute',
     top: space.xl,
