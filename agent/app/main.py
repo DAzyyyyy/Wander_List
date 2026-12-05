@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.chat import router as chat_router
 from app.api.itinerary import router as itinerary_router
@@ -18,6 +19,18 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Wander List Agent", lifespan=lifespan)
+
+# Browser frontends are explicitly listed; native clients do not send Origin.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://wanderlist-web-gamma.vercel.app",
+        "https://f00bj70u5d46.app.qmuse.pub",
+    ],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
+)
+
 install_error_handlers(app)
 
 app.include_router(itinerary_router, prefix="/api")
