@@ -1,6 +1,7 @@
 // 榜单里的一行：名次、封面、名称、评分、角标、「加入行程」。
+import { PoiImage } from '@/features/itinerary/PoiImage';
 import { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { cardShadow, colors, radius, space, typography } from '@/core/design-system';
 import type { RankedPoi } from '@/core/models';
 import { formatDuration, formatTicketPrice } from '../itinerary/format';
@@ -31,8 +32,8 @@ export function RankingRow({ poi, rank, photo, state, onAdd, disabled }: Props) 
       <View style={styles.thumb}>
         <Text style={styles.thumbEmoji}>{emoji}</Text>
         {photo && photo.uri !== failedUri ? (
-          <Image
-            source={{ uri: photo.uri, headers: photo.headers }}
+          <PoiImage
+            source={photo}
             style={StyleSheet.absoluteFill}
             resizeMode="cover"
             onError={() => setFailedUri(photo.uri)}

@@ -1,9 +1,10 @@
+import { PoiImage } from '@/features/itinerary/PoiImage';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   useRouter,
   type Href } from 'expo-router';
 import { useState } from 'react';
-import { Animated, Image,
+import { Animated,
   Pressable,
   StyleSheet,
   View,
@@ -39,8 +40,8 @@ export function TripCard({ trip, photo, favorite = false, onFavorite }: {
       <View pointerEvents="none" style={styles.cover}>
         <DestinationFallbackCover city={trip.destination_city} market={trip.market} />
         {showPhoto ? (
-          <Image
-            source={{ uri: photo.uri, headers: photo.headers }}
+          <PoiImage
+            source={photo}
             style={styles.coverImage}
             resizeMode="cover"
             onError={() => setFailedUri(photo.uri)}

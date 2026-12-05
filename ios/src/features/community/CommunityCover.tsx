@@ -1,5 +1,6 @@
+import { PoiImage } from '@/features/itinerary/PoiImage';
 import { useEffect, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { DestinationFallbackCover } from '@/features/home/DestinationFallbackCover';
 import { loadDestinationCover } from '@/features/home/destinationCover';
 import type { Market } from '@/core/models';
@@ -22,7 +23,7 @@ export function CommunityCover({ trip, city, market }: { trip: CommunityTrip; ci
   return (
     <View style={StyleSheet.absoluteFill}>
       <DestinationFallbackCover city={city} market={market ?? 'domestic'} />
-      {photo && !failed ? <Image source={photo} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setFailed(true)} accessibilityLabel={city} /> : null}
+      {photo && !failed ? <PoiImage source={photo} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setFailed(true)} accessibilityLabel={city} /> : null}
     </View>
   );
 }
