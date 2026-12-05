@@ -32,6 +32,7 @@ import { MarketEntryCard } from '@/features/home/MarketEntryCard';
 import { useLatestTrip } from '@/features/home/useLatestTrip';
 import { Text } from '@/core/i18n/native';
 import { useI18n } from '@/core/i18n';
+import { WeatherCard } from '@/features/weather/WeatherCard';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -75,6 +76,8 @@ export default function HomeScreen() {
           <Text style={styles.question}>下一站，想去哪里？</Text>
           <View style={styles.heroAccent} />
         </View>
+
+        <WeatherCard />
 
         <View style={styles.entries}>
           <MarketEntryCard emoji="🏯" title="国内" caption="高铁、自驾、周末游" onPress={() => startTrip('domestic')} />

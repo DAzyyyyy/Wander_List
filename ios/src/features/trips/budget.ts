@@ -41,3 +41,24 @@ export function formatYuan(yuan: number): string {
 export function perPersonPerDay(totalYuan: number, partySize: number, days: number): number {
   return Math.floor(totalYuan / partySize / days);
 }
+
+/** 仅用于确认页的参考分配，不代表实时价格或行程生成后的报价。 */
+export function budgetAllocation(total: number, baseline: number) {
+  const amount = Math.max(0, Math.round(total));
+  const base = Math.max(1, Math.round(baseline));
+  // 基础部分覆盖交通、住宿、门票和餐饮；超出建议值的部分分配给住宿、餐饮及购物。
+  const basic = Math.min(amount, base);
+  const extra = amount - basic;
+  const transport = Math.round(basic * 0.25);
+  const lodging = Math.round(basic * 0.30 + extra * 0.30);
+  const tickets = Math.round(basic * 0.15);
+  const food = Math.round(basic * 0.25 + extra * 0.30);
+  const shopping = amount - transport - lodging - tickets - food;
+  return [
+    { key: 'transport', label: '交通', emoji: '🚄', amount: transport },
+    { key: 'lodging', label: '住宿', emoji: '🏨', amount: lodging },
+    { key: 'tickets', label: '门票', emoji: '🎫', amount: tickets },
+    { key: 'food', label: '餐饮', emoji: '🍜', amount: food },
+    { key: 'shopping', label: '购物与其他', emoji: '🛍️', amount: shopping },
+  ];
+}

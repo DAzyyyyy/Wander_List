@@ -71,7 +71,13 @@
       ],
       "./plugins/withExternalLinkSchemes",
       "@react-native-community/datetimepicker",
-      "expo-localization"
+      "expo-localization",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Wander List 使用你的位置获取附近天气，提供当日穿衣建议。"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

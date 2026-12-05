@@ -67,7 +67,7 @@ export default function GeneratingScreen() {
     if (state.phase !== 'succeeded') return;
     const itineraryId = state.run.itinerary_id ?? undefined;
     const timer = setTimeout(() => {
-      router.replace({ pathname: '/trips/[tripId]/preview', params: { tripId, itineraryId } });
+      router.replace({ pathname: '/trips/[tripId]/itinerary', params: { tripId, itineraryId } });
     }, 900);
     return () => clearTimeout(timer);
   }, [state, router, tripId]);
@@ -165,7 +165,7 @@ export default function GeneratingScreen() {
 
         <Text style={styles.detail}>
           {succeeded
-            ? '马上带你看预算'
+            ? '马上带你看行程'
             : state.elapsedMs > SLOW_AFTER_MS
               ? '比平时久一点，Agent 还在认真排，再等等'
               : '一般 10–30 秒，离开这个页面也会继续生成'}

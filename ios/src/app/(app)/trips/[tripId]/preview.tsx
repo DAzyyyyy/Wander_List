@@ -95,7 +95,7 @@ export default function PreviewScreen({ embedded = false }: { embedded?: boolean
 
   return (
     <SafeAreaView style={styles.safe} edges={embedded ? [] : ['top', 'bottom']}>
-      {fromItinerary && !embedded && <TripNavigation tripId={tripId} active="budget" />}
+      {fromItinerary && !embedded && <TripNavigation tripId={tripId} active="ledger" />}
       <ScrollView contentContainerStyle={styles.content}>
         {fromItinerary && <TripMemberAvatars tripId={tripId} />}
         <View style={styles.header}>
