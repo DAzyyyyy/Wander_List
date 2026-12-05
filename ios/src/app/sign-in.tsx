@@ -131,7 +131,7 @@ export default function SignInScreen() {
 
         <Pressable onPress={switchMode} disabled={submitting} style={styles.switch}>
           <Text style={styles.switchText}>
-            {isSignUp ? '已经有账号？' : '还没有账号？'}
+            {isSignUp ? '已经有账号？' : '还没有账号？'}{' '}
             <Text style={styles.switchLink}>{isSignUp ? '去登录' : '注册一个'}</Text>
           </Text>
         </Pressable>
