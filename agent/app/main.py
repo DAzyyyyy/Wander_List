@@ -21,12 +21,16 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Wander List Agent", lifespan=lifespan)
 
 # Browser frontends are explicitly listed; native clients do not send Origin.
+# Qmuse（比赛方创作平台）给每个作品分配的子域名不固定，且预览运行时实际用的
+# 域名（比如 renderstatic.qmuse.pub）和地址栏显示的域名可能不是同一个，所以
+# 用正则放行整个 qmuse.pub 域，不要只写死当前这一个具体子域。
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "https://wanderlist-web-gamma.vercel.app",
-        "https://f00bj70u5d46.app.qmuse.pub",
+        "https://wanderlist-umber.vercel.app",
     ],
+    allow_origin_regex=r"https://([a-zA-Z0-9-]+\.)*qmuse\.pub",
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept"],
 )
