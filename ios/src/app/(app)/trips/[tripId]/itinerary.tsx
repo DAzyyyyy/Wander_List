@@ -3,7 +3,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { captureRef } from 'react-native-view-shot';
 import { TripNavigation, type TripTab } from '@/features/itinerary/TripNavigation';
-import PreviewScreen from './preview';
 import DayMapScreen from './map';
 import RankingsScreen from './rankings';
 import CompareScreen from './compare';
@@ -360,7 +359,6 @@ export default function ItineraryScreen() {
       <TripNavigation tripId={tripId} active={activeTab} onSelect={(tab) => { setActiveTab(tab); if (tab === 'itinerary' && takeItineraryDirty(tripId)) void reloadQuietly(); }} />
       {state.status === 'ready' && <View ref={exportRef} collapsable={false} style={styles.exportCard}><Text style={styles.exportTitle}>{state.data.trip.title}</Text>{days.map((d) => <View key={d.dayIndex}><Text style={styles.exportDay}>Day {d.dayIndex} · {dayDateLabel(state.data.trip.start_date, d.dayIndex)}</Text>{d.items.map((item) => <Text key={item.id} style={styles.exportItem}>{item.start_time?.slice(0, 5)}  {item.title}</Text>)}</View>)}</View>}
 
-      {activeTab === 'budget' && <PreviewScreen embedded />}
       {activeTab === 'map' && <DayMapScreen embedded onOpenCard={(targetDay, targetItem) => {
         const target = days.find((item) => item.dayIndex === targetDay);
         const index = Math.max(0, target?.items.findIndex((item) => item.id === targetItem) ?? 0);

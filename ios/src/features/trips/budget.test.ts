@@ -3,6 +3,7 @@ import {
   BUDGET_MAX_YUAN,
   BUDGET_MIN_YUAN,
   budgetToRatio,
+  budgetAllocation,
   formatYuan,
   perPersonPerDay,
   ratioToBudget,
@@ -60,5 +61,25 @@ describe('展示', () => {
   it('人均每天向下取整', () => {
     expect(perPersonPerDay(6000, 3, 4)).toBe(500);
     expect(perPersonPerDay(1000, 3, 1)).toBe(333);
+  });
+});
+
+
+describe('预算分配参考', () => {
+  it('各项合计等于总预算，调低预算时不出现负数', () => {
+    for (const total of [500, 1800, 3600, 6000, 100000]) {
+      const rows = budgetAllocation(total, 3600);
+      expect(rows.reduce((sum, row) => sum + row.amount, 0)).toBe(total);
+      expect(rows.every((row) => row.amount >= 0)).toBe(true);
+    }
+  });
+  it('超过建议预算后，新增金额分配给住宿、餐饮和购物', () => {
+    const base = budgetAllocation(3600, 3600);
+    const higher = budgetAllocation(4600, 3600);
+    expect(higher[0]).toEqual(base[0]);
+    expect(higher[2]).toEqual(base[2]);
+    expect(higher[1].amount - base[1].amount).toBe(300);
+    expect(higher[3].amount - base[3].amount).toBe(300);
+    expect(higher[4].amount - base[4].amount).toBe(400);
   });
 });

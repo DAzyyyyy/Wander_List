@@ -1,6 +1,7 @@
 // Trip 输入表单（Task 2.12，screens.md 第 4 节）：目的地联想、日期区间、人数、预算滑杆、住宿偏好、一句话补充。
 // 提交 → POST /api/trips → POST /api/itinerary/generate → 生成中页面。
 import {
+  Stack,
   useLocalSearchParams,
   useRouter } from 'expo-router';
 import { useState } from 'react';
@@ -11,14 +12,14 @@ import { KeyboardAvoidingView,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { colors, radius, space, typography, WLButton, WLTag } from '@/core/design-system';
+import { colors, radius, space, typography, WLButton } from '@/core/design-system';
 import type { LodgingPref, Market } from '@/core/models';
 import { ApiError } from '@/core/network/apiClient';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { communityTripById } from '@/features/community/recommendations';
 import { LodgingPicker, PrefSection } from '@/features/onboarding/pickers';
 import { PageHeader } from '@/features/profile/PageHeader';
-import { formatYuan, perPersonPerDay, suggestedBudget } from '@/features/trips/budget';
+import { budgetAllocation, formatYuan, perPersonPerDay, suggestedBudget } from '@/features/trips/budget';
 import { BudgetSlider } from '@/features/trips/BudgetSlider';
 import { createTrip } from '@/features/trips/createTrip';
 import { DateRangePicker, type DateRange } from '@/features/trips/DateRangePicker';
@@ -58,7 +59,7 @@ export default function NewTripScreen() {
   // 没动过滑杆前，预算跟着人数 × 天数走建议值；动过之后就听用户的
   const [budgetTouched, setBudgetTouched] = useState(false);
   const [budgetInput, setBudgetInput] = useState(0);
-  const [noBudget, setNoBudget] = useState(false);
+  const [budgetStep, setBudgetStep] = useState(false);
   const [lodging, setLodging] = useState<LodgingPref>(profile?.lodging_pref ?? 'any');
   const [note, setNote] = useState('');
   const [arrival, setArrival] = useState('');
@@ -72,7 +73,9 @@ export default function NewTripScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const days = range.end ? daysBetween(range.start, range.end) + 1 : 1;
-  const budget = budgetTouched ? budgetInput : suggestedBudget(party, days, market === 'overseas');
+  const suggested = suggestedBudget(party, days, market === 'overseas');
+  const budget = budgetTouched ? budgetInput : suggested;
+  const allocation = budgetAllocation(budget, suggested);
   const city = dest.city.trim();
   const country = dest.country ?? (/^[A-Z]{2}$/.test(manualCountry) ? manualCountry : null);
   const needsManualCountry = market === 'overseas' && city.length > 0 && dest.country === null;
@@ -100,7 +103,7 @@ export default function NewTripScreen() {
           end_date: range.end,
           party_size: party,
           currency: 'CNY',
-          budget_cents: noBudget ? undefined : budget * 100,
+          budget_cents: budget * 100,
           lodging_pref: lodging,
           inbound_arrival_time: arrival || undefined,
           outbound_departure_time: departure || undefined,
@@ -129,19 +132,21 @@ export default function NewTripScreen() {
     }
   }
 
-  const buttonLabel = submitting ? '正在提交…' : createdTripId ? '重试生成行程' : '生成行程';
+  const buttonLabel = submitting ? '正在提交…' : createdTripId ? '重试生成行程' : budgetStep ? '确认预算并生成行程' : '查看建议预算';
   // 建好 trip 后表单锁定，避免改了内容以为会生效
   const locked = createdTripId !== null;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      <PageHeader title={market === 'overseas' ? '新建国外行程' : '新建国内行程'} />
+      <Stack.Screen options={{ gestureEnabled: !budgetStep }} />
+      <PageHeader title={budgetStep ? '确认预算' : market === 'overseas' ? '新建国外行程' : '新建国内行程'} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           pointerEvents={locked ? 'none' : 'auto'}
         >
+          {!budgetStep ? <>
           {reference ? (
             <View style={styles.referenceCard}>
               <View style={styles.referenceIcon}>
@@ -196,19 +201,6 @@ export default function NewTripScreen() {
             />
           </PrefSection>
 
-          <PrefSection title="总预算" hint="全部人加起来">
-            <View style={styles.budgetHead}>
-              <Text style={[styles.budgetValue, noBudget && styles.muted]}>{noBudget ? '不限' : formatYuan(budget)}</Text>
-              {!noBudget ? (
-                <Text style={styles.hint}>人均每天约 {formatYuan(perPersonPerDay(budget, party, days))}</Text>
-              ) : null}
-            </View>
-            <BudgetSlider value={budget} onChange={onBudgetChange} disabled={noBudget} />
-            <View style={styles.tags}>
-              <WLTag label="先不设预算" tone="neutral" selected={noBudget} onPress={() => setNoBudget((v) => !v)} />
-            </View>
-          </PrefSection>
-
           <PrefSection title="住宿偏好" hint="默认用你的个人设置">
             <LodgingPicker value={lodging} onChange={setLodging} />
           </PrefSection>
@@ -228,11 +220,39 @@ export default function NewTripScreen() {
               {note.length}/{NOTE_MAX}
             </Text>
           </PrefSection>
+          </> : (
+            <PrefSection title="建议总预算" hint={`${city} · ${days} 天 · ${party} 人`}>
+              <Text style={styles.hint}>根据目的地类型、人数和天数估算，仅供参考；机票、酒店和景点实际价格可能不同。确认后将按此预算规划行程。</Text>
+              <View style={styles.budgetHead}>
+                <Text style={styles.budgetValue}>{formatYuan(budget)}</Text>
+                <Text style={styles.hint}>人均每天约 {formatYuan(perPersonPerDay(budget, party, days))}</Text>
+              </View>
+              <Text style={styles.hint}>如果不合适，可以拖动滑杆调整。</Text>
+              <BudgetSlider value={budget} onChange={onBudgetChange} />
+              <View style={styles.allocationCard}>
+                <Text style={styles.allocationTitle}>预算分配参考</Text>
+                {allocation.map((row) => (
+                  <View key={row.key} style={styles.segment} accessibilityLabel={`${row.label}，${formatYuan(row.amount)}`}>
+                    <Text style={styles.segmentEmoji}>{row.emoji}</Text>
+                    <View style={styles.segmentMain}>
+                      <View style={styles.segmentHead}>
+                        <Text style={styles.segmentLabel}>{row.label}</Text>
+                        <Text style={styles.segmentValue}>{formatYuan(row.amount)}</Text>
+                      </View>
+                      <View style={styles.bar}><View style={[styles.barFill, { width: `${budget > 0 ? row.amount / budget * 100 : 0}%` }]} /></View>
+                    </View>
+                  </View>
+                ))}
+                <Text style={styles.hint}>这是按总预算分配的参考金额，不是实时价格或已确认的花费。提高预算时，新增部分会分配给住宿、餐饮和购物与其他。</Text>
+              </View>
+            </PrefSection>
+          )}
         </ScrollView>
 
         <View style={styles.footer}>
           {error ? <Text style={styles.error}>{error}</Text> : null}
-          <WLButton label={buttonLabel} onPress={submit} disabled={!canSubmit} />
+          <WLButton label={buttonLabel} onPress={budgetStep ? submit : () => { setError(null); setBudgetStep(true); }} disabled={!canSubmit} />
+          {budgetStep && !locked ? <WLButton label="返回修改行程信息" variant="ghost" onPress={() => setBudgetStep(false)} /> : null}
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -263,6 +283,16 @@ const styles = StyleSheet.create({
   },
   note: { minHeight: 88 },
   counter: { textAlign: 'right' },
+  allocationCard: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: space.md, gap: space.md },
+  allocationTitle: { ...typography.body, color: colors.ink, fontWeight: '700' },
+  segment: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  segmentEmoji: { fontSize: 24, width: 32, textAlign: 'center' },
+  segmentMain: { flex: 1, gap: space.xs },
+  segmentHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  segmentLabel: { ...typography.body, color: colors.ink },
+  segmentValue: { ...typography.body, color: colors.ink, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  bar: { height: 6, borderRadius: radius.pill, backgroundColor: colors.bgMuted, overflow: 'hidden' },
+  barFill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.primary },
   budgetHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
   budgetValue: {
     fontSize: typography.amount.fontSize,
