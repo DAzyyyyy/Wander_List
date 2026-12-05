@@ -33,6 +33,7 @@ SEARCH_TIERS = (
 )
 DEFAULT_REVIEWS = 100  # 高德没有评论数
 MAX_CONCURRENT = 3
+RETRY_DELAY_S = 0.8  # 搜索失败（多半是 QPS 限流）后等多久重试一次
 # 正餐才算：10-25 线上实测选出了麦当劳、肯德基、奶咖、汤圆——评分高、离景点近，但不是一顿饭。
 # 高德 typecode：0500 餐饮相关 / 0501 中餐厅 / 0502 外国餐厅 算；0503 快餐、0504 休闲餐饮、
 # 0505 咖啡、0506 茶艺、0507 冷饮、0508 糕饼、0509 甜品 不算
@@ -145,11 +146,23 @@ async def insert_restaurants(plan: Plan, provider, prefer: list[str] | None = No
         key = (round(lat, 4), round(lng, 4), radius, min_rating)
         if key not in cache:
             async with sem:
-                try:
-                    found = await provider.nearby(lat, lng, radius, "restaurant", min_rating)
-                except Exception as e:  # noqa: BLE001 — 搜不到餐厅只是保持占位，不能拖垮生成
-                    code = e.code if isinstance(e, ProviderError) else type(e).__name__
-                    log.warning("insert_restaurants_search_failed: %s", code)
+                found = None
+                for attempt in range(2):
+                    try:
+                        found = await provider.nearby(lat, lng, radius, "restaurant", min_rating)
+                        break
+                    except Exception as e:  # noqa: BLE001 — 搜不到餐厅只是保持占位，不能拖垮生成
+                        code = e.code if isinstance(e, ProviderError) else type(e).__name__
+                        log.warning(
+                            "insert_restaurants_search_failed: %s attempt=%d", code, attempt + 1
+                        )
+                        if attempt == 0 and isinstance(e, ProviderError) and e.retriable:
+                            # 9 顿饭并发搜，高德个人 key 的 QPS 一满就报错（Provider 内部 0.5s 重试一次也常常还在限流）；
+                            # 再隔一会儿重试一次。其他错误（没这个能力、参数错）重试也没用，直接放弃
+                            await asyncio.sleep(RETRY_DELAY_S)
+                        else:
+                            break
+                if found is None:
                     meta["failed_searches"] += 1
                     found = []
             cache[key] = [p for p in found if usable(p)]
