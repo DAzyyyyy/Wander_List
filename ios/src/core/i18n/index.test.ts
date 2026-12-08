@@ -55,6 +55,24 @@ describe('translateText', () => {
     expect(translateText('1 小时', 'zh')).toBe('1 小时');
   });
 
+  it('translates budget preview and confirmation copy as complete phrases', () => {
+    const cases = [
+      ['查看建议预算', 'View Suggested Budget'],
+      ['建议总预算', 'Suggested Total Budget'],
+      ['预算分配参考', 'Estimated Budget Breakdown'],
+      ['如果不合适，可以拖动滑杆调整。', 'Drag the slider to adjust your budget.'],
+      ['购物与其他', 'Shopping and Other'],
+      ['确认预算并生成行程', 'Confirm Budget and Generate Itinerary'],
+      ['返回修改行程信息', 'Back to Edit Trip Details'],
+      ['Beijing · 3 天 · 1 人', 'Beijing · 3 days · 1 traveler'],
+      ['Beijing · 1 天 · 2 人', 'Beijing · 1 day · 2 travelers'],
+    ];
+    for (const [source, english] of cases) {
+      expect(translateText(source, 'en')).toBe(english);
+      expect(translateText(source, 'zh')).toBe(source);
+    }
+  });
+
   it('does not leave Chinese characters in the generated English catalog', () => {
     expect(Object.values(EN_TRANSLATIONS).filter((value) => /[\u3400-\u9fff]/.test(value))).toEqual([]);
   });
