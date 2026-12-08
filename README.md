@@ -17,8 +17,7 @@
 
 <p align="center"><a href="https://youtube.com/shorts/JKS414toA-w">🎬 观看 App 演示视频</a></p>
 
-<p align="center">🌐 <a href="https://f00bj70u5d46.app.qmuse.pub/">在线体验（中文版）</a> · <a href="https://wanderlist-web-gamma.vercel.app/">Web demo (English)</a>（暂时无法访问）</p>
-
+<p align="center">🌐 <a href="https://f00bj70u5d46.app.qmuse.pub/">在线体验）</a> · <a href="https://wanderlist-web-gamma.vercel.app/">
 ---
 
 **Wander List 是一个会自己排行程、也会自己改行程的旅行 Agent。** 输入目的地、日期、人数和预算，它从高德 / Google 的真实地点里挑景点和餐厅，用确定性算法排出每一分钟都算得通的逐日行程；出发后一句「把故宫挪到第三天」「全部往后推一小时」就能改；回来以后，同行人的账一键算清，最少几笔转账就能平账。
