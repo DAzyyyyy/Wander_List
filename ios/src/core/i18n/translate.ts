@@ -44,6 +44,18 @@ const MANUAL_TRANSLATIONS: Record<string, string> = {
   '首日抵达时间': 'Arrival time on day 1',
   '末日出发时间': 'Departure time on the last day',
   '请输入有效时间，格式为 HH:MM': 'Enter a valid time in HH:MM format.',
+  '查看建议预算': 'View Suggested Budget',
+  '确认预算': 'Confirm Budget',
+  '建议总预算': 'Suggested Total Budget',
+  '根据目的地类型、人数和天数估算，仅供参考；机票、酒店和景点实际价格可能不同。确认后将按此预算规划行程。': 'This estimate is based on your destination type, group size, and trip length. Actual flight, hotel, and attraction prices may vary. Once confirmed, this budget will be used to plan your itinerary.',
+  '如果不合适，可以拖动滑杆调整。': 'Drag the slider to adjust your budget.',
+  '预算分配参考': 'Estimated Budget Breakdown',
+  '购物与其他': 'Shopping and Other',
+  '这是按总预算分配的参考金额，不是实时价格或已确认的花费。提高预算时，新增部分会分配给住宿、餐饮和购物与其他。': 'These estimates show how your total budget is divided. Actual prices and confirmed expenses may differ. Any budget increase is allocated to lodging, food, and shopping and other expenses.',
+  '确认预算并生成行程': 'Confirm Budget and Generate Itinerary',
+  '返回修改行程信息': 'Back to Edit Trip Details',
+  '正在提交…': 'Submitting…',
+  '重试生成行程': 'Retry Itinerary Generation',
   '人均每天约': 'Approx. per person per day',
   '午餐 · ': 'Lunch · ',
   '晚餐 · ': 'Dinner · ',
@@ -158,6 +170,11 @@ function translateDynamic(source: string): string | null {
   }
   match = source.match(/^(\d+)\s*人$/);
   if (match) return `${match[1]} ${Number(match[1]) === 1 ? 'traveler' : 'travelers'}`;
+  match = source.match(/^(.+) · (\d+) 天 · (\d+) 人$/);
+  if (match) {
+    const [, city, days, travelers] = match;
+    return `${translateText(city, 'en')} · ${days} ${days === '1' ? 'day' : 'days'} · ${travelers} ${travelers === '1' ? 'traveler' : 'travelers'}`;
+  }
   match = source.match(/^(抵达|离开)\s*(.+)$/);
   if (match) return `${match[1] === '抵达' ? 'Arrive in' : 'Depart from'} ${match[2]}`;
   return null;
