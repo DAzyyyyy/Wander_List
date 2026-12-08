@@ -15,7 +15,7 @@
   <img alt="Tests" src="https://img.shields.io/badge/tests-500%2B-5E8C6A?style=flat-square">
 </p>
 
-<!-- 演示视频上传后，把链接放在这里：<p align="center"><a href="视频链接">🎬 观看 3 分钟演示</a></p> -->
+<p align="center"><a href="https://youtube.com/shorts/JKS414toA-w">🎬 观看 App 演示视频</a></p>
 
 ---
 

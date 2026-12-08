@@ -15,7 +15,7 @@
   <img alt="Tests" src="https://img.shields.io/badge/tests-500%2B-5E8C6A?style=flat-square">
 </p>
 
-<!-- Add the demo video link here once uploaded: <p align="center"><a href="VIDEO_URL">🎬 Watch the 3-minute demo</a></p> -->
+<p align="center"><a href="https://youtube.com/shorts/JKS414toA-w">🎬 Watch the app demo</a></p>
 
 ---
 
