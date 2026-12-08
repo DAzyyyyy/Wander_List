@@ -17,7 +17,7 @@
 
 <p align="center"><a href="https://youtube.com/shorts/JKS414toA-w">🎬 Watch the app demo</a></p>
 
-<p align="center">🌐 <a href="https://f00bj70u5d46.app.qmuse.pub/">Try the web demo (Chinese)</a> · <a href="https://wanderlist-web-gamma.vercel.app/">Web demo (English)</a> (temporarily unavailable)</p>
+<p align="center">🌐 <a href="https://f00bj70u5d46.app.qmuse.pub/">Try the web demo</a></p>
 
 ---
 
