@@ -17,6 +17,8 @@
 
 <p align="center"><a href="https://youtube.com/shorts/JKS414toA-w">🎬 Watch the app demo</a></p>
 
+<p align="center">🌐 <a href="https://f00bj70u5d46.app.qmuse.pub/">Try the web demo (Chinese)</a> · <a href="https://wanderlist-web-gamma.vercel.app/">Web demo (English)</a> (temporarily unavailable)</p>
+
 ---
 
 **Wander List is a travel agent that plans your trip and keeps re-planning it as you go.** Give it a destination, dates, party size and budget. It picks sights and restaurants from real Amap / Google Places data and uses a deterministic solver to build a day-by-day schedule where every minute actually works. On the road, say "move the Forbidden City to day 3" or "push everything back an hour" and it happens. Afterwards, everyone's expenses settle in the fewest possible transfers.
