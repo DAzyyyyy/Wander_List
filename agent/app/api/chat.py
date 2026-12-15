@@ -50,6 +50,7 @@ from app.errors import AgentError
 from app.graph.candidates import ANY_CATEGORY, LOOKUP_LIMIT, is_sight, to_agent_poi
 from app.graph.day_window import set_day_window, set_trip_window, with_day_window
 from app.graph.meal_fill import placeholder_meals
+from app.graph.meal_rules import MealNeeds, rank_restaurants
 from app.graph.models import POI, TripContext, to_min
 from app.graph.nodes import haversine_km
 from app.graph.persist import MEAL_TITLE, PlanningError, meal_kind
@@ -71,9 +72,10 @@ from app.graph.replan import (
     plan_replace,
     poi_rows,
     rank_replacements,
+    used_restaurants,
     window_row,
 )
-from app.graph.restaurants import WIDE_MIN_RATING, WIDE_RADIUS_M, is_restaurant, score, usable
+from app.graph.restaurants import WIDE_MIN_RATING, WIDE_RADIUS_M, is_restaurant
 from app.llm.prompts import get_prompt
 from app.llm.router import LLMRouter, LLMUnavailable
 from providers import ProviderError
@@ -1011,11 +1013,12 @@ async def _add_meal(action: ChatAction, env: Env) -> dict:
     except ProviderError:
         return _fail(action, label, "地图服务暂时不可用")
 
-    exclude = {r["poi_id"] for r in env.rows if r.get("poi_id")}
-    candidates = sorted(
-        (p for p in found if is_restaurant(p) and usable(p) and p.poi_id not in exclude),
-        key=lambda p: (-score(p), p.poi_id),
+    # 挑法和生成同一套规则（meal_rules）。没说哪顿时 kind=None，放进哪顿由 plan_meal_insert 按店的类型决定
+    used_ids, used_brands = used_restaurants(env.rows)
+    needs = MealNeeds(
+        kind=action.meal, diet=tuple(env.ctx.diet), used_ids=used_ids, used_brands=used_brands
     )
+    candidates = rank_restaurants((p for p in found if is_restaurant(p)), needs)
     last_error = "附近没有合适的餐厅"
     for candidate in candidates[:10]:
         restaurant = to_agent_poi(candidate, ["restaurant"])

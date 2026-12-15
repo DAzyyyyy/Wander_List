@@ -121,13 +121,17 @@ def test_partial_failure_is_ok_total_failure_raises():
         run(fetch_candidates(dead, "amap", ctx(interests=["history"])))
 
 
-def test_amap_text_opening_hours_become_unknown_not_closed():
-    # 高德只给文本，排期按 mon/tue 取不到会当成闭馆
-    assert normalize_opening_hours({"text": "周一至周日 09:00-17:00"}) is None
+def test_amap_text_opening_hours_are_parsed_or_unknown_never_closed():
+    # 12-15 起：高德的文本营业时间解析成按星期几的结构（见 hours.py）；认不出的当未知，不能当闭馆
+    hours = normalize_opening_hours({"text": "周二至周日 09:00-17:00，周一闭馆"})
+    assert hours["mon"] == [] and hours["tue"] == [["09:00", "17:00"]]
     weekly = {"mon": [["09:00", "17:00"]]}
     assert normalize_opening_hours(weekly) == weekly
+    assert normalize_opening_hours({"text": "暂无"}) is None
     p = to_agent_poi(ppoi("x", opening_hours={"text": "全天"}), [])
-    assert p.windows_on(date(2026, 10, 5)) != []  # 走默认窗口，不是闭馆
+    assert p.windows_on(date(2026, 10, 5)) != []  # 不是闭馆
+    q = to_agent_poi(ppoi("y", opening_hours={"text": "看情况"}), [])
+    assert q.windows_on(date(2026, 10, 5)) != []  # 认不出：走默认窗口
 
 
 def test_provider_choice_matches_ios_photo_logic():

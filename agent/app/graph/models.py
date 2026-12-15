@@ -191,6 +191,9 @@ class TripContext:
     meals: MealWindows = field(default_factory=MealWindows)
     # 行程第几天（0 起）→ 天气预报。只有出发前 16 天内查得到的日子才有，排期把户外景点往不下雨的天放
     weather: dict[int, DayWeather] = field(default_factory=dict)
+    # profiles.diet：no_spicy / no_seafood / vegetarian / halal / other:花生（App 的 DIET_OPTIONS）
+    # 12-15 之前 App 问了、agent 从来没用；挑餐厅时按它过滤（meal_rules.diet_ok）
+    diet: list[str] = field(default_factory=list)
 
     @property
     def items_per_day(self) -> int:

@@ -36,8 +36,9 @@ from app.graph.booking_flags import persist_flags, resolve_flags
 from app.graph.candidates import is_sight, poi_cache_rows, provider_name_for_trip, to_agent_poi
 from app.graph.day_window import apply_windows
 from app.graph.meal_fill import fill_meal_restaurants, needs_fill
-from app.graph.models import POI
-from app.graph.persist import PlanningError, trip_base, trip_to_ctx
+from app.graph.meal_rules import MealNeeds, rank_restaurants
+from app.graph.models import POI, to_min
+from app.graph.persist import PlanningError, meal_kind, trip_base, trip_to_ctx
 from app.graph.replan import (
     Changes,
     ReplanError,
@@ -45,6 +46,7 @@ from app.graph.replan import (
     day_rows,
     diff_day,
     meal_anchor,
+    meal_neighbors,
     plan_insert,
     plan_meal_insert,
     plan_meal_replace,
@@ -53,8 +55,9 @@ from app.graph.replan import (
     plan_shift,
     poi_rows,
     rank_replacements,
+    used_restaurants,
 )
-from app.graph.restaurants import WIDE_MIN_RATING, WIDE_RADIUS_M, is_restaurant, score, usable
+from app.graph.restaurants import WIDE_MIN_RATING, WIDE_RADIUS_M, is_restaurant
 from providers import ProviderError
 from providers.models import POI as ProviderPOI
 
@@ -359,12 +362,18 @@ async def _plan_meal(body, target, rows, rs, ctx, day0, trip, repo, poi_provider
         ) from e
     finally:
         timer.mark("nearby")
-    exclude = {r["poi_id"] for r in rows if r.get("poi_id")}  # 行程里已经有的店不再推
-    ranked = sorted(
-        (p for p in found if usable(p) and p.poi_id not in exclude),
-        key=lambda p: (-score(p), p.poi_id),
+    # 行程里已经有的店和品牌不再推（被换掉的这家也不推）；挑法和生成同一套规则（meal_rules）
+    used_ids, used_brands = used_restaurants(rows)
+    s, e = to_min(target["start_time"][:5]), to_min(target["end_time"][:5])
+    needs = MealNeeds(
+        kind=meal_kind(target.get("title")),
+        diet=tuple(ctx.diet),
+        when=(ctx.start_date + timedelta(days=day0), s, e),
+        near=meal_neighbors(rs, target),
+        used_ids=used_ids,
+        used_brands=used_brands,
     )
-    pool = [to_agent_poi(p, ["restaurant"]) for p in ranked]
+    pool = [to_agent_poi(p, ["restaurant"]) for p in rank_restaurants(found, needs)]
     new_poi, ch = plan_meal_replace(rs, target, pool, ctx, day0)
     return ch, new_poi
 

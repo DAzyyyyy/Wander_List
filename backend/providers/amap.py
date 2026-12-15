@@ -72,6 +72,9 @@ class AmapPOIProvider:
             "location": f"{lng},{lat}",
             "radius": min(radius_m, 50000),
             "types": _CATEGORY_TO_AMAP_TYPE.get(category, ""),
+            # 不传默认只回最近 10 家；餐厅过滤（早饭 / 忌口 / 营业时间）后经常一家不剩。
+            # v5 单页上限 25（同 search），调用次数不变
+            "page_size": 25,
             "show_fields": "business,photos",
         }
         data = await self._get("/v5/place/around", params)
