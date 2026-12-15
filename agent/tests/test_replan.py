@@ -151,8 +151,9 @@ class FakeNearby:
         self.calls = []
 
     async def nearby(self, lat, lng, radius_m, category, min_rating):
+        # 真实的 nearby 返回的是搜索点附近的店；固定坐标会被「离前后景点 3km 内」挡掉（meal_rules）
         self.calls.append((radius_m, category, min_rating))
-        return self.pois
+        return [p.model_copy(update={"lat": lat, "lng": lng}) for p in self.pois]
 
     async def search(self, city, category, keyword, limit):
         self.calls.append(("search", category, keyword))

@@ -82,19 +82,23 @@ class FakeCity:
         ]
 
     async def nearby(self, lat, lng, radius_m, category, min_rating):
+        # 每个地方几家正餐 + 两家早餐店（早饭只配像早餐的店，见 meal_rules）；店名各不相同，不是连锁
+        meals = [("本地菜", "050102", "restaurant")] * 5 + [
+            ("早餐包子铺", "050300", "breakfast_restaurant")
+        ] * 2
         return [
             ProviderPOI(
                 provider=self.provider,
                 poi_id=f"food-{lat:.3f}-{i}",
-                name=f"本地菜{i}",
+                name=f"{name}{lat:.3f}-{i}",
                 category="restaurant",
                 lat=lat,
                 lng=lng,
                 rating=4.5,
                 review_count=100,
-                raw={"typecode": "050102", "primaryType": "restaurant"},
+                raw={"typecode": code, "primaryType": primary},
             )
-            for i in range(5)
+            for i, (name, code, primary) in enumerate(meals)
         ]
 
 

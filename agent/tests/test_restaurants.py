@@ -93,21 +93,39 @@ def test_fixture_days_all_get_lunch_and_dinner():
 # ---- 配餐厅 --------------------------------------------------------------------------
 
 
-def rest(poi_id, rating=4.6, typecode="050102", name=None, provider="amap", category="attraction"):
+def rest(
+    poi_id,
+    rating=4.6,
+    typecode="050102",
+    name=None,
+    provider="amap",
+    category="attraction",
+    hours=None,
+    lat=30.661,
+    lng=104.061,
+):
     # B 的高德 Provider 把餐厅也标成 attraction（#63），只有 typecode 可信
     return ProviderPOI(
         provider=provider,
         poi_id=poi_id,
         name=name or poi_id,
         category=category,
-        lat=30.661,
-        lng=104.061,
+        lat=lat,
+        lng=lng,
         rating=rating,
+        opening_hours={"text": hours} if hours else None,
         raw={"typecode": typecode},
     )
 
 
+def breakfast_shops(n=6):
+    """早饭只配像早餐的店（meal_rules），测试里每处都放几家包子铺。"""
+    return [rest(f"b{i}", rating=4.4, typecode="050300", name=f"包子铺{i}号") for i in range(n)]
+
+
 class FakeNearby:
+    """返回的店都挪到搜索点上：真实的 nearby 就是搜索点附近的店（餐厅还要离前后景点 3km 内）。"""
+
     def __init__(self, by_radius=None, error=None):
         self.by_radius, self.error, self.calls = by_radius or {}, error, []
 
@@ -115,7 +133,9 @@ class FakeNearby:
         self.calls.append((round(lat, 3), radius_m, category, min_rating))
         if self.error:
             raise self.error
-        return self.by_radius.get(radius_m, [])
+        return [
+            p.model_copy(update={"lat": lat, "lng": lng}) for p in self.by_radius.get(radius_m, [])
+        ]
 
 
 def _plan():
@@ -149,12 +169,16 @@ def test_usable_filters_by_typecode_category_and_name():
 
 def test_every_meal_gets_a_distinct_restaurant():
     plan = _plan()
-    provider = FakeNearby({1000: [rest(f"r{i}", rating=4.3 + i / 100) for i in range(12)]})
+    shops = [rest(f"r{i}", rating=4.3 + i / 100) for i in range(12)] + breakfast_shops()
+    provider = FakeNearby({1000: shops})
     meta = asyncio.run(insert_restaurants(plan, provider))
     picked = [r.poi_id for d in plan.days for r in d.restaurants.values()]
     n_meals = sum(len(d.meals) for d in plan.days)
     assert meta["filled"] == n_meals == len(picked) == len(set(picked))  # 一家不去两次
-    assert picked[0] == "r11"  # 评分最高的先给第一顿
+    first = plan.days[0].restaurants
+    assert first["lunch"].poi_id == "r11"  # 评分最高的正餐先给第一顿正餐
+    if "breakfast" in first:
+        assert first["breakfast"].name.startswith("包子铺")  # 早饭是早餐店，不是正餐馆
     assert {c[2:] for c in provider.calls} == {("restaurant", 4.3)}
 
 
@@ -273,7 +297,7 @@ def test_failed_search_is_retried_once(monkeypatch):
 
     monkeypatch.setattr(rmod, "RETRY_DELAY_S", 0)
     plan = _plan()
-    good = [rest(f"r{i}", rating=4.3 + i / 100) for i in range(12)]
+    good = [rest(f"r{i}", rating=4.3 + i / 100) for i in range(12)] + breakfast_shops()
 
     class Flaky(FakeNearby):
         def __init__(self):
@@ -288,7 +312,11 @@ def test_failed_search_is_retried_once(monkeypatch):
                 raise ProviderError(
                     "PROVIDER_RATE_LIMITED", "CUQPS_HAS_EXCEEDED_THE_LIMIT", retriable=True
                 )
-            return good if radius_m == 1000 else []
+            return (
+                [p.model_copy(update={"lat": lat, "lng": lng}) for p in good]
+                if radius_m == 1000
+                else []
+            )
 
     meta = asyncio.run(insert_restaurants(plan, Flaky()))
     assert meta["filled"] == sum(len(d.meals) for d in plan.days)
@@ -319,7 +347,8 @@ def test_tries_the_next_stop_when_the_first_anchor_runs_out():
     class OnePerPlace(FakeNearby):
         async def nearby(self, lat, lng, radius_m, category, min_rating):
             self.calls.append((round(lat, 3), radius_m, category, min_rating))
-            return [rest(f"r-{lat:.4f}", rating=4.5)]  # 不管半径多大，每个地方只有这一家
+            # 不管半径多大，每个地方只有这一家（面馆：早饭、午饭都能吃）
+            return [rest(f"r-{lat:.4f}", rating=4.5, name=f"面馆{lat:.4f}", lat=lat, lng=lng)]
 
     meta = asyncio.run(insert_restaurants(plan, OnePerPlace()))
     assert meta["filled"] == 2

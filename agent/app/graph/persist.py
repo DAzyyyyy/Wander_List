@@ -134,6 +134,7 @@ def trip_to_ctx(
         meals=meal_windows(
             profile.get("meal_pace"), list(enabled) if isinstance(enabled, list) else None
         ),
+        diet=[d for d in (profile.get("diet") or []) if isinstance(d, str) and d],
     )
 
 
@@ -204,6 +205,16 @@ def item_notes(it: PlannedItem, weather: DayWeather | None) -> str:
     return " · ".join(filter(None, tips))
 
 
+def nearest_stop(dp, start: int, end: int, r) -> str | None:
+    """备注「就在 XX 附近」写前后两站里离餐厅近的那个（餐厅可能是在饭后一站附近找到的）。"""
+    before = [it for it in dp.items if it.end_min <= start]
+    after = [it for it in dp.items if it.start_min >= end]
+    stops = ([before[-1].poi] if before else []) + ([after[0].poi] if after else [])
+    if not stops:
+        return None
+    return min(stops, key=lambda p: (p.lat - r.lat) ** 2 + (p.lng - r.lng) ** 2).name
+
+
 def plan_to_item_rows(plan: Plan, itinerary_id: str) -> list[dict]:
     """Plan → itinerary_items 行。景点、用餐和首尾日的抵达 / 离开卡按开始时间合并成一条时间线。"""
     rows: list[dict] = []
@@ -247,8 +258,7 @@ def plan_to_item_rows(plan: Plan, itinerary_id: str) -> list[dict]:
             }
             r = dp.restaurants.get(kind)
             if r is not None:  # Task 2.9：真实餐厅
-                prev = [it for it in dp.items if it.end_min <= s]
-                row.update(restaurant_meal_values(kind, r, prev[-1].poi.name if prev else None))
+                row.update(restaurant_meal_values(kind, r, nearest_stop(dp, s, e, r)))
             entries.append((s, 1, row))
         entries.sort(key=lambda x: (x[0], x[1]))
         for sort_order, (_, _, row) in enumerate(entries):

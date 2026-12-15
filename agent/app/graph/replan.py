@@ -28,6 +28,7 @@ from datetime import timedelta
 from itertools import permutations
 
 from app.graph.format_output import template_reason
+from app.graph.meal_rules import brand_key, open_for, suitable_kinds
 from app.graph.models import POI, PlannedItem, TripContext, to_hhmm, to_min
 from app.graph.nodes import (
     BRUTE_FORCE_MAX_N,
@@ -41,6 +42,7 @@ from app.graph.nodes import (
 from app.graph.persist import (
     ARRIVE_PREFIX,
     LEAVE_PREFIX,
+    MEAL_SEP,
     MEAL_TITLE,
     meal_kind,
     restaurant_meal_values,
@@ -427,6 +429,34 @@ def open_during(p: POI, ctx: TripContext, day0: int, s: int, e: int) -> bool:
     return any(o <= s and e <= c for o, c in p.windows_on(d))
 
 
+def meal_open(p: POI, ctx: TripContext, day0: int, s: int, e: int) -> bool:
+    """餐厅这顿饭的时间开着吗。不知道营业时间就不卡（景点的默认窗口 21:00 关门，
+    会让 20:30 的晚饭永远配不上店）；知道就必须覆盖这顿饭。"""
+    return open_for(p, (ctx.start_date + timedelta(days=day0), s, e)) is not False
+
+
+def meal_neighbors(rows: list[dict], meal_row: dict) -> tuple[tuple[float, float], ...]:
+    """用餐行前后的景点坐标：换 / 补的餐厅不能离它们都太远（meal_rules.NEAR_STOP_KM）。"""
+    pois = [r for r in poi_rows(rows) if r.get("lat") is not None and r.get("lng") is not None]
+    before = [r for r in pois if r["sort_order"] < meal_row["sort_order"]]
+    after = [r for r in pois if r["sort_order"] > meal_row["sort_order"]]
+    picked = ([before[-1]] if before else []) + ([after[0]] if after else [])
+    return tuple((r["lat"], r["lng"]) for r in picked)
+
+
+def used_restaurants(rows: list[dict], skip_id: str | None = None) -> tuple[frozenset, frozenset]:
+    """行程里已经有的店：(poi_id 集合, 品牌集合)。换一家时把被换掉的那行排除在外（skip_id）。"""
+    ids, brands = set(), set()
+    for r in rows:
+        if r.get("id") == skip_id or not r.get("poi_id"):
+            continue
+        ids.add(r["poi_id"])
+        title = r.get("title") or ""
+        if r.get("kind") == "meal" and MEAL_SEP in title:
+            brands.add(brand_key(title.split(MEAL_SEP, 1)[1]))
+    return frozenset(ids), frozenset(brands)
+
+
 def _stop_before(rows: list[dict], meal_row: dict) -> dict | None:
     before = [r for r in poi_rows(rows) if r["sort_order"] < meal_row["sort_order"]]
     return before[-1] if before else None
@@ -450,7 +480,7 @@ def plan_meal_replace(
     e = to_min(_hhmm(target["end_time"]))
     prev = _stop_before(rows, target)
     for cand in candidates[:REPLACE_TRIES]:
-        if open_during(cand, ctx, day0, s, e):
+        if meal_open(cand, ctx, day0, s, e):
             values = restaurant_meal_values(
                 meal_kind(target["title"]), cand, prev["title"] if prev else None
             )
@@ -571,7 +601,7 @@ def plan_meal_insert(
 
     for kind in order:
         s, e = slots[kind]
-        if not open_during(restaurant, ctx, day0, s, e):
+        if not meal_open(restaurant, ctx, day0, s, e):
             continue
         prev = [it for it in items if it.end_min <= s]
         values = restaurant_meal_values(kind, restaurant, prev[-1].poi.name if prev else None)
@@ -589,7 +619,12 @@ def plan_meal_insert(
 
 
 def _meal_order(slots, by_kind, items: list[PlannedItem], r: POI) -> list[str]:
-    """先填还没选餐厅（或被删掉）的那顿；都选了，就换离这家店最近的那顿。"""
+    """先放这家店合适的那顿（烧烤店不进早饭，见 meal_rules.suitable_kinds）；
+    同样合适的，先填还没选餐厅（或被删掉）的那顿；都选了，就换离这家店最近的那顿。"""
+    kinds = suitable_kinds(r)  # 缓存里没有类型信息时是空列表：哪顿都行
+
+    def unfit(kind: str) -> bool:
+        return bool(kinds) and kind not in kinds
 
     def has_restaurant(kind: str) -> bool:
         row = by_kind.get(kind)
@@ -602,7 +637,7 @@ def _meal_order(slots, by_kind, items: list[PlannedItem], r: POI) -> list[str]:
         p = prev[-1].poi
         return haversine_km(p.lat, p.lng, r.lat, r.lng)
 
-    return sorted(slots, key=lambda k: (has_restaurant(k), distance(k), slots[k][0]))
+    return sorted(slots, key=lambda k: (unfit(k), has_restaurant(k), distance(k), slots[k][0]))
 
 
 # ---- 结果 → 写库的改动 ------------------------------------------------------------

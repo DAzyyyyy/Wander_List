@@ -29,6 +29,7 @@ import statistics
 from datetime import UTC, datetime
 from typing import NamedTuple
 
+from app.graph.hours import parse_amap_hours
 from app.graph.models import POI, WEEKDAY_KEYS, TripContext
 from app.graph.nodes import haversine_km, priority
 from app.llm.prompts import get_prompt
@@ -173,13 +174,15 @@ def to_agent_poi(p: ProviderPOI, tags: list[str]) -> POI:
 def normalize_opening_hours(hours: dict | None) -> dict | None:
     """只认按星期几的结构 {"mon": [["09:00","17:00"]], ...}，其他一律当作「未知」。
 
-    高德的 place 接口只给一段文本，B 的 Provider 原样存成 {"text": "..."}。
-    排期按 mon/tue 取当天时段，取不到会当成闭馆——不处理的话成都所有景点都会被判闭馆。
-    返回 None 让排期用默认开放窗口（models.DEFAULT_OPEN_WINDOW）。
+    高德的 place 接口只给一段文本，B 的 Provider 原样存成 {"text": "..."}：交给 hours.parse_amap_hours
+    解析成按星期几的结构（12-15 之前这里直接当未知，国内「周一闭馆」「11:00 才开门」从来没生效）。
+    认不出的返回 None，让排期用默认开放窗口（models.DEFAULT_OPEN_WINDOW）。
     """
-    if not hours or not any(k in hours for k in WEEKDAY_KEYS):
+    if not hours:
         return None
-    return hours
+    if any(k in hours for k in WEEKDAY_KEYS):
+        return hours
+    return parse_amap_hours(hours.get("text"))
 
 
 def is_sight(p: ProviderPOI) -> bool:

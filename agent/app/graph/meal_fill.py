@@ -5,7 +5,8 @@
 这里对受影响的那几天统一补一次：
 - 锚点和换餐厅一样（meal_anchor：饭前最后一站 → 饭后第一站 → 出发点）
 - 搜索档位和生成一样：1km / 4.3 分 → 2km / 4.0 分 → 3km / 4.0 分
-- 只选这个时段营业、行程里还没有的店；找不到就保持占位，不报错
+- 挑哪家和生成同一套规则（meal_rules）：合这一顿、忌口、营业时间、离前后景点 3km 内、
+  行程里还没有的店和品牌；找不到就保持占位，不报错
 
 不调 LLM；每个占位最多 3 次 nearby（CachingPOIProvider 有缓存），没有占位时一次都不搜。
 """
@@ -16,10 +17,11 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 from app.graph.candidates import poi_cache_rows, to_agent_poi
+from app.graph.meal_rules import MealNeeds, brand_key, rank_restaurants
 from app.graph.models import TripContext, to_min
 from app.graph.persist import MEAL_TITLE, meal_kind, restaurant_meal_values
-from app.graph.replan import day_rows, meal_anchor, open_during, poi_rows
-from app.graph.restaurants import SEARCH_TIERS, score, usable
+from app.graph.replan import day_rows, meal_anchor, meal_neighbors, poi_rows, used_restaurants
+from app.graph.restaurants import SEARCH_TIERS
 
 log = logging.getLogger(__name__)
 
@@ -54,16 +56,18 @@ async def fill_meal_restaurants(
     repo, provider, rows: list[dict], days: set[int], ctx: TripContext
 ) -> list[str]:
     """rows 是整个行程的最新行。返回补上了餐厅的行 id。地图服务出错只记日志。"""
-    used = {r["poi_id"] for r in rows if r.get("poi_id")}
+    ids, brands = used_restaurants(rows)
+    used, used_brands = set(ids), set(brands)
     filled: list[str] = []
     new_pois = []
     for day in sorted(days):
         rs = day_rows(rows, day)
         for row in placeholder_meals(rs):
-            pick = await _pick(provider, rs, row, ctx, day - 1, used)
+            pick = await _pick(provider, rs, row, ctx, day - 1, used, used_brands)
             if pick is None:
                 continue
             used.add(pick.poi_id)
+            used_brands.add(brand_key(pick.name))
             before = [r for r in poi_rows(rs) if r["sort_order"] < row["sort_order"]]
             values = restaurant_meal_values(
                 meal_kind(row["title"]), pick, before[-1]["title"] if before else None
@@ -80,21 +84,32 @@ async def fill_meal_restaurants(
     return filled
 
 
-async def _pick(provider, rs: list[dict], row: dict, ctx: TripContext, day0: int, used: set[str]):
+async def _pick(
+    provider,
+    rs: list[dict],
+    row: dict,
+    ctx: TripContext,
+    day0: int,
+    used: set[str],
+    used_brands: set[str],
+):
     lat, lng = meal_anchor(rs, row, ctx)
     s, e = to_min(row["start_time"][:5]), to_min(row["end_time"][:5])
+    needs = MealNeeds(
+        kind=meal_kind(row["title"]),
+        diet=tuple(ctx.diet),
+        when=(ctx.start_date + timedelta(days=day0), s, e),
+        near=meal_neighbors(rs, row),
+        used_ids=frozenset(used),
+        used_brands=frozenset(used_brands),
+    )
     for radius, min_rating in SEARCH_TIERS:
         try:
             found = await provider.nearby(lat, lng, radius, "restaurant", min_rating)
         except Exception as exc:  # noqa: BLE001 — 补不上就保持占位
             log.warning("meal_fill_search_failed: %s", type(exc).__name__)
             return None
-        ranked = sorted(
-            (p for p in found if usable(p) and p.poi_id not in used),
-            key=lambda p: (-score(p), p.poi_id),
-        )
-        for p in ranked:
-            cand = to_agent_poi(p, ["restaurant"])
-            if open_during(cand, ctx, day0, s, e):
-                return cand
+        ranked = rank_restaurants(found, needs)
+        if ranked:
+            return to_agent_poi(ranked[0], ["restaurant"])
     return None
