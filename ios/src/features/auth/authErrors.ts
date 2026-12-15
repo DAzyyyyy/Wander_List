@@ -8,10 +8,11 @@ const MESSAGES: Record<string, string> = {
   weak_password: '密码太简单了，至少 6 位',
   email_address_invalid: '邮箱格式不对',
   validation_failed: '邮箱或密码格式不对',
-  email_not_confirmed: '邮箱还没验证，去邮箱点一下确认链接',
+  email_not_confirmed: '邮箱还没验证，去邮箱找一下验证码',
   over_request_rate_limit: '操作太频繁了，稍等一会儿再试',
   over_email_send_rate_limit: '邮件发送太频繁了，稍等一会儿再试',
   signup_disabled: '暂时不开放注册',
+  otp_expired: '验证码已过期或不对，重新发送一个试试',
 };
 
 export function authErrorMessage(error: AuthError | Error): string {
