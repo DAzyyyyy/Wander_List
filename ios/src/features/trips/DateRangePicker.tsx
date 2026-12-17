@@ -43,6 +43,10 @@ export function DateRangePicker({ value, onChange, minDate, maxDays }: Props) {
   }
 
   const cells = monthGrid(cursor.year, cursor.month);
+  const daysPerWeek = WEEK_HEADER.length;
+  const weeks = Array.from({ length: Math.ceil(cells.length / daysPerWeek) }, (_, week) =>
+    Array.from({ length: daysPerWeek }, (_, column) => cells[week * daysPerWeek + column] ?? null),
+  );
   const pendingLimit = value.end === null ? addDays(value.start, maxDays - 1) : null;
 
   return (
@@ -56,34 +60,40 @@ export function DateRangePicker({ value, onChange, minDate, maxDays }: Props) {
       </View>
 
       <View style={styles.grid}>
-        {WEEK_HEADER.map((w) => (
-          <Text key={w} style={[styles.cell, styles.weekday]}>
-            {w}
-          </Text>
+        <View style={styles.week}>
+          {WEEK_HEADER.map((w) => (
+            <Text key={w} style={[styles.cell, styles.weekday]}>
+              {w}
+            </Text>
+          ))}
+        </View>
+        {weeks.map((week, index) => (
+          <View key={index} style={styles.week}>
+            {week.map((day, column) => {
+              if (!day) return <View key={`blank-${column}`} style={styles.cell} />;
+              const disabled = day < minDate || (pendingLimit !== null && day > value.start && day > pendingLimit);
+              const isStart = day === value.start;
+              const isEnd = day === value.end;
+              const inRange = value.end !== null && day > value.start && day < value.end;
+              const edge = isStart || isEnd;
+              return (
+                <Pressable
+                  key={day}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${Number(day.slice(5, 7))}月${Number(day.slice(8))}日`}
+                  accessibilityState={{ disabled, selected: edge || inRange }}
+                  disabled={disabled}
+                  onPress={() => pick(day)}
+                  style={[styles.cell, inRange && styles.inRange, edge && styles.edge]}
+                >
+                  <Text style={[styles.day, disabled && styles.dayDisabled, inRange && styles.dayInRange, edge && styles.dayEdge]}>
+                    {Number(day.slice(8))}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         ))}
-        {cells.map((day, i) => {
-          if (!day) return <View key={`blank-${i}`} style={styles.cell} />;
-          const disabled = day < minDate || (pendingLimit !== null && day > value.start && day > pendingLimit);
-          const isStart = day === value.start;
-          const isEnd = day === value.end;
-          const inRange = value.end !== null && day > value.start && day < value.end;
-          const edge = isStart || isEnd;
-          return (
-            <Pressable
-              key={day}
-              accessibilityRole="button"
-              accessibilityLabel={`${Number(day.slice(5, 7))}月${Number(day.slice(8))}日`}
-              accessibilityState={{ disabled, selected: edge || inRange }}
-              disabled={disabled}
-              onPress={() => pick(day)}
-              style={[styles.cell, inRange && styles.inRange, edge && styles.edge]}
-            >
-              <Text style={[styles.day, disabled && styles.dayDisabled, inRange && styles.dayInRange, edge && styles.dayEdge]}>
-                {Number(day.slice(8))}
-              </Text>
-            </Pressable>
-          );
-        })}
       </View>
 
       <Text style={styles.hint}>
@@ -121,8 +131,6 @@ function MonthArrow({
   );
 }
 
-const CELL = `${100 / 7}%` as const;
-
 const styles = StyleSheet.create({
   wrap: { gap: space.sm },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
@@ -130,8 +138,9 @@ const styles = StyleSheet.create({
   arrow: { padding: space.xs },
   arrowDisabled: { opacity: 0.3 },
   pressed: { opacity: 0.6 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 2 },
-  cell: { width: CELL, height: 40, alignItems: 'center', justifyContent: 'center' },
+  grid: { gap: 2 },
+  week: { flexDirection: 'row' },
+  cell: { flex: 1, minWidth: 0, height: 40, alignItems: 'center', justifyContent: 'center' },
   weekday: { ...typography.caption, color: colors.inkTertiary, textAlign: 'center', height: 24, lineHeight: 24 },
   inRange: { backgroundColor: colors.primarySoft },
   edge: { backgroundColor: colors.primary, borderRadius: radius.sm },
