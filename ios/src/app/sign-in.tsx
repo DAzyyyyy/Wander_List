@@ -166,7 +166,7 @@ export default function SignInScreen() {
               value={otp}
               onChangeText={(value) => setOtp(value.replace(/\D/g, '').slice(0, OTP_LENGTH))}
               keyboardType="number-pad"
-              autoComplete="sms-otp"
+              autoComplete="email-otp"
               textContentType="oneTimeCode"
               maxLength={OTP_LENGTH}
               returnKeyType="go"
